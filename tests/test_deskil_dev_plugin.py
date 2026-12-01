@@ -242,7 +242,7 @@ def test_implement_review_without_security_or_fixes(tmp_path):
     out = dry_run(
         "impl", ["found", "pass", "review", "no_security", "not_fixed"], tmp_path
     )
-    assert visited(out) == [*HEAD, "review", "triage", "record_rejected", *TAIL]
+    assert visited(out) == [*HEAD, "review", "triage", *TAIL]
 
 
 def test_implement_review_with_security(tmp_path):
@@ -254,7 +254,6 @@ def test_implement_review_with_security(tmp_path):
         "review",
         "security_review",
         "triage",
-        "record_rejected",
         *TAIL,
     ]
 
@@ -265,7 +264,8 @@ def test_implement_review_with_fixes_reviews_once(tmp_path):
     )
     seen = visited(out)
     assert seen.count("review") == 1 and seen.count("triage") == 1
-    assert seen[-(len(TAIL) + 1) :] == ["record_rejected", *TAIL]
+    # The second arrival at classify is redirected to finish_backlog and never shown.
+    assert seen[-(len(TAIL) + 1) :] == ["verify", *TAIL]
     assert seen[: len(HEAD) + 3] == [*HEAD, "review", "triage", "verify"]
 
 
@@ -284,7 +284,7 @@ def test_classify_sees_committed_and_uncommitted_changes():
     # The work may already be committed (plans tell the implementer to commit per task).
     assert classify["run"] == ["git", "diff", "--name-status", "origin/HEAD"]
     assert classify["max_visits"] == 1
-    assert classify["on_exceed"] == "record_rejected"
+    assert classify["on_exceed"] == "finish_backlog"
     prompt = classify["prompt"]
     assert "untracked" in prompt  # new files are not in the diff
     assert "worktree" in prompt  # the command may have run in another tree
@@ -330,17 +330,17 @@ def test_security_review_handles_an_empty_report():
 
 def test_the_work_is_committed_once_before_the_pr():
     states = flow_states("impl")
-    assert states["record_rejected"]["goto"] == "finish_backlog"
+    assert "record_rejected" not in states
     assert states["finish_backlog"]["goto"] == "commit"
     assert states["commit"]["goto"] == "open_pr"
     assert "--pr" not in states["finish_backlog"]["prompt"]
-    assert "do not commit" in states["record_rejected"]["prompt"].lower()
+    assert "do not commit" in states["triage"]["prompt"].lower()
     assert "do not commit" in states["finish_backlog"]["prompt"].lower()
     assert "one commit" in states["commit"]["prompt"]
 
 
-def test_record_rejected_writes_the_file_in_the_projects_language():
-    prompt = flow_states("impl")["record_rejected"]["prompt"]
+def test_triage_writes_the_file_in_the_projects_language():
+    prompt = flow_states("impl")["triage"]["prompt"]
     assert "docs/REVIEW-REJECTED.md" in prompt and "nothing" in prompt.lower()
     assert (
         "Japanese" not in prompt
