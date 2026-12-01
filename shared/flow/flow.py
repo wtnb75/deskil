@@ -2218,10 +2218,21 @@ def _definition_mark(run: Run, current: dict[str, str | None]) -> str:
     )
 
 
+def _display_definition(definition: str) -> str:
+    """The definition path relative to the working directory if it is under it,
+    otherwise as stored (the full path)."""
+    path = Path(definition)
+    try:
+        return str(path.relative_to(Path.cwd()))
+    except ValueError:
+        return definition
+
+
 def runs_text(state_dir: Path) -> str:
     """List the runs: id, status, last update and definition.
 
-    A run whose definition no longer matches the one it started with is marked:
+    The definition is shown relative to the working directory when it is under
+    it, otherwise as a full path. A run whose definition no longer matches the one it started with is marked:
     continue it with `next --force`, or remove it with `gc`.
     """
     rows = _scan_runs(state_dir)
@@ -2235,7 +2246,7 @@ def runs_text(state_dir: Path) -> str:
             lines.append(f"{run_id}  corrupt  {updated}")
         else:
             lines.append(
-                f"{run_id}  {run.status}  {updated}  {run.definition}"
+                f"{run_id}  {run.status}  {updated}  {_display_definition(run.definition)}"
                 + _definition_mark(run, current)
             )
     return "\n".join(lines) + "\n"
