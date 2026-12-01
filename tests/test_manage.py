@@ -42,6 +42,24 @@ def test_runs_lists_status_definition_and_time(flow, env):
     assert re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d", out)
 
 
+def test_runs_shows_a_definition_under_the_cwd_as_a_relative_path(
+    flow, env, monkeypatch, tmp_path
+):
+    new_run(flow, env)
+    monkeypatch.chdir(tmp_path)
+    out = flow.runs_text(env[1])
+    assert f"  {env[0].name}" in out
+    assert str(env[0]) not in out
+
+
+def test_runs_keeps_the_full_path_outside_the_cwd(flow, env, monkeypatch, tmp_path):
+    new_run(flow, env)
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    monkeypatch.chdir(other)
+    assert str(env[0]) in flow.runs_text(env[1])
+
+
 def test_runs_does_not_mark_an_unchanged_definition(flow, env):
     new_run(flow, env)
     assert "definition" not in flow.runs_text(env[1]).replace(str(env[0]), "")
