@@ -105,7 +105,6 @@ max_visits = 2
 on_exceed = "report_fail"
 
 [states.classify]
-run = ["git", "diff", "--name-status", "origin/HEAD"]
 prompt = """The command below lists the files changed on this branch, committed or not (it does not list untracked files).
 Also run `git status --porcelain --untracked-files=all` for new files, and decide whether the change needs a review.
 Work in the tree where you implemented: if you work in a worktree, run the commands there, because the command below
@@ -113,8 +112,9 @@ may have run in another tree. An empty result does not mean there is no change: 
 If the step says the command was not executed, run `git diff --name-status origin/HEAD` yourself.
 Skip the review only if every changed file is a document or the backlog; anything else (code, flow definitions,
 prompts, build or CI configuration) needs a review."""
+run = ["git", "diff", "--name-status", "origin/HEAD"]
 max_visits = 1
-on_exceed = "record_rejected"
+on_exceed = "finish_backlog"
 
 [[states.classify.choices]]
 label = "review"
@@ -155,8 +155,11 @@ goto = "triage"
 prompt = """Decide on each finding in the list. Adopt it only if it is a real problem, inside the scope of this item,
 and you can state a concrete failure. Reject findings that are out of scope, false positives or matters of taste.
 Fix the adopted findings once: do not run a second review.
-Write each rejected finding to docs/REVIEW-REJECTED.md now (do not commit it yet), so that the list does not live
-only in this conversation: see the next steps for the format. If the file does not exist, create it."""
+Write each rejected finding to docs/REVIEW-REJECTED.md now, so that the list does not live only in this conversation.
+Do not commit it yet: it goes into the single commit of the commit step, with the implementation and the backlog change.
+If the file does not exist, create it with a heading and a short note on the format. Write it in the language the
+project's rules give for docs (see CLAUDE.md), one entry per finding: the item ID, the kind of review, file:line,
+the finding and the reason it was rejected. If you rejected nothing, do not touch the file."""
 
 [[states.triage.choices]]
 label = "fixed"
@@ -166,15 +169,6 @@ goto = "verify"
 [[states.triage.choices]]
 label = "not_fixed"
 when = "Nothing was fixed"
-goto = "record_rejected"
-
-[states.record_rejected]
-prompt = """If you rejected any finding, make sure each one is in docs/REVIEW-REJECTED.md (the triage step writes them).
-Do not commit it yet: it goes into the single commit of the commit step, with the implementation and the backlog change.
-The file starts with a heading and a short note on the format. Write it in the language the project's rules give for
-docs (see CLAUDE.md), one entry per finding: the item ID, the kind of review, file:line, the finding and the reason it
-was rejected.
-If you rejected nothing, there is nothing to do: do not touch the file."""
 goto = "finish_backlog"
 
 [states.finish_backlog]
