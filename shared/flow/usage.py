@@ -378,6 +378,44 @@ def intervals_of(
     return result
 
 
+def session_windows(
+    history: list[dict], started_at: str, status: str, run_session: str
+) -> dict[str, list[tuple[datetime, datetime | None]]]:
+    """Time windows in which each session's log holds the run's work.
+
+    A history entry records the session that ran `next`, so the interval
+    before it is work of the session that entered the state (the previous
+    entry's session, or the run's own at the start) and of the one that left
+    it. An entry without a session id keeps the previous one. A running run's
+    current state is open-ended in the session that entered it.
+    """
+    windows: dict[str, list[tuple[datetime, datetime | None]]] = {}
+    prev = _parse_time(started_at)
+    session = run_session
+    for h in history:
+        at = _parse_time(h.get("at"))
+        left = h.get("session_id") or session
+        if prev is not None and at is not None:
+            for s in dict.fromkeys((session, left)):
+                if s:
+                    windows.setdefault(s, []).append((prev, at))
+        prev, session = at, left
+    if status == "running" and prev is not None and session:
+        windows.setdefault(session, []).append((prev, None))
+    return windows
+
+
+def _in_windows(
+    turns: list[Turn], windows: list[tuple[datetime, datetime | None]]
+) -> list[Turn]:
+    """The turns whose time falls in one of the windows (start <= ts < end)."""
+    return [
+        t
+        for t in turns
+        if any(start <= t.ts and (end is None or t.ts < end) for start, end in windows)
+    ]
+
+
 def split_by_state(turns: list[Turn], intervals: list[Interval]) -> dict[str, Bucket]:
     """Sum turns into per-state buckets; entered <= ts < left."""
     buckets: dict[str, Bucket] = {}
@@ -638,29 +676,55 @@ def compute_usage(
 ) -> dict | None:
     """Per-state token usage of a run in the shape of usage.json.
 
-    Also holds a per-visit `timeline`. None when the run has no session id or
-    its session log cannot be found.
+    Also holds a per-visit `timeline`. A run continued in other sessions reads
+    the log of each session for the windows it worked in (history entries
+    record their session). None when no session log can be found.
     """
-    log = find_session_log(session_id, projects_dir)
-    if log is None:
-        return None
-    driver_log, sub_logs = select_logs(log, run_id)
-    main_turns = read_turns(driver_log)
-    turns = list(main_turns)
-    for sub_log in sub_logs:
-        turns += read_turns(sub_log, sub=True)
+    windows = session_windows(history, started_at, status, session_id)
+    if not windows and session_id:  # unreadable times: still read the run's own log
+        windows = {session_id: []}
+    multi = len(windows) > 1
     now = now or datetime.now().astimezone()
+    main_turns: list[Turn] = []
+    turns: list[Turn] = []
+    agents: dict[str, list[Turn]] = {}
+    spans: dict[str, tuple[datetime, datetime]] = {}
+    names: dict[str, str] = {}
+    waits: list[tuple[datetime, datetime]] = []
+    found = False
+    for sid, session_win in windows.items():
+        log = find_session_log(sid, projects_dir)
+        if log is None:
+            continue
+        found = True
+        driver_log, sub_logs = select_logs(log, run_id)
+        mine = read_turns(driver_log)
+        subs = {p: read_turns(p, sub=True) for p in sub_logs}
+        if multi:  # count each session only for the time the run was in it
+            mine = _in_windows(mine, session_win)
+            subs = {p: _in_windows(t, session_win) for p, t in subs.items()}
+        main_turns += mine
+        turns += mine
+        for p, t in subs.items():
+            turns += t
+            agents[p.stem] = read_turns(p, sub=False)
+            if (s := agent_span(p)) is not None:
+                spans[p.stem] = s
+            names[p.stem] = agent_name(p)
+        # A running run may be waiting on a question right now: count it up to `now`.
+        waits += read_waits(driver_log, until=now if status == "running" else None)
+    if not found:
+        return None
     timeline = build_timeline(
         history=history,
         started_at=started_at,
         status=status,
         current=current,
         turns=main_turns,
-        agents={p.stem: read_turns(p, sub=False) for p in sub_logs},
-        spans={p.stem: s for p in sub_logs if (s := agent_span(p)) is not None},
-        names={p.stem: agent_name(p) for p in sub_logs},
-        # A running run may be waiting on a question right now: count it up to `now`.
-        waits=read_waits(driver_log, until=now if status == "running" else None),
+        agents=agents,
+        spans=spans,
+        names=names,
+        waits=waits,
         now=now,
     )
     buckets = split_by_state(turns, intervals_of(history, started_at, status, current))
