@@ -266,7 +266,7 @@ _TEMPLATE = r"""<!doctype html>
 
   <div id="runs"></div>
 
-  <p class="note">Hover or focus a bar for its numbers. Read the shape first: tall bars are token-heavy work, wide hatched columns are waiting, and wide short bars are time spent without many tokens (for example a slow command). A dashed box is a step that used subagents: the step's own session is at the bottom and each subagent is stacked on top while it ran, so a taller box means more work at the same moment. A hatched column right after a bar is time a step spent waiting for a person to answer a question or approve a plan; it is drawn after the step's work, and the bar's height counts only the work. A permission prompt for an ordinary tool cannot be told from a slow command, so it stays in the bar. A dotted outline is a step whose token usage is unknown. A step that is still running has a dashed right edge. A ▲ marks a bar cut at the top of the lane: its rate is above the scale, which ignores steps and subagents shorter than 5 seconds; the tooltip and the table show the real rate.</p>
+  <p class="note">Hover, focus (Tab) or tap a bar for its numbers; Esc closes the tip. Read the shape first: tall bars are token-heavy work, wide hatched columns are waiting, and wide short bars are time spent without many tokens (for example a slow command). A dashed box is a step that used subagents: the step's own session is at the bottom and each subagent is stacked on top while it ran, so a taller box means more work at the same moment. A hatched column right after a bar is time a step spent waiting for a person to answer a question or approve a plan; it is drawn after the step's work, and the bar's height counts only the work. A permission prompt for an ordinary tool cannot be told from a slow command, so it stays in the bar. A dotted outline is a step whose token usage is unknown. A step that is still running has a dashed right edge. A ▲ marks a bar cut at the top of the lane: its rate is above the scale, which ignores steps and subagents shorter than 5 seconds; the tooltip and the table show the real rate.</p>
 </main>
 <div id="tip" role="tooltip"></div>
 
@@ -325,18 +325,31 @@ _TEMPLATE = r"""<!doctype html>
   const toolLine = tools => { const s = fmtTools(tools); return s ? `<br>tools: ${s}` : ""; };
 
   const tip = document.getElementById("tip");
+  let tipEl = null, tipHtml = "";
   function showTip(el, html) {
+    if (tipEl && tipEl !== el) tipEl.removeAttribute("aria-describedby");
+    tipEl = el; tipHtml = html; el.setAttribute("aria-describedby", "tip");
     tip.innerHTML = html; tip.classList.add("on");
     const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
     const x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
     let y = r.top - h - 8; if (y < 8) y = r.bottom + 8;
+    y = Math.max(8, Math.min(y, innerHeight - h - 8));  // keep it inside the window
     tip.style.left = x + "px"; tip.style.top = y + "px";
   }
-  const hideTip = () => tip.classList.remove("on");
+  function hideTip() {
+    tip.classList.remove("on");
+    if (tipEl) tipEl.removeAttribute("aria-describedby");
+    tipEl = null;
+  }
   function bindTip(el, html) {
     el.addEventListener("mouseenter", () => showTip(el, html)); el.addEventListener("mouseleave", hideTip);
     el.addEventListener("focus", () => showTip(el, html)); el.addEventListener("blur", hideTip);
+    el.addEventListener("click", () => showTip(el, html));  // a tap: touch screens fire no hover or focus
   }
+  document.addEventListener("click", e => { if (!e.target.closest(".seg, .box")) hideTip(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") hideTip(); });
+  // The tip is fixed, so follow its bar when something scrolls (focusing a bar can scroll it into view).
+  addEventListener("scroll", () => { if (tipEl) showTip(tipEl, tipHtml); }, { passive: true, capture: true });
 
   // Cut a step into time slices; in each slice the layers are the step's own session plus the subagents running then.
   function stackOf(v) {
