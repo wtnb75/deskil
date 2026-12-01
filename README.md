@@ -51,7 +51,7 @@ plugins/<name>/
 
 | Plugin | What it is |
 |---|---|
-| `deskil` | Skills for writing, reviewing, debugging and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-convert`, `flow-export`). |
+| `deskil` | Skills for writing, reviewing, debugging, optimizing and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-optimize`, `flow-convert`, `flow-export`). |
 | `deskil-dev` | Skills for the backlog workflow, each written as a flow: `add`, `prio`, `decide`, `impl`. |
 | `feature-a` | Sample plugin. Includes `review-loop`, a skill written as a flow. |
 | `feature-b` | Sample plugin that uses the shared script. |
