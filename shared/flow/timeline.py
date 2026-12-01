@@ -108,9 +108,12 @@ def build_view(*, run_id: str, definition: str, timeline: list[dict]) -> dict:
         known = known and subs_known
         tokens += tok + sum(s[3] for s in subs)
         total += sec
-        gate = bool(v.get("gate"))
-        # A gate is a wait as a whole, so only other steps carry a wait inside.
-        inner = 0.0 if gate else _inner_wait(v.get("wait_sec"), sec)
+        inner = _inner_wait(v.get("wait_sec"), sec)
+        # A gate asks for approval after its own work, so a measured wait inside it splits the visit
+        # like any step. Without one (or when it fills the visit) the whole visit is a wait.
+        gate = bool(v.get("gate")) and not 0 < inner < sec
+        if gate:
+            inner = 0.0
         wait += sec if gate else inner
         visits.append(
             {
@@ -371,7 +374,7 @@ _TEMPLATE = r"""<!doctype html>
       seen[state] = (seen[state] || 0) + 1;
       // A wait for a person inside a step is drawn as its own column after the step's work. A step with
       // subagents is not split (their times are placed inside the whole step), so it only reports the wait.
-      const inner = wait || 0, ww = (subs || []).length ? 0 : inner, act = sec - ww;  // the server already zeroes a gate's wait and clamps it to the step
+      const inner = wait || 0, ww = (subs || []).length ? 0 : inner, act = sec - ww;  // the server clamps the wait to the step; isGate is set only for a visit that is a wait as a whole (a gate with a wait inside is drawn like any step)
       const o = { state, sec, tok, gate: !!gate, known, open: !!open, start: t, label: count[state] > 1 ? `${state} #${seen[state]}` : state,
                   wait: inner, ww, act, rate: gate || !known ? 0 : perMin(tok, act), subs: subs || [], tools: tools || {}, subTools: subTools || [] };
       o.subTok = o.subs.reduce((a, s) => a + s[3], 0); o.allTok = o.tok + o.subTok;
