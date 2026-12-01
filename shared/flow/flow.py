@@ -1483,7 +1483,7 @@ class Run:
     definition_hash: str  # sha256 of the definition file's bytes
     current: str
     visits: dict[str, int]
-    history: list[dict]  # {"state", "label", "at"}
+    history: list[dict]  # {"state", "label", "at", optional "approval", "session_id"}
     status: str  # "running" or "ended"
     ref: str = (
         DEFAULT_REF  # commands run only if the definition equals this git ref's copy
@@ -2005,13 +2005,6 @@ def _next_step_locked(
     if run.status == "ended":
         raise FlowError(f"run already ended: {run_id}")
     current_session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    if run.session_id and current_session and run.session_id != current_session:
-        print(
-            f"warning: run {run_id} was started in session {run.session_id}; "
-            f"token usage after this point is recorded in session {current_session} "
-            "and is not counted",
-            file=sys.stderr,
-        )
     path = Path(run.definition)
     if not path.is_file():
         raise FlowError(f"definition not found: {path}")
@@ -2045,6 +2038,9 @@ def _next_step_locked(
     }
     if gate:
         entry["approval"] = approval.strip()
+    if current_session:
+        # The session that ran this `next`: `usage` reads the log of each session.
+        entry["session_id"] = current_session
     run.history.append(entry)
     run.visits[target] = run.visits.get(target, 0) + 1
     if run.exceeded is not None:
