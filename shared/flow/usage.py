@@ -139,6 +139,71 @@ def _add_line(turns: dict[str, Turn], line: str, sub: bool) -> None:
             turn.tools[name] = turn.tools.get(name, 0) + n
 
 
+# Tools that end only when a person answers. A permission prompt for another
+# tool leaves no mark in the log, so it cannot be told from a slow command.
+_HUMAN_TOOLS = frozenset({"AskUserQuestion", "ExitPlanMode"})
+
+
+def read_waits(
+    path: Path, until: datetime | None = None
+) -> list[tuple[datetime, datetime]]:
+    """Time spans a session spent waiting for a person: from a question or plan
+    call to its result. A result that is not after its call is left out. A call
+    that has no result yet is left out too, unless `until` is given: a run that
+    is still waiting then counts the call as open until that time.
+    """
+    pending: dict[str, datetime] = {}
+    waits: list[tuple[datetime, datetime]] = []
+    try:
+        f = path.open(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    with f:
+        try:
+            for line in f:
+                # Cheap pre-filter before parsing: a result matters only while a
+                # question or plan call is open, so most (large) result lines are skipped.
+                if not any(k in line for k in _HUMAN_TOOLS) and not (
+                    pending and '"tool_result"' in line
+                ):
+                    continue
+                _add_wait_line(line, pending, waits)
+        except OSError:
+            return []
+    if until is not None:
+        waits += [(start, until) for start in pending.values() if until > start]
+    return waits
+
+
+def _add_wait_line(
+    line: str, pending: dict[str, datetime], waits: list[tuple[datetime, datetime]]
+) -> None:
+    """Fold one log line into `pending` calls and finished `waits` (see read_waits)."""
+    try:
+        entry = json.loads(line)
+    except json.JSONDecodeError:
+        return
+    if not isinstance(entry, dict):
+        return
+    ts = _parse_time(entry.get("timestamp"))
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if ts is None or not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        kind, tool_id = block.get("type"), block.get("id") or block.get("tool_use_id")
+        if not isinstance(tool_id, str):
+            continue
+        if kind == "tool_use" and block.get("name") in _HUMAN_TOOLS:
+            pending[tool_id] = ts
+        elif kind == "tool_result" and tool_id in pending:
+            start = pending.pop(tool_id)
+            if ts > start:
+                waits.append((start, ts))
+
+
 def find_session_log(session_id: str, projects_dir: Path | None = None) -> Path | None:
     """Find <projects_dir>/*/<session_id>.jsonl; None if absent or id is unsafe."""
     if not _SESSION_ID.fullmatch(session_id or ""):
@@ -415,6 +480,27 @@ def _ms(moment: datetime) -> str:
     return moment.isoformat(timespec="milliseconds")
 
 
+def _merge_spans(
+    spans: list[tuple[datetime, datetime]],
+) -> list[tuple[datetime, datetime]]:
+    """Sort spans and join the ones that overlap, so no moment is counted twice."""
+    merged: list[tuple[datetime, datetime]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _wait_in_visit(waits: list[tuple[datetime, datetime]], iv: dict) -> float:
+    """Seconds of (merged) `waits` that fall inside one visit (an open visit ends at its `end`)."""
+    return sum(
+        max(0.0, (min(e, iv["end"]) - max(s, iv["start"])).total_seconds())
+        for s, e in waits
+    )
+
+
 def _in_visit(turns: list[Turn], iv: dict) -> list[Turn]:
     """Turns of one visit: start <= ts < end (no upper bound while open)."""
     return [
@@ -433,8 +519,12 @@ def build_timeline(
     now: datetime,
     spans: dict[str, tuple[datetime, datetime]] | None = None,
     names: dict[str, str] | None = None,
+    waits: list[tuple[datetime, datetime]] | None = None,
 ) -> list[dict]:
     """Per-visit timeline with the main session and each subagent's usage.
+
+    `waits` (see read_waits) are the spans spent waiting for a person; each
+    visit reports the part inside it as `wait_sec`.
 
     `agents` is keyed by agent id (log file stem). `spans` (id -> first and last
     record time of the log) gives each agent a real duration, clamped to the
@@ -442,6 +532,7 @@ def build_timeline(
     maps an id to its display name (default: the id).
     """
     result = []
+    merged_waits = _merge_spans(waits or [])
     for iv in timeline_intervals(history, started_at, status, current, now):
         in_visit = _in_visit(turns, iv)
         main = sum_turns(in_visit)
@@ -488,6 +579,7 @@ def build_timeline(
                 "turns": main.turns,
                 "tool_calls": main.tool_calls,
                 "tools": sum_tools(in_visit),
+                "wait_sec": _wait_in_visit(merged_waits, iv),
                 "sub_total": sum(
                     a["input"] + a["cache_create"] + a["cache_read"] + a["output"]
                     for a in agent_items
@@ -522,6 +614,7 @@ def timeline_from_history(
             "turns": None,
             "tool_calls": None,
             "tools": {},
+            "wait_sec": None,
             "sub_total": None,
             "agents": [],
         }
@@ -556,6 +649,7 @@ def compute_usage(
     turns = list(main_turns)
     for sub_log in sub_logs:
         turns += read_turns(sub_log, sub=True)
+    now = now or datetime.now().astimezone()
     timeline = build_timeline(
         history=history,
         started_at=started_at,
@@ -565,7 +659,9 @@ def compute_usage(
         agents={p.stem: read_turns(p, sub=False) for p in sub_logs},
         spans={p.stem: s for p in sub_logs if (s := agent_span(p)) is not None},
         names={p.stem: agent_name(p) for p in sub_logs},
-        now=now or datetime.now().astimezone(),
+        # A running run may be waiting on a question right now: count it up to `now`.
+        waits=read_waits(driver_log, until=now if status == "running" else None),
+        now=now,
     )
     buckets = split_by_state(turns, intervals_of(history, started_at, status, current))
     states = {}

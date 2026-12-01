@@ -89,6 +89,112 @@ def test_read_turns_counts_tools_by_name(tmp_path):
     assert "secret" not in json.dumps([first.tools, second.tools])
 
 
+def _use(ts, tool_id, name):
+    """An assistant line that calls a tool."""
+    block = {"type": "tool_use", "id": tool_id, "name": name}
+    return _line(ts, f"m-{tool_id}", _usage(), [block])
+
+
+def _result(ts, tool_id):
+    """The user line that carries a tool's result."""
+    return json.dumps(
+        {
+            "type": "user",
+            "timestamp": ts,
+            "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id}]},
+        }
+    )
+
+
+def test_read_waits_pairs_question_and_plan_calls_with_their_results(tmp_path):
+    path = _write(
+        tmp_path,
+        [
+            _use("2026-01-01T00:00:10Z", "q1", "AskUserQuestion"),
+            _result("2026-01-01T00:02:40Z", "q1"),
+            _use("2026-01-01T00:03:00Z", "p1", "ExitPlanMode"),
+            _result("2026-01-01T00:03:30Z", "p1"),
+            # a slow command is not a wait for a person
+            _use("2026-01-01T00:04:00Z", "b1", "Bash"),
+            _result("2026-01-01T00:09:00Z", "b1"),
+            # a question that was never answered has no end
+            _use("2026-01-01T00:10:00Z", "q2", "AskUserQuestion"),
+        ],
+    )
+    assert usage.read_waits(path) == [
+        (_dt("2026-01-01T00:00:10+00:00"), _dt("2026-01-01T00:02:40+00:00")),
+        (_dt("2026-01-01T00:03:00+00:00"), _dt("2026-01-01T00:03:30+00:00")),
+    ]
+
+
+def test_read_waits_closes_an_open_question_at_until(tmp_path):
+    path = _write(
+        tmp_path,
+        [
+            _use("2026-01-01T00:10:00Z", "q1", "AskUserQuestion"),
+            _use("2026-01-01T00:30:00Z", "q2", "ExitPlanMode"),
+        ],
+    )
+    until = _dt("2026-01-01T00:20:00+00:00")
+    assert usage.read_waits(path, until=until) == [
+        (_dt("2026-01-01T00:10:00+00:00"), until)
+    ]  # q2 starts after `until`: no span
+    assert (
+        usage.read_waits(path) == []
+    )  # without `until` an unanswered call is left out
+
+
+def test_compute_usage_shows_a_question_that_is_still_open(tmp_path):
+    _project(
+        tmp_path,
+        "s1",
+        [
+            _line("2026-01-01T00:01:00+00:00", "m1", _usage()),
+            _use("2026-01-01T00:12:00+00:00", "q1", "AskUserQuestion"),
+        ],
+    )
+    now = _dt("2026-01-01T00:17:00+00:00")
+    running = _compute(
+        tmp_path,
+        status="running",
+        current="b",
+        history=[{"state": "a", "at": T1}],
+        now=now,
+    )
+    assert running["timeline"][-1]["open"]
+    assert running["timeline"][-1]["wait_sec"] == 300.0  # 00:12 to now
+    ended = _compute(tmp_path)  # an ended run: a call nobody answered is not a wait
+    assert [v["wait_sec"] for v in ended["timeline"]] == [0.0, 0.0]
+
+
+def test_read_waits_tolerates_missing_files_and_bad_lines(tmp_path):
+    assert usage.read_waits(tmp_path / "missing.jsonl") == []
+    path = _write(
+        tmp_path,
+        [
+            "not json AskUserQuestion",
+            _use("2026-01-01T00:00:10Z", "q1", "AskUserQuestion"),
+            _result("2026-01-01T00:00:05Z", "q1"),  # ends before it starts: dropped
+            _result("bad time", "q1"),
+        ],
+    )
+    assert usage.read_waits(path) == []
+
+
+def test_compute_usage_puts_the_wait_of_a_question_on_its_visit(tmp_path):
+    _project(
+        tmp_path,
+        "s1",
+        [
+            _use("2026-01-01T00:05:00+00:00", "q1", "AskUserQuestion"),
+            _result("2026-01-01T00:08:00+00:00", "q1"),
+            _line("2026-01-01T00:15:00+00:00", "m2", _usage()),
+        ],
+    )
+    got = _compute(tmp_path)
+    assert [v["wait_sec"] for v in got["timeline"]] == [180.0, 0.0]
+
+
 def test_read_turns_skips_bad_lines(tmp_path):
     path = _write(
         tmp_path,

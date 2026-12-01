@@ -86,6 +86,32 @@ def test_build_view_passes_tools_of_visits_and_subagents():
     assert old["tools"] == {} and old["sub_tools"] == [{}]
 
 
+def test_build_view_splits_waits_inside_a_step_from_the_work():
+    work = visit("write", 0, 50)
+    work["wait_sec"] = 40.0
+    gate = visit("gate", 50, 59, gate=True)
+    gate["wait_sec"] = 5.0  # a gate is a wait as a whole: not counted twice
+    over = visit("long", 10, 20)
+    over["wait_sec"] = 99.0  # more than the visit lasted: clamped
+    view = build([work, gate, over])
+    assert [v["wait"] for v in view["visits"]] == [40.0, 0.0, 10.0]
+    assert view["wait_sec"] == 40 + 9 + 10  # in-step waits plus the whole gate
+    assert view["total_sec"] == 50 + 9 + 10
+
+
+def test_build_view_ignores_unreadable_wait_values():
+    for bad in (None, "x", -5, float("nan"), True):
+        v = visit("x", 0, 10)
+        v["wait_sec"] = bad
+        assert build([v])["visits"][0]["wait"] == 0.0
+    assert build([visit("x", 0, 10)])["visits"][0]["wait"] == 0.0  # key missing
+
+
+def test_page_draws_the_wait_inside_a_step_apart_from_the_work():
+    html = timeline.render_html([build([visit("x", 0, 10)])])
+    assert "waiting for a person inside this step" in html
+
+
 def test_page_shows_tool_names_escaped():
     v = visit("x", 0, 10)
     v["tools"] = {"<img src=x onerror=alert(1)>": 1}
