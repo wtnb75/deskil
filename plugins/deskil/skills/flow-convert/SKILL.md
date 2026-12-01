@@ -15,6 +15,17 @@ Run this skill as a step-by-step flow.
 2. Follow the instructions in the output. When the work is done, run the `next` command shown at the end of the output.
 3. Repeat until the output ends with `Flow complete.`
 
+## Which skills suit a flow
+
+The first state judges this before anything is changed.
+
+| Suits a flow | Does not suit a flow |
+|---|---|
+| ordered steps | knowledge, policy or a style guide with no order |
+| decisions that can be written as branches | a single step or very few steps |
+| a stop condition or a retry limit | an order that changes freely with the situation |
+| a mistake in order or a skipped step causes harm | the next action is a fresh judgment every time |
+
 ## What moves and what stays
 
 | Moves to `flow.toml` | Stays in `SKILL.md` |

@@ -1,10 +1,26 @@
 schema = 1
-start = "read"
+start = "assess"
 
 [notes]
 always = [
   "Do not change what a step does when converting; only restructure it. Writing the definition follows the `flow-author` skill.",
 ]
+
+[states.assess]
+prompt = """Read the whole `SKILL.md` to convert and judge whether it suits a flow, before changing anything.
+Suits a flow: it has ordered steps; its decisions can be written as branches (`when` conditions); it has a stop condition or a retry limit; skipping or reordering a step would cause a problem.
+Does not suit a flow: it is knowledge, policy or a style guide with no order; it has a single step or very few; the order changes freely with the situation; what to do next is a fresh judgment every time and cannot be written as a `when` condition.
+Show the user the verdict with the reasons, quoting the parts of the skill that support it. A skill that mixes both is a partial fit: say which part suits a flow."""
+
+[[states.assess.choices]]
+label = "suitable"
+when = "The skill suits a flow, or the user wants to convert it after hearing the verdict"
+goto = "read"
+
+[[states.assess.choices]]
+label = "unsuitable"
+when = "The skill does not suit a flow and the user agrees to leave it as it is"
+goto = "report_unsuitable"
 
 [states.read]
 prompt = """Read the whole `SKILL.md` to convert (and any files it references). Sort each part into one of two groups:
@@ -83,6 +99,10 @@ goto = "report"
 
 [states.report]
 prompt = "Report the converted skill, the files changed, and every loop limit that was added."
+end = true
+
+[states.report_unsuitable]
+prompt = "Report that the skill was left unchanged because it does not suit a flow, with the reasons, and that no file was changed."
 end = true
 
 [states.report_failed]
