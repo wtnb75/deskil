@@ -99,6 +99,14 @@ def test_convert_skill_covers_split_rule_and_verification():
         assert needle in text
 
 
+def test_convert_assesses_suitability_before_reading():
+    text = (CORE / "skills" / "flow-convert" / "flow.toml").read_text(encoding="utf-8")
+    assert text.split("\n", 2)[1] == 'start = "assess"'
+    assess = text.split("[states.assess]", 1)[1].split("[states.read]", 1)[0]
+    assert 'goto = "read"' in assess
+    assert 'goto = "report_unsuitable"' in assess
+
+
 def test_convert_wire_up_recommends_the_command_not_a_symlink():
     text = (CORE / "skills" / "flow-convert" / "flow.toml").read_text(encoding="utf-8")
     wire = text.split("[states.rewrite]", 1)[1].split("[states.report]", 1)[0]
