@@ -5,7 +5,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "plugins" / "deskil"
-SKILLS = ["flow-author", "flow-review", "flow-convert", "flow-export"]
+SKILLS = ["flow-author", "flow-review", "flow-convert", "flow-export", "flow-optimize"]
 INSTALL = "uv tool install git+https://github.com/wtnb75/deskil"
 
 
@@ -116,6 +116,23 @@ def test_review_skill_covers_review_and_debug_commands():
         "deskil flow status",
     ):
         assert needle in text
+
+
+def test_optimize_skill_reads_usage_and_hands_edits_to_the_author():
+    text = (CORE / "skills" / "flow-optimize" / "SKILL.md").read_text(encoding="utf-8")
+    for needle in (
+        "deskil flow usage",
+        "--json",
+        "deskil flow graph",
+        "--usage",
+        "deskil flow lint",
+        "max_visits",
+        "sub_total",
+        "flow-author",
+    ):
+        assert needle in text
+    # the skill only proposes changes; it never edits the definition itself
+    assert "Do not edit" in text
 
 
 def test_export_skill_covers_export_report_and_round_trip():
