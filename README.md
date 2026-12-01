@@ -120,11 +120,13 @@ now includes the `timeline` too.
 The limitations below (B-070 subagent-driven or concurrent runs, B-071 runs continued from another session)
 apply to the timeline as well.
 
-Limitations: usage is read from the session that started the run. A run driven from inside a subagent
-reports 0 main-session turns and tool calls (its tokens appear only as `sub_total`). Subagents that run at
-the same time as a run are counted into whichever state is open. Two runs active in one session count each
-other's subagent tokens. A run continued from another session is not counted after the switch, and `next`
-prints a warning.
+The driver of a run is the log (the session or one of its subagents) whose tool calls and results contain the
+run id; its turns count as the main usage, and only the subagents it launched count as `sub_total`.
+
+Limitations: usage is read from the session that started the run (and its subagents). Two runs active in
+one session still count each other's subagent tokens. When no subagent is named in the driver's log, subagents
+that started while the driver was working on the run are counted. A run continued from another session is
+not counted after the switch, and `next` prints a warning.
 
 ## Backlog workflow
 

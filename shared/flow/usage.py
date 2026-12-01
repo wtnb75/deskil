@@ -179,6 +179,76 @@ def agent_span(path: Path) -> tuple[datetime, datetime] | None:
     return (first, last) if first is not None and last is not None else None
 
 
+def mentions_run(path: Path, run_id: str) -> list[datetime]:
+    """Timestamps of the tool_use / tool_result blocks in a log that contain run_id.
+
+    Only tool blocks count (not plain text), since the driver of a run is the
+    agent that calls `deskil flow ... <run_id>` and reads its output.
+    """
+    found: list[datetime] = []
+    try:
+        with path.open(encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if run_id not in line or "tool_" not in line:  # cheap pre-filter
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                message = entry.get("message") if isinstance(entry, dict) else None
+                content = message.get("content") if isinstance(message, dict) else None
+                ts = _parse_time(entry.get("timestamp"))
+                if ts is None or not isinstance(content, list):
+                    continue
+                if any(
+                    isinstance(b, dict)
+                    and b.get("type") in ("tool_use", "tool_result")
+                    and run_id in json.dumps(b)
+                    for b in content
+                ):
+                    found.append(ts)
+    except OSError:
+        return found
+    return found
+
+
+def select_logs(main_log: Path, run_id: str) -> tuple[Path, list[Path]]:
+    """Pick the driver log of a run and the subagent logs that belong to it.
+
+    The driver is the log with the most tool blocks containing run_id, among the
+    session log and its subagent logs. When the driver is a subagent, the
+    session log is not counted. Subagents of the driver are those whose id
+    appears in the driver log (the launch result names it); if no candidate is
+    named there, those that started while the driver was handling the run.
+    Without any mention of run_id, the session log is the driver and every
+    subagent log counts (the older behaviour).
+    """
+    candidates = agent_logs(main_log)
+    hits = {p: mentions_run(p, run_id) for p in [main_log, *candidates]}
+    driver = main_log
+    best = len(hits[main_log])
+    for p in candidates:
+        if len(hits[p]) > best:
+            driver, best = p, len(hits[p])
+    if best == 0:
+        return main_log, candidates
+    others = [p for p in candidates if p != driver]
+    try:
+        text = driver.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    named = [p for p in others if p.stem.removeprefix("agent-") in text]
+    if named:
+        return driver, named
+    window = (min(hits[driver]), max(hits[driver]))
+    inside = []
+    for p in others:
+        span = agent_span(p)
+        if span is not None and window[0] <= span[0] <= window[1]:
+            inside.append(p)
+    return driver, inside
+
+
 _NAME_MAX = 60
 
 
@@ -453,8 +523,8 @@ def compute_usage(
     log = find_session_log(session_id, projects_dir)
     if log is None:
         return None
-    main_turns = read_turns(log)
-    sub_logs = agent_logs(log)
+    driver_log, sub_logs = select_logs(log, run_id)
+    main_turns = read_turns(driver_log)
     turns = list(main_turns)
     for sub_log in sub_logs:
         turns += read_turns(sub_log, sub=True)
