@@ -117,6 +117,15 @@ is a single self-contained file (no network access needed), so it also opens off
 a `timeline` (per visit, with per-subagent usage), so the page can still be built after the session log is gone.
 `timeline --json` prints the view data to stdout and ignores `-o`, and the per-run data of `usage --json`
 now includes the `timeline` too.
+A wait for a person inside a step (not a gate) is shown apart from the work: a question (`AskUserQuestion`) or a
+plan approval (`ExitPlanMode`) is paired with its result in the session log, and the time between them is drawn
+as a hatched column right after the step's bar. The bar's height then counts only the work time, the "waiting"
+share of the run includes the column, and the tooltip and the table name the waiting time. The column is placed
+after the work, not where the wait happened, and a step with subagents is not split (its tooltip only reports
+the wait). A question that is still open in a running run counts up to now. Only questions asked in the run's own
+session are covered, not those asked inside a subagent. A permission prompt for an ordinary tool leaves no mark in the log, so it cannot be told from a slow
+command and stays in the bar. `usage.json` keeps the result as `wait_sec` per visit; one saved before this has
+none and shows no wait.
 The tooltip of a visit and of each subagent also lists the tools it called, as tool names with call counts
 (for example `Bash 3 · Read 1`), most used first. Only names are recorded, never the command or file a call
 used, so nothing from a prompt or a file reaches the page. A `usage.json` saved before this has no tool names

@@ -33,6 +33,16 @@ def _tokens(item: dict) -> tuple[int, bool]:
     return sum(v for v in values if _number(v)), all(_number(v) for v in values)
 
 
+def _inner_wait(value: object, sec: float) -> float:
+    """Seconds of a step spent waiting for a person (a question or a plan), clamped to the step.
+
+    Anything that is not a non-negative finite number counts as no wait.
+    """
+    if isinstance(value, bool) or not _number(value):
+        return 0.0
+    return min(max(0.0, float(value)), sec)
+
+
 def _tools(value: object) -> dict[str, int]:
     """Tool name -> calls, keeping only positive integer counts under string names.
 
@@ -99,13 +109,15 @@ def build_view(*, run_id: str, definition: str, timeline: list[dict]) -> dict:
         tokens += tok + sum(s[3] for s in subs)
         total += sec
         gate = bool(v.get("gate"))
-        if gate:
-            wait += sec
+        # A gate is a wait as a whole, so only other steps carry a wait inside.
+        inner = 0.0 if gate else _inner_wait(v.get("wait_sec"), sec)
+        wait += sec if gate else inner
         visits.append(
             {
                 "state": state,
                 "label": f"{state} #{seen[state]}" if count[state] > 1 else state,
                 "sec": sec,
+                "wait": inner,
                 "tok": tok,
                 "gate": gate,
                 "known": known,
@@ -254,18 +266,18 @@ _TEMPLATE = r"""<!doctype html>
 
   <div id="runs"></div>
 
-  <p class="note">Hover or focus a bar for its numbers. Read the shape first: tall bars are token-heavy work, wide hatched columns are waiting, and wide short bars are time spent without many tokens (for example a slow command). A dashed box is a step that used subagents: the step's own session is at the bottom and each subagent is stacked on top while it ran, so a taller box means more work at the same moment. A dotted outline is a step whose token usage is unknown. A step that is still running has a dashed right edge. A ▲ marks a bar cut at the top of the lane: its rate is above the scale, which ignores steps and subagents shorter than 5 seconds; the tooltip and the table show the real rate.</p>
+  <p class="note">Hover or focus a bar for its numbers. Read the shape first: tall bars are token-heavy work, wide hatched columns are waiting, and wide short bars are time spent without many tokens (for example a slow command). A dashed box is a step that used subagents: the step's own session is at the bottom and each subagent is stacked on top while it ran, so a taller box means more work at the same moment. A hatched column right after a bar is time a step spent waiting for a person to answer a question or approve a plan; it is drawn after the step's work, and the bar's height counts only the work. A permission prompt for an ordinary tool cannot be told from a slow command, so it stays in the bar. A dotted outline is a step whose token usage is unknown. A step that is still running has a dashed right edge. A ▲ marks a bar cut at the top of the lane: its rate is above the scale, which ignores steps and subagents shorter than 5 seconds; the tooltip and the table show the real rate.</p>
 </main>
 <div id="tip" role="tooltip"></div>
 
 <script type="application/json" id="data">__DATA__</script>
 <script>
-  // Visit shape inside the page: [state, seconds, tokens in the step's own session, isGate, subagents, known, open, tools, subagent tools].
+  // Visit shape inside the page: [state, seconds, tokens in the step's own session, isGate, subagents, known, open, tools, subagent tools, seconds waiting for a person inside the step].
   // A subagent is [name, offset seconds, seconds, tokens]; tools map a tool name to its call count (names only, never inputs).
   const DATA = JSON.parse(document.getElementById("data").textContent);
   const RUNS = (DATA.runs || []).map(r => ({
     id: r.id, note: r.note, tokensState: r.tokens_state || "known",
-    visits: (r.visits || []).map(v => [v.state, v.sec, v.tok, v.gate ? 1 : 0, v.subs || [], v.known !== false, !!v.open, v.tools || {}, v.sub_tools || []])
+    visits: (r.visits || []).map(v => [v.state, v.sec, v.tok, v.gate ? 1 : 0, v.subs || [], v.known !== false, !!v.open, v.tools || {}, v.sub_tools || [], v.wait || 0])
   }));
   const PALETTE = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)"];
   const STATES = [];
@@ -309,6 +321,7 @@ _TEMPLATE = r"""<!doctype html>
     const more = all.length > 6 ? ` · +${all.length - 6} more` : "";
     return all.slice(0, 6).map(([n, c]) => `${esc(n)} ${c}`).join(" · ") + more;
   }
+  const waitNote = v => v.wait > 0 ? `<br>${fmtDur(v.wait)} waiting for a person` : "";
   const toolLine = tools => { const s = fmtTools(tools); return s ? `<br>tools: ${s}` : ""; };
 
   const tip = document.getElementById("tip");
@@ -341,18 +354,21 @@ _TEMPLATE = r"""<!doctype html>
   function enrich(run) {
     let t = 0; const seen = {}, count = {};
     run.visits.forEach(v => count[v[0]] = (count[v[0]] || 0) + 1);
-    return run.visits.map(([state, sec, tok, gate, subs, known, open, tools, subTools]) => {
+    return run.visits.map(([state, sec, tok, gate, subs, known, open, tools, subTools, wait]) => {
       seen[state] = (seen[state] || 0) + 1;
+      // A wait for a person inside a step is drawn as its own column after the step's work. A step with
+      // subagents is not split (their times are placed inside the whole step), so it only reports the wait.
+      const inner = wait || 0, ww = (subs || []).length ? 0 : inner, act = sec - ww;  // the server already zeroes a gate's wait and clamps it to the step
       const o = { state, sec, tok, gate: !!gate, known, open: !!open, start: t, label: count[state] > 1 ? `${state} #${seen[state]}` : state,
-                  rate: gate || !known ? 0 : perMin(tok, sec), subs: subs || [], tools: tools || {}, subTools: subTools || [] };
+                  wait: inner, ww, act, rate: gate || !known ? 0 : perMin(tok, act), subs: subs || [], tools: tools || {}, subTools: subTools || [] };
       o.subTok = o.subs.reduce((a, s) => a + s[3], 0); o.allTok = o.tok + o.subTok;
       o.allTools = { ...o.tools };
       o.subTools.forEach(t => Object.entries(t || {}).forEach(([n, c]) => { o.allTools[n] = (o.allTools[n] || 0) + c; }));
-      o.allRate = gate || !known ? 0 : perMin(o.allTok, sec);
+      o.allRate = gate || !known ? 0 : perMin(o.allTok, act);
       o.stack = known && !gate && o.subs.length && sec > 0 ? stackOf(o) : null;
       o.peak = o.stack ? Math.max(...o.stack.map(s => s.total)) : o.rate;
       // The height scale ignores short steps and short subagent layers (their rate is tokens over a few seconds).
-      o.qual = sec >= MIN_SEC;
+      o.qual = act >= MIN_SEC;
       o.qpeak = o.stack ? Math.max(...o.stack.map(s => s.layers.reduce((a, l) => a + (l.ok ? l.rate : 0), 0))) : o.rate;
       t += sec; return o;
     });
@@ -365,10 +381,15 @@ _TEMPLATE = r"""<!doctype html>
     const runs = RUNS.map(r => ({ ...r, vs: enrich(r) }));
     runs.forEach(r => {
       let x = 0;
-      r.vs.forEach(v => { v.dw = compress && v.gate ? Math.min(v.sec, WAIT_CAP) : v.sec; v.x = x; x += v.dw; });
+      r.vs.forEach(v => {
+        // wdw: the width of the wait column inside a step (shortened like a gate when asked); dw: the whole step.
+        v.wdw = compress ? Math.min(v.ww, WAIT_CAP) : v.ww;
+        v.dw = compress && v.gate ? Math.min(v.sec, WAIT_CAP) : v.act + v.wdw;
+        v.x = x; x += v.dw;
+      });
       r.span = x; r.total = r.vs.reduce((a, v) => a + v.sec, 0);
       r.tokens = r.vs.reduce((a, v) => a + v.allTok, 0);
-      r.waitSec = r.vs.filter(v => v.gate).reduce((a, v) => a + v.sec, 0);
+      r.waitSec = r.vs.reduce((a, v) => a + (v.gate ? v.sec : v.wait), 0);
     });
     const maxSpan = Math.max(0, ...runs.map(r => r.span)) || 1;
     const all = runs.flatMap(r => r.vs), qualified = all.filter(v => v.qual);
@@ -385,7 +406,7 @@ _TEMPLATE = r"""<!doctype html>
       if (!r.vs.length) { el.innerHTML = head + `<p class="empty">No visits</p>`; root.appendChild(el); return; }
       const tipFor = [];
       const segs = r.vs.map((v, i) => {
-        const left = 100 * v.x / maxSpan, width = 100 * v.dw / maxSpan;
+        const left = 100 * v.x / maxSpan, width = 100 * (v.dw - v.wdw) / maxSpan;
         const run = v.open ? " (running)" : "", oc = v.open ? " open" : "";
         if (v.gate) {
           const cut = compress && v.sec > WAIT_CAP;
@@ -393,8 +414,8 @@ _TEMPLATE = r"""<!doctype html>
           return `<div class="seg wait" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%" aria-label="${esc(v.label)}, waiting ${fmtDur(v.sec)}">${cut ? `<span class="brk">≈ ${fmtDur(v.sec)}</span>` : ""}</div>`;
         }
         if (!v.known) {
-          tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.sec)} · tokens unknown${toolLine(v.allTools)}</span>`;
-          return `<div class="seg unk${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%" aria-label="${esc(v.label)}, ${fmtDur(v.sec)}, tokens unknown"></div>`;
+          tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.act)} · tokens unknown${waitNote(v)}${toolLine(v.allTools)}</span>`;
+          return `<div class="seg unk${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%" aria-label="${esc(v.label)}, ${fmtDur(v.act)}, tokens unknown"></div>`;
         }
         if (v.stack) {
           // One dashed box for the whole step; its height is the busiest moment, layers are placed in percent of the box.
@@ -410,12 +431,19 @@ _TEMPLATE = r"""<!doctype html>
               return `<div class="layer" data-i="${i}" data-k="${l.main ? "m" : l.k}" style="left:${100 * s.a / v.sec}%;width:${100 * (s.b - s.a) / v.sec}%;bottom:${bottom}%;height:${Math.min(h, 100 - bottom)}%;background:${colorOf(v.state)};opacity:${op}"></div>`;
             }).join("");
           }).join("");
-          tipFor[i] = `<b>${esc(v.label)}</b> (whole step)${run}<br><span class="m">${fmtDur(v.sec)} · ${fmtTok(v.allTok)} tokens<br>${fmtTok(v.tok)} in the step's own session<br>${fmtTok(v.subTok)} in ${v.subs.length} subagents${toolLine(v.allTools)}${hb.clipped ? `<br>${fmtTok(Math.round(peak))}/min at the busiest moment` : ""}</span>${cutNote(hb.clipped)}`;
+          tipFor[i] = `<b>${esc(v.label)}</b> (whole step)${run}<br><span class="m">${fmtDur(v.sec)} · ${fmtTok(v.allTok)} tokens<br>${fmtTok(v.tok)} in the step's own session<br>${fmtTok(v.subTok)} in ${v.subs.length} subagents${waitNote(v)}${toolLine(v.allTools)}${hb.clipped ? `<br>${fmtTok(Math.round(peak))}/min at the busiest moment` : ""}</span>${cutNote(hb.clipped)}`;
           return `<div class="box${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%;height:${hb.h}%" aria-label="${esc(v.label)}, ${fmtDur(v.sec)}, ${fmtTok(v.allTok)} tokens including ${v.subs.length} subagents">${slices}${cap(hb.clipped)}</div>`;
         }
         const hb = clipRate(v.rate, maxRate);
-        tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.sec)} · ${fmtTok(v.tok)} tokens<br>${fmtTok(Math.round(v.rate))}/min${toolLine(v.allTools)}</span>${cutNote(hb.clipped)}`;
-        return `<div class="seg work${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%;height:${hb.h}%;background:${colorOf(v.state)}" aria-label="${esc(v.label)}, ${fmtDur(v.sec)}, ${fmtTok(v.tok)} tokens">${cap(hb.clipped)}</div>`;
+        tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.act)} · ${fmtTok(v.tok)} tokens<br>${fmtTok(Math.round(v.rate))}/min${waitNote(v)}${toolLine(v.allTools)}</span>${cutNote(hb.clipped)}`;
+        return `<div class="seg work${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%;height:${hb.h}%;background:${colorOf(v.state)}" aria-label="${esc(v.label)}, ${fmtDur(v.act)}, ${fmtTok(v.tok)} tokens">${cap(hb.clipped)}</div>`;
+      }).join("");
+      // The wait for a person inside a step, as a hatched column right after the step's work.
+      const innerWaits = r.vs.map((v, i) => {
+        if (!(v.wdw > 0)) return "";
+        const j = r.vs.length + i, cut = compress && v.ww > WAIT_CAP;
+        tipFor[j] = `<b>${esc(v.label)}</b><br>waiting for a person inside this step<br><span class="m">${fmtDur(v.ww)}<br>a question or a plan approval; drawn after the step's work</span>`;
+        return `<div class="seg wait" data-i="${j}" tabindex="0" style="left:${100 * (v.x + v.dw - v.wdw) / maxSpan}%;width:${100 * v.wdw / maxSpan}%" aria-label="${esc(v.label)}, waiting ${fmtDur(v.ww)} inside the step">${cut ? `<span class="brk">≈ ${fmtDur(v.ww)}</span>` : ""}</div>`;
       }).join("");
       let axis = "";
       if (!compress) {
@@ -423,12 +451,12 @@ _TEMPLATE = r"""<!doctype html>
         for (let s = 0; s <= r.span; s += step) axis += `<i style="left:${100 * s / maxSpan}%">${s === 0 ? "0" : fmtDur(s)}</i>`;
       } else axis = `<i style="left:0">start</i>`;
       const rows = r.vs.map(v => {
-        const main = `<tr class="${v.gate ? "is-wait" : ""}"><td><span class="sw ${v.gate ? "wait" : ""}" style="${v.gate ? "" : `background:${colorOf(v.state)}`}"></span>${esc(v.label)}${v.gate ? " (waiting)" : ""}${v.open ? " (running)" : ""}</td>
+        const main = `<tr class="${v.gate ? "is-wait" : ""}"><td><span class="sw ${v.gate ? "wait" : ""}" style="${v.gate ? "" : `background:${colorOf(v.state)}`}"></span>${esc(v.label)}${v.gate ? " (waiting)" : ""}${!v.gate && v.wait > 0 ? ` (${fmtDur(v.wait)} waiting)` : ""}${v.open ? " (running)" : ""}</td>
           <td>${fmtDur(v.sec)}</td><td>${v.gate ? (v.allTok > 0 ? fmtTok(v.allTok) : "–") : v.known ? fmtTok(v.allTok) : "unknown"}</td><td>${v.gate || !v.known ? "–" : fmtTok(Math.round(v.allRate)) + "/min"}</td></tr>`;
         const subs = v.subs.map(([name, off, dur, tok]) => `<tr class="is-agent"><td>${esc(name)}</td><td>${fmtDur(dur)}</td><td>${fmtTok(tok)}</td><td>${fmtTok(Math.round(perMin(tok, dur)))}/min</td></tr>`).join("");
         return main + subs;
       }).join("");
-      el.innerHTML = head + `<div class="lane" role="group" aria-label="Timeline of ${esc(r.id)}"><span class="yl">tokens/min ↑</span>${segs}</div><div class="axis">${axis}</div>
+      el.innerHTML = head + `<div class="lane" role="group" aria-label="Timeline of ${esc(r.id)}"><span class="yl">tokens/min ↑</span>${segs}${innerWaits}</div><div class="axis">${axis}</div>
         <details><summary>Numbers per visit</summary><div class="tw"><table><thead><tr><th>Visit</th><th>Time</th><th>Tokens (with subagents)</th><th>Rate</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
       el.querySelectorAll(".seg, .box").forEach(s => bindTip(s, tipFor[+s.dataset.i]));
       el.querySelectorAll(".layer").forEach(s => {

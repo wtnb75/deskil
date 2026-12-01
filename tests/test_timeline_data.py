@@ -80,6 +80,44 @@ def test_timeline_intervals_drops_unreadable_times_and_empty_started_at():
     ]
 
 
+def test_build_timeline_adds_the_overlap_of_waits_to_each_visit():
+    waits = [(_at(8), _at(12)), (_at(14), _at(16)), (_at(100), _at(110))]
+    a1, b1, a2 = usage.build_timeline(**_kw(turns=[], agents={}, waits=waits))
+    assert a1["wait_sec"] == 120.0  # the part of the first wait inside 0-10
+    assert b1["wait_sec"] == 120.0 + 120.0  # 10-12 and 14-16
+    assert a2["wait_sec"] == 0.0  # a wait after the run ended is outside every visit
+
+
+def test_build_timeline_counts_overlapping_waits_once():
+    waits = [(_at(2), _at(8)), (_at(5), _at(9)), (_at(3), _at(4))]
+    a1, _b1, _a2 = usage.build_timeline(**_kw(turns=[], agents={}, waits=waits))
+    assert a1["wait_sec"] == 7 * 60.0  # 2 to 9 minutes, not 6 + 4 + 1
+
+
+def test_build_timeline_open_visit_wait_stops_at_now():
+    tl = usage.build_timeline(
+        **_kw(
+            turns=[],
+            agents={},
+            status="running",
+            current="b",
+            now=_at(45),
+            waits=[(_at(40), _at(50))],
+        )
+    )
+    assert tl[-1]["open"] and tl[-1]["wait_sec"] == 300.0
+
+
+def test_build_timeline_without_waits_reports_zero():
+    assert [
+        v["wait_sec"] for v in usage.build_timeline(**_kw(turns=[], agents={}))
+    ] == [
+        0.0,
+        0.0,
+        0.0,
+    ]
+
+
 def test_build_timeline_sums_tools_per_visit_and_agent():
     main = [_turn(1, tools=2), _turn(2, tools=1), _turn(25, tools=1)]
     main[0].tools = {"Bash": 2}
@@ -129,6 +167,7 @@ def test_build_timeline_splits_main_turns_per_visit():
         "turns",
         "tool_calls",
         "tools",
+        "wait_sec",
         "sub_total",
         "agents",
     }
