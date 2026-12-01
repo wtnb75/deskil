@@ -89,14 +89,44 @@ def test_build_view_passes_tools_of_visits_and_subagents():
 def test_build_view_splits_waits_inside_a_step_from_the_work():
     work = visit("write", 0, 50)
     work["wait_sec"] = 40.0
-    gate = visit("gate", 50, 59, gate=True)
-    gate["wait_sec"] = 5.0  # a gate is a wait as a whole: not counted twice
     over = visit("long", 10, 20)
     over["wait_sec"] = 99.0  # more than the visit lasted: clamped
-    view = build([work, gate, over])
-    assert [v["wait"] for v in view["visits"]] == [40.0, 0.0, 10.0]
-    assert view["wait_sec"] == 40 + 9 + 10  # in-step waits plus the whole gate
-    assert view["total_sec"] == 50 + 9 + 10
+    view = build([work, over])
+    assert [v["wait"] for v in view["visits"]] == [40.0, 10.0]
+    assert view["wait_sec"] == 40 + 10
+    assert view["total_sec"] == 50 + 10
+
+
+def test_build_view_splits_a_gate_into_work_and_wait():
+    gate = visit("gate", 50, 59, gate=True)
+    gate["wait_sec"] = 5.0  # the part of the visit spent waiting for a person
+    view = build([gate])
+    v = view["visits"][0]
+    # work comes before the approval, so a gate with a measured wait is drawn like any step
+    assert (v["gate"], v["wait"], v["sec"]) == (False, 5.0, 9.0)
+    assert view["wait_sec"] == 5.0
+    assert view["tokens_state"] == "known"
+
+
+def test_build_view_gate_without_a_usable_wait_is_a_wait_as_a_whole():
+    for wait in (None, 0.0, 9.0, 99.0):  # none measured, or it covers the whole visit
+        gate = visit("gate", 50, 59, gate=True)
+        gate["wait_sec"] = wait
+        view = build([gate])
+        assert view["visits"][0]["gate"] is True
+        assert view["visits"][0]["wait"] == 0.0
+        assert view["wait_sec"] == 9.0
+
+
+def _gate_with_wait(state, start, end, wait, **kw):
+    v = visit(state, start, end, gate=True, **kw)
+    v["wait_sec"] = wait
+    return v
+
+
+def test_build_view_split_gate_with_unknown_tokens_makes_the_state_partial():
+    view = build([visit("a", 0, 5), _gate_with_wait("g", 5, 9, 2.0, tok=None)])
+    assert view["tokens_state"] == "partial"
 
 
 def test_build_view_ignores_unreadable_wait_values():
