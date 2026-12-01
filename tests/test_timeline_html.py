@@ -267,3 +267,11 @@ def test_page_script_has_the_testable_helpers_and_new_text():
         assert name in html
     assert "tokens in this step" in html  # gate tooltip shows its own tokens
     assert "running" in html
+
+
+def test_page_script_shows_the_tooltip_for_tap_and_keyboard_and_keeps_it_on_screen():
+    html = timeline.render_html([])
+    assert 'addEventListener("click"' in html  # tap
+    assert '"Escape"' in html  # keyboard dismiss
+    assert "innerHeight" in html  # vertical clamp
+    assert "aria-describedby" in html
