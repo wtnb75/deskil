@@ -80,6 +80,21 @@ def test_timeline_intervals_drops_unreadable_times_and_empty_started_at():
     ]
 
 
+def test_build_timeline_sums_tools_per_visit_and_agent():
+    main = [_turn(1, tools=2), _turn(2, tools=1), _turn(25, tools=1)]
+    main[0].tools = {"Bash": 2}
+    main[1].tools = {"Bash": 1}
+    main[2].tools = {"Edit": 1}
+    sub = _turn(3, tools=1, sub=True)
+    sub.tools = {"Grep": 1}
+    tl = usage.build_timeline(**_kw(turns=main, agents={"ag": [sub]}))
+    a1, b1, a2 = tl
+    assert a1["tools"] == {"Bash": 3}
+    assert a1["agents"][0]["tools"] == {"Grep": 1}
+    assert b1["tools"] == {}
+    assert a2["tools"] == {"Edit": 1}
+
+
 def test_build_timeline_splits_main_turns_per_visit():
     turns = [
         _turn(1, i=1, o=2, tools=1),
@@ -113,6 +128,7 @@ def test_build_timeline_splits_main_turns_per_visit():
         "output",
         "turns",
         "tool_calls",
+        "tools",
         "sub_total",
         "agents",
     }
@@ -140,6 +156,7 @@ def test_build_timeline_agent_spanning_two_visits_is_split():
         "output",
         "turns",
         "tool_calls",
+        "tools",
     }
 
 

@@ -117,6 +117,10 @@ is a single self-contained file (no network access needed), so it also opens off
 a `timeline` (per visit, with per-subagent usage), so the page can still be built after the session log is gone.
 `timeline --json` prints the view data to stdout and ignores `-o`, and the per-run data of `usage --json`
 now includes the `timeline` too.
+The tooltip of a visit and of each subagent also lists the tools it called, as tool names with call counts
+(for example `Bash 3 · Read 1`), most used first. Only names are recorded, never the command or file a call
+used, so nothing from a prompt or a file reaches the page. A `usage.json` saved before this has no tool names
+and shows none.
 The limitations below (B-070 subagent-driven or concurrent runs, B-071 runs continued from another session)
 apply to the timeline as well.
 

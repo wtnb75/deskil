@@ -62,6 +62,33 @@ def test_read_turns_counts_each_message_id_once(tmp_path):
     assert turns[0].sub is False
 
 
+def test_read_turns_counts_tools_by_name(tmp_path):
+    blocks = [
+        {"type": "tool_use", "name": "Bash", "input": {"command": "secret"}},
+        {"type": "tool_use", "name": "Read"},
+        {"type": "text", "text": "hi"},
+        {"type": "tool_use", "name": 7},  # not a string: counted as a call, not named
+        {"type": "tool_use"},
+        {"type": "tool_use", "name": "x" * 200},
+    ]
+    path = _write(
+        tmp_path,
+        [
+            _line("2026-01-01T00:00:01Z", "m1", _usage(), blocks[:2]),
+            _line("2026-01-01T00:00:02Z", "m1", _usage(), [blocks[0]]),
+            _line("2026-01-01T00:00:03Z", "m2", _usage(), blocks[2:]),
+        ],
+    )
+    first, second = usage.read_turns(path)
+    assert first.tools == {"Bash": 2, "Read": 1}
+    assert first.tool_calls == 3
+    # unnamed calls still count in tool_calls; long names are cut
+    assert second.tool_calls == 3
+    assert list(second.tools) == ["x" * 59 + "…"]
+    # no command or file ever reaches the tool table
+    assert "secret" not in json.dumps([first.tools, second.tools])
+
+
 def test_read_turns_skips_bad_lines(tmp_path):
     path = _write(
         tmp_path,
