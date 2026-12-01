@@ -71,6 +71,29 @@ def test_build_view_totals_include_subagents():
     assert view["visits"][0]["subs"] == [["a", 0.0, 10.0, 5]]
 
 
+def test_build_view_passes_tools_of_visits_and_subagents():
+    ag = agent("a", 0, 10, 5)
+    ag["tools"] = {"Grep": 2}
+    v = visit("review", 0, 30, agents=[ag])
+    v["tools"] = {"Bash": 3, "Read": "bad", "Edit": 0, 5: 1}
+    view = build([v])
+    out = view["visits"][0]
+    # only positive integer counts under a string name are kept
+    assert out["tools"] == {"Bash": 3}
+    assert out["sub_tools"] == [{"Grep": 2}]
+    # entries from an older usage.json have no tools at all
+    old = build([visit("x", 0, 10, agents=[agent("a", 0, 5, 1)])])["visits"][0]
+    assert old["tools"] == {} and old["sub_tools"] == [{}]
+
+
+def test_page_shows_tool_names_escaped():
+    v = visit("x", 0, 10)
+    v["tools"] = {"<img src=x onerror=alert(1)>": 1}
+    html = timeline.render_html([build([v])])
+    assert "<img src=x" not in html
+    assert "tools" in html and "esc(" in html
+
+
 def test_build_view_none_tokens_are_unknown_not_zero():
     view = build([visit("x", 0, 10, tok=None)])
     v = view["visits"][0]

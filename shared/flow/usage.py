@@ -7,7 +7,7 @@ import json
 import os
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -55,6 +55,8 @@ class Turn:
     usage: dict
     tool_calls: int
     sub: bool
+    # Calls per tool name (names only: never a command, a path or any input).
+    tools: dict[str, int] = field(default_factory=dict)
 
 
 def _parse_time(text: object) -> datetime | None:
@@ -118,15 +120,23 @@ def _add_line(turns: dict[str, Turn], line: str, sub: bool) -> None:
         return
     content = message.get("content")
     blocks = content if isinstance(content, list) else []
-    tools = sum(
-        1 for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use"
-    )
+    uses = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use"]
+    names: dict[str, int] = {}
+    for b in uses:
+        name = b.get("name")
+        if isinstance(name, str) and name:
+            name = _clip(name)
+            names[name] = names.get(name, 0) + 1
     turn = turns.get(mid)
     if turn is None:
-        turns[mid] = Turn(ts=ts, usage=usage, tool_calls=tools, sub=sub)
+        turns[mid] = Turn(
+            ts=ts, usage=usage, tool_calls=len(uses), sub=sub, tools=names
+        )
     else:
         turn.usage = usage
-        turn.tool_calls += tools
+        turn.tool_calls += len(uses)
+        for name, n in names.items():
+            turn.tools[name] = turn.tools.get(name, 0) + n
 
 
 def find_session_log(session_id: str, projects_dir: Path | None = None) -> Path | None:
@@ -252,6 +262,11 @@ def select_logs(main_log: Path, run_id: str) -> tuple[Path, list[Path]]:
 _NAME_MAX = 60
 
 
+def _clip(name: str) -> str:
+    """Cut a display name to _NAME_MAX characters, ending with an ellipsis."""
+    return name if len(name) <= _NAME_MAX else name[: _NAME_MAX - 1] + "…"
+
+
 def agent_name(log: Path) -> str:
     """Display name of a subagent: meta description, else agentType, else file stem.
 
@@ -273,7 +288,7 @@ def agent_name(log: Path) -> str:
                 name = " ".join(value.split())
                 break
     name = name or log.stem
-    return name if len(name) <= _NAME_MAX else name[: _NAME_MAX - 1] + "…"
+    return _clip(name)
 
 
 def intervals_of(
@@ -387,6 +402,15 @@ def sum_turns(turns: list[Turn]) -> Bucket:
     return bucket
 
 
+def sum_tools(turns: list[Turn]) -> dict[str, int]:
+    """Calls per tool name over some turns, most used first (ties by name)."""
+    total: dict[str, int] = {}
+    for turn in turns:
+        for name, n in turn.tools.items():
+            total[name] = total.get(name, 0) + n
+    return dict(sorted(total.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
 def _ms(moment: datetime) -> str:
     return moment.isoformat(timespec="milliseconds")
 
@@ -419,7 +443,8 @@ def build_timeline(
     """
     result = []
     for iv in timeline_intervals(history, started_at, status, current, now):
-        main = sum_turns(_in_visit(turns, iv))
+        in_visit = _in_visit(turns, iv)
+        main = sum_turns(in_visit)
         agent_items = []
         for agent_id, agent_turns in agents.items():
             inside = _in_visit(agent_turns, iv)
@@ -445,6 +470,7 @@ def build_timeline(
                     "output": b.output,
                     "turns": b.turns,
                     "tool_calls": b.tool_calls,
+                    "tools": sum_tools(inside),
                 }
             )
         result.append(
@@ -461,6 +487,7 @@ def build_timeline(
                 "output": main.output,
                 "turns": main.turns,
                 "tool_calls": main.tool_calls,
+                "tools": sum_tools(in_visit),
                 "sub_total": sum(
                     a["input"] + a["cache_create"] + a["cache_read"] + a["output"]
                     for a in agent_items
@@ -494,6 +521,7 @@ def timeline_from_history(
             "output": None,
             "turns": None,
             "tool_calls": None,
+            "tools": {},
             "sub_total": None,
             "agents": [],
         }

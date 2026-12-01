@@ -33,15 +33,34 @@ def _tokens(item: dict) -> tuple[int, bool]:
     return sum(v for v in values if _number(v)), all(_number(v) for v in values)
 
 
-def _subs(visit: dict, sec: float) -> tuple[list[list], bool]:
-    """Subagents of a visit as [name, offset, seconds, tokens], and whether all are known.
+def _tools(value: object) -> dict[str, int]:
+    """Tool name -> calls, keeping only positive integer counts under string names.
+
+    The data may come from a hand-edited or older usage.json, so nothing is trusted.
+    """
+    if not isinstance(value, dict):
+        return {}
+    return {
+        k: v
+        for k, v in value.items()
+        if isinstance(k, str)
+        and isinstance(v, int)
+        and not isinstance(v, bool)
+        and v > 0
+    }
+
+
+def _subs(visit: dict, sec: float) -> tuple[list[list], list[dict[str, int]], bool]:
+    """Subagents of a visit as [name, offset, seconds, tokens], their tool counts
+    (the same order), and whether all are known.
 
     The 1 s minimum duration only keeps a sliver visible; the page never uses
     it as a rate for the height scale.
     """
     if sec <= 0:
-        return [], True
+        return [], [], True
     out = []
+    tools = []
     known = True
     for agent in visit.get("agents") or []:
         off = max(0.0, _seconds(visit.get("start"), agent.get("start")))
@@ -52,7 +71,8 @@ def _subs(visit: dict, sec: float) -> tuple[list[list], bool]:
         tok, agent_known = _tokens(agent)
         known = known and agent_known
         out.append([agent.get("name", ""), off, dur, tok])
-    return out, known
+        tools.append(_tools(agent.get("tools")))
+    return out, tools, known
 
 
 def build_view(*, run_id: str, definition: str, timeline: list[dict]) -> dict:
@@ -74,7 +94,7 @@ def build_view(*, run_id: str, definition: str, timeline: list[dict]) -> dict:
         tok, known = _tokens(v)
         if not known:
             tok = 0
-        subs, subs_known = _subs(v, sec)
+        subs, sub_tools, subs_known = _subs(v, sec)
         known = known and subs_known
         tokens += tok + sum(s[3] for s in subs)
         total += sec
@@ -91,6 +111,9 @@ def build_view(*, run_id: str, definition: str, timeline: list[dict]) -> dict:
                 "known": known,
                 "open": bool(v.get("open")),
                 "subs": subs,
+                # Tool names and call counts; `sub_tools` is in the order of `subs`.
+                "tools": _tools(v.get("tools")),
+                "sub_tools": sub_tools,
             }
         )
     work = [v for v in visits if not v["gate"]]
@@ -237,12 +260,12 @@ _TEMPLATE = r"""<!doctype html>
 
 <script type="application/json" id="data">__DATA__</script>
 <script>
-  // Visit shape inside the page: [state, seconds, tokens in the step's own session, isGate, subagents, known, open].
-  // A subagent is [name, offset seconds, seconds, tokens].
+  // Visit shape inside the page: [state, seconds, tokens in the step's own session, isGate, subagents, known, open, tools, subagent tools].
+  // A subagent is [name, offset seconds, seconds, tokens]; tools map a tool name to its call count (names only, never inputs).
   const DATA = JSON.parse(document.getElementById("data").textContent);
   const RUNS = (DATA.runs || []).map(r => ({
     id: r.id, note: r.note, tokensState: r.tokens_state || "known",
-    visits: (r.visits || []).map(v => [v.state, v.sec, v.tok, v.gate ? 1 : 0, v.subs || [], v.known !== false, !!v.open])
+    visits: (r.visits || []).map(v => [v.state, v.sec, v.tok, v.gate ? 1 : 0, v.subs || [], v.known !== false, !!v.open, v.tools || {}, v.sub_tools || []])
   }));
   const PALETTE = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)"];
   const STATES = [];
@@ -279,6 +302,14 @@ _TEMPLATE = r"""<!doctype html>
   const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   const colorOf = state => { const i = STATES.indexOf(state); return PALETTE[(i < 0 ? 0 : i) % PALETTE.length]; };
   const perMin = (tok, sec) => sec > 0 ? tok / (sec / 60) : 0;
+  // "Bash 3 · Read 1" (most used first, at most 6 names), or "" when no tool was called.
+  function fmtTools(tools) {
+    const all = Object.entries(tools || {}).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    if (!all.length) return "";
+    const more = all.length > 6 ? ` · +${all.length - 6} more` : "";
+    return all.slice(0, 6).map(([n, c]) => `${esc(n)} ${c}`).join(" · ") + more;
+  }
+  const toolLine = tools => { const s = fmtTools(tools); return s ? `<br>tools: ${s}` : ""; };
 
   const tip = document.getElementById("tip");
   function showTip(el, html) {
@@ -310,11 +341,13 @@ _TEMPLATE = r"""<!doctype html>
   function enrich(run) {
     let t = 0; const seen = {}, count = {};
     run.visits.forEach(v => count[v[0]] = (count[v[0]] || 0) + 1);
-    return run.visits.map(([state, sec, tok, gate, subs, known, open]) => {
+    return run.visits.map(([state, sec, tok, gate, subs, known, open, tools, subTools]) => {
       seen[state] = (seen[state] || 0) + 1;
       const o = { state, sec, tok, gate: !!gate, known, open: !!open, start: t, label: count[state] > 1 ? `${state} #${seen[state]}` : state,
-                  rate: gate || !known ? 0 : perMin(tok, sec), subs: subs || [] };
+                  rate: gate || !known ? 0 : perMin(tok, sec), subs: subs || [], tools: tools || {}, subTools: subTools || [] };
       o.subTok = o.subs.reduce((a, s) => a + s[3], 0); o.allTok = o.tok + o.subTok;
+      o.allTools = { ...o.tools };
+      o.subTools.forEach(t => Object.entries(t || {}).forEach(([n, c]) => { o.allTools[n] = (o.allTools[n] || 0) + c; }));
       o.allRate = gate || !known ? 0 : perMin(o.allTok, sec);
       o.stack = known && !gate && o.subs.length && sec > 0 ? stackOf(o) : null;
       o.peak = o.stack ? Math.max(...o.stack.map(s => s.total)) : o.rate;
@@ -356,11 +389,11 @@ _TEMPLATE = r"""<!doctype html>
         const run = v.open ? " (running)" : "", oc = v.open ? " open" : "";
         if (v.gate) {
           const cut = compress && v.sec > WAIT_CAP;
-          tipFor[i] = `<b>${esc(v.label)}</b><br>waiting for a person<br><span class="m">${fmtDur(v.sec)}${v.allTok > 0 ? `<br>${fmtTok(v.allTok)} tokens in this step` : ""}</span>`;
+          tipFor[i] = `<b>${esc(v.label)}</b><br>waiting for a person<br><span class="m">${fmtDur(v.sec)}${v.allTok > 0 ? `<br>${fmtTok(v.allTok)} tokens in this step` : ""}${toolLine(v.allTools)}</span>`;
           return `<div class="seg wait" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%" aria-label="${esc(v.label)}, waiting ${fmtDur(v.sec)}">${cut ? `<span class="brk">≈ ${fmtDur(v.sec)}</span>` : ""}</div>`;
         }
         if (!v.known) {
-          tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.sec)} · tokens unknown</span>`;
+          tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.sec)} · tokens unknown${toolLine(v.allTools)}</span>`;
           return `<div class="seg unk${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%" aria-label="${esc(v.label)}, ${fmtDur(v.sec)}, tokens unknown"></div>`;
         }
         if (v.stack) {
@@ -377,11 +410,11 @@ _TEMPLATE = r"""<!doctype html>
               return `<div class="layer" data-i="${i}" data-k="${l.main ? "m" : l.k}" style="left:${100 * s.a / v.sec}%;width:${100 * (s.b - s.a) / v.sec}%;bottom:${bottom}%;height:${Math.min(h, 100 - bottom)}%;background:${colorOf(v.state)};opacity:${op}"></div>`;
             }).join("");
           }).join("");
-          tipFor[i] = `<b>${esc(v.label)}</b> (whole step)${run}<br><span class="m">${fmtDur(v.sec)} · ${fmtTok(v.allTok)} tokens<br>${fmtTok(v.tok)} in the step's own session<br>${fmtTok(v.subTok)} in ${v.subs.length} subagents${hb.clipped ? `<br>${fmtTok(Math.round(peak))}/min at the busiest moment` : ""}</span>${cutNote(hb.clipped)}`;
+          tipFor[i] = `<b>${esc(v.label)}</b> (whole step)${run}<br><span class="m">${fmtDur(v.sec)} · ${fmtTok(v.allTok)} tokens<br>${fmtTok(v.tok)} in the step's own session<br>${fmtTok(v.subTok)} in ${v.subs.length} subagents${toolLine(v.allTools)}${hb.clipped ? `<br>${fmtTok(Math.round(peak))}/min at the busiest moment` : ""}</span>${cutNote(hb.clipped)}`;
           return `<div class="box${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%;height:${hb.h}%" aria-label="${esc(v.label)}, ${fmtDur(v.sec)}, ${fmtTok(v.allTok)} tokens including ${v.subs.length} subagents">${slices}${cap(hb.clipped)}</div>`;
         }
         const hb = clipRate(v.rate, maxRate);
-        tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.sec)} · ${fmtTok(v.tok)} tokens<br>${fmtTok(Math.round(v.rate))}/min</span>${cutNote(hb.clipped)}`;
+        tipFor[i] = `<b>${esc(v.label)}</b>${run}<br><span class="m">${fmtDur(v.sec)} · ${fmtTok(v.tok)} tokens<br>${fmtTok(Math.round(v.rate))}/min${toolLine(v.allTools)}</span>${cutNote(hb.clipped)}`;
         return `<div class="seg work${oc}" data-i="${i}" tabindex="0" style="left:${left}%;width:${width}%;height:${hb.h}%;background:${colorOf(v.state)}" aria-label="${esc(v.label)}, ${fmtDur(v.sec)}, ${fmtTok(v.tok)} tokens">${cap(hb.clipped)}</div>`;
       }).join("");
       let axis = "";
@@ -400,9 +433,9 @@ _TEMPLATE = r"""<!doctype html>
       el.querySelectorAll(".seg, .box").forEach(s => bindTip(s, tipFor[+s.dataset.i]));
       el.querySelectorAll(".layer").forEach(s => {
         const v = r.vs[+s.dataset.i];
-        if (s.dataset.k === "m") return bindTip(s, `<b>${esc(v.label)}</b><br>the step's own session<br><span class="m">${fmtTok(v.tok)} tokens</span>`);
+        if (s.dataset.k === "m") return bindTip(s, `<b>${esc(v.label)}</b><br>the step's own session<br><span class="m">${fmtTok(v.tok)} tokens${toolLine(v.tools)}</span>`);
         const [name, , dur, tok] = v.subs[+s.dataset.k];
-        bindTip(s, `<b>${esc(name)}</b><br>subagent during ${esc(v.label)}<br><span class="m">${fmtDur(dur)} · ${fmtTok(tok)} tokens</span>`);
+        bindTip(s, `<b>${esc(name)}</b><br>subagent during ${esc(v.label)}<br><span class="m">${fmtDur(dur)} · ${fmtTok(tok)} tokens${toolLine(v.subTools[+s.dataset.k])}</span>`);
       });
       root.appendChild(el);
     });
