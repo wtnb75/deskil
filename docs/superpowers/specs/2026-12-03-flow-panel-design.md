@@ -150,6 +150,13 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 - `progress` は、セッションの作業ディレクトリで実行する。worktree では、エンジンがその worktree の `.flow/runs` を見る。
 - 実行を最初に検出したときにペインを開く。`/deskil-panel` コマンドでも開ける。画面の幅が足りないと、自動で開いたペインは表示されないことがある。
 
+### 閉じ方
+
+- 閉じるのは Claude Code の標準操作（ペインの閉じるマーク、または `ctrl+x tab` でペインに移って `ctrl+x x`）。`Esc` は入力欄に戻るだけで閉じない（`closeOnEscape` は付けない）。
+- 手で閉じたら（`ui.close` の origin が `person`）、そのセッションでは自動で開き直さない。次の実行や mod の再読み込みでも同じ。
+- `/deskil-panel` で開き直したら、通常の動きに戻る。
+- 閉じている間も実行の状態は更新し、開き直したときに最新の状態を出す。
+
 ### エラー
 
 - `deskil` が見つからない、`progress` がないほど古い、出力が読めない場合は、ペインに理由と対処（`uv tool upgrade deskil`）を 1 行で出す。
@@ -165,7 +172,7 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 ## テスト
 
 - エンジン（pytest）: セッションでの絞り込み（開始と履歴の両方）、include の展開と `group`、`definition_state` の 3 通り、該当なし、壊れた実行ファイル、何も書き込まないこと。
-- mod: `claude plugin validate`、型検査、`claude plugin test`（印、折りたたみ、gate、エラー表示）。
+- mod: `claude plugin validate`、型検査、`claude plugin test`（印、折りたたみ、gate、エラー表示、手で閉じた後に自動で開かないこと）。
 - 実機: `impl` などのフローを動かして表示を確認する。
 
 ## 実装の最初に確認すること
