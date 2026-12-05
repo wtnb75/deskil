@@ -3,7 +3,7 @@ start = "assess"
 
 [notes]
 always = [
-  "Do not change what a step does when converting; only restructure it. Writing the definition follows the `flow-author` skill.",
+  "Keep what each step does; rewording and shortening are fine. Writing the definition follows the `flow-author` skill.",
 ]
 
 [states.assess]
@@ -26,14 +26,15 @@ goto = "report_unsuitable"
 prompt = """Read the whole `SKILL.md` to convert (and any files it references). Sort each part into one of two groups:
 - Moves to `flow.toml`: ordered steps; branches ("if X, do Y"); loops and their limits (retry at most N times); notes that apply to the whole procedure or to some steps.
 - Stays in `SKILL.md`: purpose and when to use the skill; context and domain knowledge; background the steps rely on, glossary, examples.
-Rule of thumb: if the text says what to do next, or when to stop, it belongs in the flow. If it explains what something is or why, it stays in `SKILL.md`.
+If a text says what to do next or when to stop, it moves. If it explains what something is or why, it stays.
 A step that needs a lot of explanation keeps a short prompt in the flow, and the explanation stays in `SKILL.md` or moves to a file referenced by `prompt = { file = "..." }`.
 A loop with no stated limit gets a `max_visits` and an `on_exceed` target. Pick a limit that matches the original intent, and remember to tell the user it was added."""
 goto = "write"
 
 [states.write]
-prompt = """Create `flow.toml` next to the skill, following `flow-author`: one state per step, one `[[choices]]` block per outcome of each decision, `end = true` on the final state.
-Do not change what a step does; only restructure it. Then run `deskil flow fmt <flow.toml>`."""
+prompt = """Read the writing guide named in SKILL.md.
+Create `flow.toml` next to the skill, following `flow-author`: one state per step, one `[[choices]]` block per outcome of each decision, `end = true` on each final state.
+Then run `deskil flow fmt <flow.toml>`."""
 goto = "lint"
 
 [states.lint]
@@ -58,7 +59,7 @@ on_exceed = "report_failed"
 [states.dry_run]
 prompt = """Run `deskil flow dry-run <flow.toml>` and read every state as the LLM will see it.
 Then run `deskil flow dry-run <flow.toml> --results <labels>` to walk each branch and loop limit of the original skill.
-Do not compare the behavior of the old and new skill automatically. The correspondence table is the check."""
+Do not compare the old and new behavior automatically: the correspondence table in the next step is the check."""
 
 [[states.dry_run.choices]]
 label = "ok"
@@ -73,7 +74,7 @@ goto = "fix"
 [states.table]
 prompt = """Show the user a table that maps every step, branch and loop of the original `SKILL.md` to where it ended up:
 | original (section or line) | new place (state id, choice, or `SKILL.md`) | note |
-Every original step must appear. Mark anything dropped, merged, split, or given a new loop limit in the note column.
+Every original step must appear. In the note column, mark anything dropped, merged, split, given a new loop limit, or reworded so that it could be read differently.
 Ask the user to confirm the table and wait for the answer. Do not rewrite `SKILL.md` yet."""
 
 [[states.table.choices]]
@@ -92,7 +93,8 @@ when = "The user does not want the conversion"
 goto = "report_failed"
 
 [states.rewrite]
-prompt = """Reduce `SKILL.md` to the context and domain knowledge plus a fixed loop:
+prompt = """Read the writing guide named in SKILL.md.
+Reduce `SKILL.md` to the context and domain knowledge plus a fixed loop:
 run `deskil flow start <flow.toml>`, follow the output, run the `next` command it prints, and repeat until it prints `Flow complete.`
 Put this sentence first in the body: "Before anything else, run `deskil --version`. If the command is not found, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` and stop." Then add `allowed-tools: Bash(deskil --version), Bash(deskil flow:*)`."""
 goto = "report"

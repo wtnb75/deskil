@@ -1,4 +1,5 @@
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -192,3 +193,15 @@ def test_author_keeps_key_details_in_the_reference():
     ):
         assert needle in ref
     assert "exactly as written" not in skill
+
+
+def test_convert_follows_the_writing_guide_without_duplicates():
+    base = CORE / "skills" / "flow-convert"
+    raw = (base / "flow.toml").read_text(encoding="utf-8")
+    flow = tomllib.loads(raw)
+    for state in ("write", "rewrite"):
+        assert "writing guide named in SKILL.md" in flow["states"][state]["prompt"]
+    assert "only restructure" not in raw
+    skill = (base / "SKILL.md").read_text(encoding="utf-8")
+    assert "## Which skills suit a flow" not in skill
+    assert "## What moves and what stays" not in skill
