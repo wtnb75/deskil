@@ -172,3 +172,23 @@ GUIDE = "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md"
 def test_skills_read_the_writing_guide(skill):
     assert (CORE / "skills" / "flow-author" / "writing.md").is_file()
     assert GUIDE in (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_author_keeps_key_details_in_the_reference():
+    base = CORE / "skills" / "flow-author"
+    skill = (base / "SKILL.md").read_text(encoding="utf-8")
+    ref = (base / "reference.md").read_text(encoding="utf-8")
+    assert "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/reference.md" in skill
+    for needle in (
+        "delegate",
+        "gate",
+        "--approval",
+        "timeout",
+        "output_lines",
+        "${DEF_DIR}",
+        "--ref",
+        "exits",
+        "--allow-end",
+    ):
+        assert needle in ref
+    assert "exactly as written" not in skill
