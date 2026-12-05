@@ -44,3 +44,10 @@
 `deskil flow rename <flow.toml> <old> <new>` updates every reference in that file and refuses a rename that would break the definition. It does not touch other files.
 
 An end state of a part is named by the `exits` keys of every include state that uses it, so renaming one is refused. If you must, rename the `exits` keys in each includer by hand, then run the command with `--allow-end`.
+
+## wire up
+
+In the generated `SKILL.md`, write the path of `flow.toml` with a variable, copied literally. Never write an absolute path or a path relative to the current directory.
+
+- In a plugin: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml`, with `<name>` replaced by the skill's directory name.
+- Otherwise: `${CLAUDE_SKILL_DIR}/flow.toml`.

@@ -225,3 +225,18 @@ def test_export_explains_only_what_was_dropped():
         (CORE / "skills" / "flow-export" / "flow.toml").read_text(encoding="utf-8")
     )
     assert "For each item in it" in flow["states"]["report_lost"]["prompt"]
+
+
+def test_generated_skills_name_the_flow_file_by_a_variable():
+    # SKILL.md bodies expand ${CLAUDE_PLUGIN_ROOT}, so the literal forms live in
+    # files that are not expanded.
+    base = CORE / "skills"
+    ref = (base / "flow-author" / "reference.md").read_text(encoding="utf-8")
+    flow = tomllib.loads(
+        (base / "flow-convert" / "flow.toml").read_text(encoding="utf-8")
+    )
+    for text in (ref, flow["states"]["rewrite"]["prompt"]):
+        assert "${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml" in text
+        assert "${CLAUDE_SKILL_DIR}/flow.toml" in text
+    author = (base / "flow-author" / "SKILL.md").read_text(encoding="utf-8")
+    assert '"wire up" in the reference' in author.split("## 5.", 1)[1]

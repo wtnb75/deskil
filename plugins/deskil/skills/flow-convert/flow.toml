@@ -95,7 +95,8 @@ goto = "report_failed"
 [states.rewrite]
 prompt = """Read the writing guide named in SKILL.md.
 Reduce `SKILL.md` to the context and domain knowledge plus a fixed loop:
-run `deskil flow start <flow.toml>`, follow the output, run the `next` command it prints, and repeat until it prints `Flow complete.`
+run `deskil flow start <path>`, follow the output, run the `next` command it prints, and repeat until it prints `Flow complete.`
+Write `<path>` with a variable, copied literally: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml` in a plugin (`<name>` is the skill's directory name), otherwise `${CLAUDE_SKILL_DIR}/flow.toml`. Never write an absolute path or a path relative to the current directory.
 Put this sentence first in the body: "Before anything else, run `deskil --version`. If the command is not found, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` and stop." Then add `allowed-tools: Bash(deskil --version), Bash(deskil flow:*)`."""
 goto = "report"
 
