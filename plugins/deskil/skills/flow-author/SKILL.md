@@ -84,5 +84,5 @@ If it refuses to rename an end state of a part, read "rename" in the reference.
 The skill's `SKILL.md` only needs a fixed loop: run
 `deskil flow start <flow.toml>`, follow the
 output, run the `next` command it prints, and repeat until it prints
-`Flow complete.` Add `allowed-tools: Bash(deskil --version), Bash(deskil flow:*)`, and put this sentence first in
+`Flow complete.` Keep the purpose and context there too, but do not repeat the steps. Add `allowed-tools: Bash(deskil --version), Bash(deskil flow:*)`, and put this sentence first in
 the body: "Before anything else, run `deskil --version`. If the command is not found, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` and stop."

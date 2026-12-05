@@ -43,6 +43,7 @@
 ```python
 GUIDE = "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md"
 
+
 @pytest.mark.parametrize("skill", ["flow-author", "flow-convert", "flow-review"])
 def test_skills_read_the_writing_guide(skill):
     assert (CORE / "skills" / "flow-author" / "writing.md").is_file()
@@ -78,8 +79,17 @@ def test_author_keeps_key_details_in_the_reference():
     skill = (base / "SKILL.md").read_text(encoding="utf-8")
     ref = (base / "reference.md").read_text(encoding="utf-8")
     assert "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/reference.md" in skill
-    for needle in ("delegate", "gate", "--approval", "timeout", "output_lines",
-                   "${DEF_DIR}", "--ref", "exits", "--allow-end"):
+    for needle in (
+        "delegate",
+        "gate",
+        "--approval",
+        "timeout",
+        "output_lines",
+        "${DEF_DIR}",
+        "--ref",
+        "exits",
+        "--allow-end",
+    ):
         assert needle in ref
     assert "exactly as written" not in skill
 ```
@@ -124,6 +134,7 @@ def test_review_checks_prose_and_lists_runs_one_way():
     assert ".flow/runs" not in text and "deskil flow runs" in text
     review = text.split("## Review a definition", 1)[1].split("## Debug a run", 1)[0]
     assert "writing guide" in review and "SKILL.md" in review
+
 
 @pytest.mark.parametrize("skill", ["flow-review", "flow-optimize"])
 def test_placeholder_commands_are_not_called_exact(skill):
