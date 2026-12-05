@@ -163,3 +163,12 @@ def test_export_removes_the_deskil_entry_and_keeps_no_symlink_step():
     write = text.split("[states.write_skill]", 1)[1].split("[states.report_lost]", 1)[0]
     assert "Bash(deskil flow:*)" in write and "allowed-tools" in write
     assert "symlink" not in write
+
+
+GUIDE = "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md"
+
+
+@pytest.mark.parametrize("skill", ["flow-author", "flow-convert", "flow-review"])
+def test_skills_read_the_writing_guide(skill):
+    assert (CORE / "skills" / "flow-author" / "writing.md").is_file()
+    assert GUIDE in (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")

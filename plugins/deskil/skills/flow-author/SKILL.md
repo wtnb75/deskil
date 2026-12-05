@@ -9,6 +9,9 @@ Before anything else, run `deskil --version`. If the command is not found, tell 
 Turn a procedure into a flow definition, or edit an existing one. Every
 command below is run exactly as written.
 
+Before writing anything, read the writing guide:
+`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`.
+
 ## 1. Understand the procedure
 
 Read the existing skill (or the user's description). List the steps, every

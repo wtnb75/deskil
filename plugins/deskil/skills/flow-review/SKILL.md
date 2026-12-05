@@ -9,6 +9,9 @@ Before anything else, run `deskil --version`. If the command is not found, tell 
 Review a flow definition or debug a run. Every command below is run exactly
 as written.
 
+Before reviewing, read the writing guide:
+`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`.
+
 ## Review a definition
 
 1. Run `deskil flow lint <flow.toml>` and explain each finding:

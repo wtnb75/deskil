@@ -9,6 +9,9 @@ Before anything else, run `deskil --version`. If the command is not found, tell 
 Convert an existing skill (`SKILL.md`) into a skill that runs on a deskil flow
 definition. Writing the definition itself follows `flow-author`.
 
+Before writing anything, read the writing guide:
+`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`.
+
 Run this skill as a step-by-step flow.
 
 1. Run `deskil flow start ${CLAUDE_PLUGIN_ROOT}/skills/flow-convert/flow.toml`.
