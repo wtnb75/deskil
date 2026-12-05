@@ -205,3 +205,23 @@ def test_convert_follows_the_writing_guide_without_duplicates():
     skill = (base / "SKILL.md").read_text(encoding="utf-8")
     assert "## Which skills suit a flow" not in skill
     assert "## What moves and what stays" not in skill
+
+
+def test_review_checks_prose_and_lists_runs_one_way():
+    text = (CORE / "skills" / "flow-review" / "SKILL.md").read_text(encoding="utf-8")
+    assert ".flow/runs" not in text and "deskil flow runs" in text
+    review = text.split("## Review a definition", 1)[1].split("## Debug a run", 1)[0]
+    assert "writing guide" in review and "SKILL.md" in review
+
+
+@pytest.mark.parametrize("skill", ["flow-review", "flow-optimize"])
+def test_placeholder_commands_are_not_called_exact(skill):
+    text = (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "exactly" not in text.split("## ", 1)[0]
+
+
+def test_export_explains_only_what_was_dropped():
+    flow = tomllib.loads(
+        (CORE / "skills" / "flow-export" / "flow.toml").read_text(encoding="utf-8")
+    )
+    assert "For each item in it" in flow["states"]["report_lost"]["prompt"]

@@ -7,8 +7,8 @@ allowed-tools: Bash(deskil --version), Bash(deskil flow:*)
 Before anything else, run `deskil --version`. If the command is not found, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` and stop.
 
 Find where a flow spends its tokens and propose changes to its definition.
-Do not edit the definition: hand the accepted proposals to `flow-author`.
-Every command below is run exactly as written.
+Do not edit the definition; only propose changes.
+Run the commands below as written, replacing each `<...>` placeholder.
 
 ## 1. Collect the data
 
@@ -50,7 +50,7 @@ Give a table, ordered by expected saving. For each row:
 - the expected effect and the risk (what could break, which `when` or `choices` would change);
 - the confidence, from the number of runs behind it.
 
-Do not propose a change that the numbers do not point at, and do not widen the scope to a redesign.
+Do not widen the scope to a redesign.
 
 ## 4. Hand over
 

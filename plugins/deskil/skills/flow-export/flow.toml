@@ -34,7 +34,7 @@ prompt = """Create or update the skill's `SKILL.md`:
 goto = "report_lost"
 
 [states.report_lost]
-prompt = """Show the user the `dropped information` list, and say plainly that these are no longer enforced by anything:
+prompt = """Show the user the `dropped information` list. For each item in it, say plainly what nothing enforces any more:
 - `max_visits`: the text says the limit, but no one counts the visits.
 - `run`: the command is written in the text; the engine no longer runs it or shows its output.
 - `delegate`: the text names the subagent; the engine no longer sets it up.
