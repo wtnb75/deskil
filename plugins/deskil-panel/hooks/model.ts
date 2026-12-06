@@ -8,6 +8,8 @@ const UPGRADE = 'Run: uv tool upgrade deskil'
 export const CANNOT_RUN = `Cannot run deskil. If it is missing: ${INSTALL}`
 const TOO_OLD = `deskil is too old for this panel. ${UPGRADE}`
 const UNREADABLE = `Cannot read deskil output. ${UPGRADE}`
+const PANEL_OLD =
+  'This panel is older than deskil. Run: claude plugin update deskil-panel@deskil (then restart)'
 
 const failed = (error: string): Snapshot => ({ runs: [], error })
 
@@ -26,6 +28,9 @@ export function readProgress(
   }
   try {
     const data = JSON.parse(stdout)
+    // Checked first: a newer schema may have reshaped the rest.
+    if (typeof data?.schema === 'number' && data.schema > 1)
+      return failed(PANEL_OLD)
     if (data?.schema !== 1 || !Array.isArray(data.runs))
       return failed(UNREADABLE)
 
@@ -151,7 +156,9 @@ export function paneRows(
   now: number,
   bodyRows: number,
 ): Row[] {
-  if (snapshot.error !== null) return [{ text: snapshot.error, tone: 'note' }]
+  // An error stands alone and ends in a command to run: it must show whole.
+  if (snapshot.error !== null)
+    return [{ text: snapshot.error, tone: 'note', wrap: true }]
   const run =
     snapshot.runs.find(one => one.status === 'running') ?? snapshot.runs[0]
   if (run === undefined)
