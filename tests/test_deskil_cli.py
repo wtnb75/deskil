@@ -21,7 +21,7 @@ def no_flow_cmd(monkeypatch):
 
 def test_version(capsys):
     assert deskil.main(["--version"]) == 0
-    assert capsys.readouterr().out == "deskil 1.0.0\n"
+    assert capsys.readouterr().out == "deskil 1.1.0\n"
 
 
 def test_no_args_prints_usage(capsys):
