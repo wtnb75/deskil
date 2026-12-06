@@ -36,6 +36,7 @@
 
 **Files:**
 - Modify: `shared/flow/flow.py`（`_expand_level`、`State`、`load_definition`、`_scan_runs` 付近、`_build_parser`、`main`）
+- Modify: `tests/test_deskil_cli.py`、`tests/test_packaging.py`、`tests/test_engine_version.py`（版）
 - Create: `tests/test_progress.py`
 
 **Interfaces:**
@@ -119,6 +120,8 @@ Expected: FAIL（`progress_data` がない）
 
 - [ ] **Step 3: 上の「決めたこと」に従って実装する**
 
+同じ変更で `__version__` を `1.1.0` にし、版を検査している 3 つのテストの `1.0.0` を `1.1.0` にする。
+
 - [ ] **Step 4: 全テストを確認する**
 
 Run: `task test`
@@ -127,7 +130,7 @@ Expected: すべて PASS
 Run: `task lint`
 Expected: エラーなし
 
-- [ ] **Step 5: コミットする**（`shared/flow/flow.py`、`tests/test_progress.py`）: `deskil flow: add the read-only progress subcommand`
+- [ ] **Step 5: コミットする**（`shared/flow/flow.py`、`tests/test_progress.py`）: `deskil 1.1.0: add the read-only flow progress subcommand`
 
 ---
 
@@ -156,7 +159,7 @@ export type Row = { text: string; tone: 'header' | 'current' | 'gate' | 'done' |
   - `readProgress(exitCode: number, stdout: string, stderr: string): Snapshot`
   - `paneRows(snapshot: Snapshot, now: number, bodyRows: number): Row[]`
   - `formatElapsed(ms: number): string`
-  - `shouldAutoOpen(runCount: number, sessionId: string, dismissedIn: string | null, openedIn: string | null): boolean`
+  - `shouldAutoOpen(snapshot: Snapshot, trigger: 'start' | 'flow', sessionId: string, dismissedIn: string | null, openedIn: string | null): boolean`（`trigger` は `flow` が `deskil flow start|next` の後、`start` がそれ以外の取得。実行が 1 件以上あるか、`flow` でエラーがあり、このセッションで閉じられても開かれてもいなければ真）
   - `dismissedAfterClose(kind: 'plugin' | 'person' | 'unload', sessionId: string, dismissedIn: string | null): string | null`
   - `CANNOT_RUN: string`
 
@@ -166,7 +169,7 @@ export type Row = { text: string; tone: 'header' | 'current' | 'gate' | 'done' |
 |---|---|
 | 見出し | `impl  running  12m`（`started_at` が `null` なら時間なし） |
 | ステート行 | 印 + 空白 + ID。印は `▶` 現在地、`✓` 訪問あり、`·` 現在地より前で未訪問、それ以外は空白 |
-| 回数 | 訪問 2 回以上で ` ×2`、`max_visits` があれば ` ×2/3` |
+| 回数 | 訪問 2 回以上で ` ×2`、そのとき `max_visits` があれば ` ×2/3`。1 回以下は `max_visits` があっても出さない |
 | 現在地の時間 | 行末に `  3m` |
 | 行き先 | `    pass → classify`、`label` が `null` なら `    → classify` |
 | gate | 実行中の現在地が gate なら `tone: 'gate'`、行末に `  waiting for approval` |
@@ -193,7 +196,7 @@ export type Row = { text: string; tone: 'header' | 'current' | 'gate' | 'done' |
 ```ts
 // helpers: st(id, over?) -> StateInfo, run(over?) -> RunInfo, texts(rows) -> string[]
 test('marks, counts and next steps', ...)
-// states a(visits 1), skip(0), b(current, visits 2, max 3, next pass->c, fail->a), a2(visited, after b), c(0)
+// states a(visits 1, max 3: no count), skip(0), b(current, visits 2, max 3, next pass->c, fail->a), a2(visited, after b), c(0)
 // -> ['impl  running  12m', '✓ a', '· skip', '▶ b ×2/3  3m', '    pass → c', '    fail → a', '✓ a2', '  c']
 test('a group without the current or a visited state is one line', ...)  // '▸ decide (collapsed)'
 test('a group with a visited state is expanded', ...)
@@ -211,7 +214,8 @@ test('a short pane keeps the current state', ...)
 test('elapsed format', ...)      // 45000 -> '45s', 720000 -> '12m', 7500000 -> '2h05m'
 test('readProgress classifies failures', ...)  // the three messages above, plus a good payload
 test('auto open and dismissal', ...)
-// shouldAutoOpen(1,'s',null,null) true; false for runCount 0, dismissedIn 's', openedIn 's'; true for dismissedIn 'old'
+// one run: ('start','s',null,null) true; false for dismissedIn 's' or openedIn 's'; true for dismissedIn 'old'
+// no runs and no error: false; error and no runs: false for 'start', true for 'flow', false for 'flow' with dismissedIn 's'
 // dismissedAfterClose('person','s',null) === 's'; ('unload','s',null) === null
 ```
 
@@ -247,7 +251,8 @@ Expected: すべて PASS
 - ペインの ID は `deskil-panel`、title は `deskil flow`、コマンドは `/deskil-panel`（応答は `Flow panel opened.`）。
 - 取得は `$.process.run(['deskil','flow','progress','--session', await $.session.id(), '--json'], { cwd: await $.session.cwd(), timeoutMs: 10000 })`。`run` は `CLAUDE_CODE_SESSION_ID` を子に渡さないが、`--session` を明示するので影響しない。reject は `{ runs: [], error: CANNOT_RUN }`。
 - `tool.call`（`{ tool: 'Bash' }`）: `const ran = await next(e)` の後、コマンドが `/\bdeskil\s+flow\s+(start|next)\b/` に一致したら `void refresh($).catch(() => {})` を呼び、`ran` をそのまま返す。
-- 自動で開くのは `shouldAutoOpen` が真のとき。エラーだけでは開かない。
+- 自動で開くのは `shouldAutoOpen` が真のとき。エラーだけの場合は、`deskil flow start|next` の後の取得でだけ開く（フローを使っていることが分かり、古い・未導入の `deskil` の理由が届くため）。セッション開始時は開かない。
+- `$.ui.open` に渡すのは `{ id, title }` だけにする。`closeOnEscape`、`focus`、`holdToasts` は付けない。
 - `openedIn` はモジュール変数（再読み込みで消え、開き直す）。`dismissedIn` は `$.state`（再読み込みをまたぐ）。閉じた記録はセッション ID で持つので、`/clear` の後の新しいセッションには引き継がない。
 - `ui.close`（このペイン）: `dismissedAfterClose(e.origin.kind, …)` を保存して `next(e)`。
 - `/deskil-panel`: `dismissedIn` を `null` にして取得し、`$.ui.open`。
@@ -257,12 +262,12 @@ Expected: すべて PASS
 
 - [ ] **Step 1: セッション ID が一致するかを先に確認する**
 
-`session.start` で `$.session.id()` を debug ログに出すだけの `register.tsx` を置く。
+`session.start` で `$.session.id()` と、`$.process.run(['deskil', '--version'])` の結果（または reject の内容）を debug ログに出すだけの `register.tsx` を置く。
 
 Run: `claude plugin validate plugins/deskil-panel`
 Expected: エラーなし
 
-次に、ユーザーに `claude --plugin-dir plugins/deskil-panel --debug` を起動してもらい、ログの ID と、その会話で実行した `printenv CLAUDE_CODE_SESSION_ID` が一致することを確認する。**一致しなければここで止め**、絞り込みの方法を設計書で決め直す。確認後、ログの行は消す。
+次に、ユーザーに `claude --plugin-dir plugins/deskil-panel --debug` を起動してもらい、ログの ID と、その会話で実行した `printenv CLAUDE_CODE_SESSION_ID` が一致することを確認する。**一致しなければここで止め**、絞り込みの方法を設計書で決め直す。あわせて `deskil` が mod から起動できることを確認する（`$.process.run` はホストプロセスの環境で動き、Bash ツールのシェルと PATH が違うことがある）。存在しないコマンド名でも一度呼び、reject か非 0 の `exitCode` かを記録する。非 0 で返るなら、`CANNOT_RUN` を出す条件をそれに合わせる。確認後、ログの行は消す。
 
 - [ ] **Step 2: 失敗するテストを書く**
 
@@ -275,8 +280,10 @@ test('no runs: no pane is opened', ...)
 test('deskil flow next refreshes, other commands do not', ...)
 // 'deskil flow next r1 --result pass' adds one process.run; 'ls' adds none
 test('a failing deskil leaves the Bash result unchanged', ...)
-// process.run throws: the tool.call result deep-equals the stub's, the mounted pane shows CANNOT_RUN, ui.open not called
-test('an old deskil shows the upgrade hint', ...)   // exitCode 2, stderr "invalid choice: 'progress'"
+// process.run throws on 'deskil flow next': the tool.call result deep-equals the stub's, ui.open is called, the pane shows CANNOT_RUN
+test('an old deskil opens the pane with the upgrade hint after a flow command', ...)
+// exitCode 2, stderr "invalid choice: 'progress'", then 'deskil flow next': ui.open called, upgrade line shown
+test('the same failure at session start opens nothing', ...)
 test('the command opens the pane', ...)             // returns { text: 'Flow panel opened.' }
 test('a person-dismissed pane is not reopened', ...)
 // seed state dismissedIn 's1': session start calls no ui.open; /deskil-panel does, and clears it
@@ -309,11 +316,10 @@ Expected: エラーなし
 
 ---
 
-### Task 4: 配布、README、版
+### Task 4: 配布と README
 
 **Files:**
 - Modify: `.claude-plugin/marketplace.json`、`README.md`、`Taskfile.yml`
-- Modify: `shared/flow/flow.py`（`__version__`）、`tests/test_deskil_cli.py`、`tests/test_packaging.py`、`tests/test_engine_version.py`
 - Create: `tests/test_deskil_panel_plugin.py`
 
 - [ ] **Step 1: 失敗するテストを書く**
@@ -329,17 +335,14 @@ def test_hooks_module_exists():
     # every path in hooks/hooks.json "modules" is a file
 ```
 
-版を検査している 3 つのテストの `1.0.0` を `1.1.0` にする。
-
 - [ ] **Step 2: 失敗を確認する**
 
 Run: `task test`
-Expected: 追加分と版の検査が FAIL
+Expected: 追加分が FAIL
 
 - [ ] **Step 3: 変更する**
 
 - `marketplace.json` に `deskil-panel` を追加する。
-- `__version__ = "1.1.0"`。
 - `Taskfile.yml` に `test:mod`（`claude plugin validate plugins/deskil-panel` と `claude plugin test plugins/deskil-panel`）を追加する。
 - `README.md`: プラグイン表に `deskil-panel` を追加し、短い節を書く。内容は、入れ方（`/plugin install deskil-panel@deskil`）、必要なもの（deskil 1.1 以上、関数フックに対応した Claude Code。確認した版は 2.1.337）、`/deskil-panel`、閉じ方（閉じるマークか `ctrl+x tab` → `ctrl+x x`）、狭い端末では自動で開いたペインが出ないこと。コマンド一覧がある箇所には `progress` も足す。
 
@@ -354,7 +357,7 @@ Expected: エラーなし
 Run: `task test:mod`
 Expected: すべて PASS
 
-- [ ] **Step 5: コミットする**: `deskil 1.1.0: ship the deskil-panel plugin`
+- [ ] **Step 5: コミットする**: `deskil-panel: add to the marketplace and document it`
 
 ---
 
