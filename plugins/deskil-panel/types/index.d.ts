@@ -29,6 +29,8 @@ export type Snapshot = { runs: RunInfo[]; error: string | null }
 export type Row = {
   text: string
   tone: 'header' | 'current' | 'gate' | 'done' | 'skipped' | 'plain' | 'note'
+  // Wraps instead of being cut at the pane's edge.
+  wrap?: boolean
 }
 
 declare module 'claude-code' {

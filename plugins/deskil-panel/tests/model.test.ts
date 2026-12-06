@@ -192,7 +192,7 @@ test('no runs', () => {
 
 test('an error is a single row', () => {
   expect(paneRows({ runs: [], error: 'boom' }, NOW, 10)).toEqual([
-    { text: 'boom', tone: 'note' },
+    { text: 'boom', tone: 'note', wrap: true },
   ])
 })
 
@@ -252,7 +252,8 @@ test('readProgress classifies failures', () => {
     'deskil flow progress failed: error: broken. Run: uv tool upgrade deskil',
   )
   expect(readProgress(0, 'not json', '').error).toBe(unreadable)
-  expect(readProgress(0, '{"schema": 2, "runs": []}', '').error).toBe(unreadable)
+  expect(readProgress(0, '{"schema": 0, "runs": []}', '').error).toBe(unreadable)
+  expect(readProgress(0, '{"schema": "2", "runs": []}', '').error).toBe(unreadable)
   expect(readProgress(0, '{"schema": 1}', '').error).toBe(unreadable)
   expect(readProgress(0, 'null', '').error).toBe(unreadable)
   const good = JSON.stringify({ schema: 1, runs: [run()] })
@@ -274,4 +275,12 @@ test('auto open and dismissal', () => {
   expect(dismissedAfterClose('person', 's', null)).toBe('s')
   expect(dismissedAfterClose('unload', 's', null)).toBe(null)
   expect(dismissedAfterClose('plugin', 's', 'old')).toBe('old')
+})
+
+test('a newer schema asks to update the plugin', () => {
+  const outdated =
+    'This panel is older than deskil. Run: claude plugin update deskil-panel@deskil (then restart)'
+  expect(readProgress(0, '{"schema": 2, "runs": []}', '').error).toBe(outdated)
+  // A newer schema may have reshaped everything else.
+  expect(readProgress(0, '{"schema": 3}', '').error).toBe(outdated)
 })

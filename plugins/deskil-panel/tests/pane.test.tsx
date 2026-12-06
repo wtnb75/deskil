@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Plugin } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { CANNOT_RUN } from '../hooks/model'
@@ -50,7 +51,8 @@ const printed = (runs: RunInfo[]) => ({
 
 const BASH_RESULT = { result: { stdout: 'out', stderr: '' } }
 
-type Answer = ReturnType<typeof printed> | 'cannot start'
+// 'held': `process.run` answers only when the test says so, in any order.
+type Answer = ReturnType<typeof printed> | 'cannot start' | 'held'
 
 // The hooks beneath the plugin stand for the engine; `seen` records the calls.
 function engine(
@@ -65,15 +67,20 @@ function engine(
     session: 's1',
     stored,
     answer,
+    held: [] as ((runs: RunInfo[]) => void)[],
   }
   const clock = mock.clock(on)
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     seen.run.push([...e.argv])
     if (seen.answer === 'cannot start') return { deny: 'ENOENT' }
+    const answered =
+      seen.answer === 'held'
+        ? printed(await new Promise<RunInfo[]>(resolve => seen.held.push(resolve)))
+        : seen.answer
 
     return {
       value: {
-        ...seen.answer,
+        ...answered,
         isStdoutTruncated: false,
         isStderrTruncated: false,
       },
@@ -191,9 +198,12 @@ test('an old deskil opens the pane with the upgrade hint after a flow command', 
 
   expect(seen.opened.length).toBe(1)
   const ui = await $.ui.mount(PANE)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe(
+  const hint = await ui.find({ type: 'Text' })
+  expect(hint?.text).toBe(
     'deskil is too old for this panel. Run: uv tool upgrade deskil',
   )
+  // Wider than the pane: cut off, the command could not be read.
+  expect(hint?.props.wrap).toBe('wrap')
   await ui.unmount()
 })
 
@@ -234,4 +244,60 @@ test('dismissal belongs to its session', async ($, on) => {
   await clock.advance(0)
 
   expect(seen.opened.length).toBe(1)
+})
+
+// Another plugin's command, to raise `ui.close` on the pane.
+const CLOSER: Plugin = {
+  name: 'closer',
+  register(on) {
+    on('command.run', { command: 'closer' }, async $ => {
+      await $.ui.close({ id: 'deskil-panel' })
+
+      return { text: 'closed' }
+    })
+  },
+}
+
+test('a close goes through when saving the dismissal fails', { plugins: [CLOSER] }, async ($, on) => {
+  const closed: string[] = []
+  on('session.id', () => ({ deny: 'unavailable' }))
+  on('ui.close', (_, e) => {
+    closed.push(e.id)
+
+    return { value: undefined }
+  })
+  await $.command.run({ ...TYPED, command: 'closer' })
+
+  expect(closed).toEqual(['deskil-panel'])
+})
+
+test('an older fetch that ends last does not replace a newer one', async ($, on) => {
+  const { seen, clock } = engine(on, 'held')
+  await $.tool.call(NEXT)
+  await $.tool.call(NEXT)
+  await clock.settle()
+  expect(seen.held.length).toBe(2)
+
+  seen.held[1]?.([{ ...RUN, current: 'newer' }])
+  await clock.settle()
+  seen.held[0]?.([{ ...RUN, current: 'older' }])
+  await clock.settle()
+
+  const ui = await $.ui.mount(PANE)
+  expect(await ui.find({ type: 'Text', text: /▶ newer/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('an older fetch is shown while a newer one is still running', async ($, on) => {
+  const { seen, clock } = engine(on, 'held')
+  await $.tool.call(NEXT)
+  await $.tool.call(NEXT)
+  await clock.settle()
+
+  seen.held[0]?.([{ ...RUN, current: 'older' }])
+  await clock.settle()
+
+  const ui = await $.ui.mount(PANE)
+  expect(await ui.find({ type: 'Text', text: /▶ older/ })).toBeDefined()
+  await ui.unmount()
 })

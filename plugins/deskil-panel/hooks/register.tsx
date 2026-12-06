@@ -64,15 +64,23 @@ async function fetchSnapshot(
 // The session the pane was opened in; a reload starts over and reopens it.
 let openedIn: string | null = null
 
+// Fetches overlap: numbered as they start, so a late one cannot undo a newer.
+let started = 0
+let applied = 0
+
 async function refresh(
   $: EngineInterface,
   trigger: 'start' | 'flow',
 ): Promise<void> {
+  const order = ++started
   const sessionId = await $.session.id()
   const fresh = await fetchSnapshot($, sessionId)
   const now = await $.clock.now()
+  if (order < applied) return
+  applied = order
   await update($, clockNow, () => now)
-  await update($, snapshot, () => fresh)
+  // Checked again: a newer fetch may have been applied during the write above.
+  await update($, snapshot, before => (order === applied ? fresh : before))
   const closed = await read($, dismissedIn)
   if (shouldAutoOpen(fresh, trigger, sessionId, closed, openedIn)) {
     openedIn = sessionId
@@ -132,10 +140,14 @@ export const register: Register = on => {
   })
 
   on('ui.close', { id: PANE }, async ($, e, next) => {
-    const sessionId = await $.session.id()
-    await update($, dismissedIn, before =>
-      dismissedAfterClose(e.origin.kind, sessionId, before),
-    )
+    try {
+      const sessionId = await $.session.id()
+      await update($, dismissedIn, before =>
+        dismissedAfterClose(e.origin.kind, sessionId, before),
+      )
+    } catch {
+      // The close matters more than remembering it.
+    }
 
     return next(e)
   })
@@ -151,7 +163,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {rows.map(row => (
-          <Text {...STYLE[row.tone]} wrap="truncate-end">
+          <Text {...STYLE[row.tone]} wrap={row.wrap ? 'wrap' : 'truncate-end'}>
             {row.text}
           </Text>
         ))}
