@@ -218,6 +218,21 @@ test('a short pane keeps the current state', () => {
   }
 })
 
+test('the current state is within the first rows of a very low pane', () => {
+  const states = [st('a', { visits: 1 }), st('b', { visits: 1 }), st('c')]
+  const cases: Partial<RunInfo>[] = [
+    { states },
+    { states, definition_state: 'changed' },
+    { states: [], definition_state: 'missing' },
+  ]
+  for (const over of cases) {
+    for (const bodyRows of [1, 2, 3]) {
+      const seen = texts(rows([run(over)], bodyRows)).slice(0, bodyRows)
+      expect(seen.some(text => text.startsWith('▶ b'))).toBe(true)
+    }
+  }
+})
+
 test('elapsed format', () => {
   expect(formatElapsed(45_000)).toBe('45s')
   expect(formatElapsed(720_000)).toBe('12m')

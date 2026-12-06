@@ -145,7 +145,7 @@ function windowRows(list: Row[], anchor: number, room: number): Row[] {
   return [above(start), ...list.slice(start, end), below(list.length - end)]
 }
 
-/** The rows of the pane, fitted to `bodyRows` without dropping the current state. */
+/** The rows of the pane, fitted to `bodyRows` with the current state in view. */
 export function paneRows(
   snapshot: Snapshot,
   now: number,
@@ -168,17 +168,20 @@ export function paneRows(
       text: `also running: ${one.name} — ${one.current}`,
       tone: 'plain',
     }))
+  // The pane shows its first rows: leave one of them below the head rows.
+  const fit = () => head.slice(0, Math.max(0, bodyRows - 1))
   if (run.definition_state === 'missing') {
     head.push({ text: 'definition not found', tone: 'note' })
 
-    return [...head, currentRow(run, undefined, '', now), ...tail]
+    return [...fit(), currentRow(run, undefined, '', now), ...tail]
   }
   if (run.definition_state === 'changed')
     head.push({ text: 'definition changed since the run started', tone: 'note' })
   const { list, anchor } = stateRows(run, now)
-  const room = Math.max(1, bodyRows - head.length - tail.length)
+  const shown = fit()
+  const room = Math.max(1, bodyRows - shown.length - tail.length)
 
-  return [...head, ...windowRows(list, anchor, room), ...tail]
+  return [...shown, ...windowRows(list, anchor, room), ...tail]
 }
 
 export function shouldAutoOpen(
