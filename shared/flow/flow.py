@@ -1468,12 +1468,15 @@ def render_step(
     cmd: str = "flow",
     command: dict | None = None,
     args: dict[str, str] | None = None,
+    seen_notes: set[str] | None = None,
 ) -> str:
     """Render what the LLM sees for one state. Reads only the files that state needs.
 
     `command` is the outcome of the state's `run` (see execute_state), if there is one.
     `args` are the run's start arguments: {{arg.NAME}} in texts is replaced by them
     (without `args`, texts are shown as written).
+    `seen_notes` is used by dry runs: a note already in it is shown as "(same as above)"
+    instead of in full, and the notes shown here are added to it.
     """
     st = defn.states[state_id]
 
@@ -1489,6 +1492,12 @@ def render_step(
         note = text(item)
         if note not in notes:
             notes.append(note)
+    if seen_notes is not None:
+        shown = [n for n in notes if n not in seen_notes]
+        if len(shown) < len(notes):
+            shown.append("(same as above)")
+        seen_notes.update(notes)
+        notes = shown
     if notes:
         sections.append("Notes:\n" + "\n".join(f"- {n}" for n in notes))
 
@@ -2536,11 +2545,11 @@ DRY_RUN_SEPARATOR = "\n---\n\n"
 DRY_RUN_MAX_STEPS = 1000
 
 
-def _dry_step(defn: Definition, state_id: str, cmd: str) -> str:
+def _dry_step(defn: Definition, state_id: str, cmd: str, seen_notes: set[str]) -> str:
     """Render one step for a dry run: a state's command is shown, never executed."""
     run = Run(DRY_RUN_ID, str(defn.path), "", state_id, {}, [], "running")
     result = execute_state(defn, defn.states[state_id], run, None, dry=True)
-    return render_step(defn, state_id, DRY_RUN_ID, cmd, result)
+    return render_step(defn, state_id, DRY_RUN_ID, cmd, result, seen_notes=seen_notes)
 
 
 def dry_run(
@@ -2554,18 +2563,22 @@ def dry_run(
     Without results, every state is rendered in definition order. With results, the
     flow is walked from the start state; steps without choices advance on their own.
     With brief, only the state ids (and the result taken at each step) are printed.
+    A note that an earlier step already showed is replaced by "(same as above)".
     """
     defn = load_definition(defn_path)
+    seen: set[str] = set()
     if results is None:
         if brief:
             return "\n".join(defn.states) + "\n"
-        return DRY_RUN_SEPARATOR.join(_dry_step(defn, sid, cmd) for sid in defn.states)
+        return DRY_RUN_SEPARATOR.join(
+            _dry_step(defn, sid, cmd, seen) for sid in defn.states
+        )
 
     queue = list(results)
     total = len(results)
     visits = {defn.start: 1}
     current = defn.start
-    steps = [current if brief else _dry_step(defn, current, cmd)]
+    steps = [current if brief else _dry_step(defn, current, cmd, seen)]
     note = ""
     for _ in range(DRY_RUN_MAX_STEPS):
         st = defn.states[current]
@@ -2592,7 +2605,7 @@ def dry_run(
                 f"{prev} --{label}--> {current}" if label else f"{prev} -> {current}"
             )
         else:
-            steps.append(_dry_step(defn, current, cmd))
+            steps.append(_dry_step(defn, current, cmd, seen))
     else:
         raise FlowError(f"dry-run did not finish within {DRY_RUN_MAX_STEPS} steps")
     if queue:

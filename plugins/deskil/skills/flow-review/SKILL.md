@@ -28,6 +28,7 @@ Before reviewing, read the writing guide:
    | `unknown-state-mention` (warning) | a snake_case word or `[id]` in a prompt or `when` that matches no state id; often a state id left behind by a rename |
 
 2. Run `deskil flow dry-run <flow.toml>` and read each state as the LLM will see it.
+   A note that an earlier state already showed appears as `(same as above)`; a real run shows it in full in every state.
    Check that every prompt is self-contained.
 3. Check the prompts, each `when`, and the `SKILL.md` that starts the flow against
    the writing guide. Report each violation with the rule it breaks.
