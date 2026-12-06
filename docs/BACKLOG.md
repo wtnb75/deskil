@@ -41,14 +41,6 @@
 
 ## todo / ready
 
-### B-090 impl: ステート単体の読み手が指摘したプロンプトの不足を直す
-- 状態: ready
-- 優先度: P3
-- 追加: 2026-12-06
-- 背景: B-084 は実験が範囲で、プロンプトは変えなかった
-- 概要: `pick` は項目を指定されたときにデフォルトブランチを調べる手順が「Otherwise」の側にしかない。曖昧と判定した `offer_decide` は `yes` を報告する時点が、同意の直後か decide の後かを読み違える余地がある。`plan` は小さい変更と大きい変更の基準がない。どれを直すかは未決（詳細は `docs/state-ambiguity-experiment.md`）
-- 判断: 実験の 3 件と B-089 の判断時の `flow-review` で増えた 4 件を 1 つの PR で直す。(1) `pick` は fetch とデフォルトブランチの特定を指定の有無の分岐より前に置く (2) `offer_decide` は同意の直後に `yes` を報告し decide は次のステートで行うと書く (3) `plan` はテストと文書を除く変更ファイルが 2 つ以下なら返信内の一覧、3 つ以上なら計画ファイルとする (4) `decide/flow.toml`（`decide-part.toml` はそのリンク）の `pick` に、前のステップで提示してユーザが同意した項目があればその 1 件だけを対象にすると足す (5) `impl` に専用の終了ステートを足して `exits` の `report` を向け、記録した内容を `backlog.py show <ID>` で示し、実装していないこととバックログの変更が未コミットであることを伝える（テストの期待値も直す） (6) `prepare` の「worktree で作ってもよい」の文を消し、`classify` の worktree の注意は残す (7) `simplify` は `review` から外し、`implement` と `verify` の間の専用ステートに移して修正を適用させる（修正を適用するスキルに「編集しない」と指示しても矛盾が残るため。`simplify` は役に立っているので残す）。直前に実装の変更を新規ファイルも含めて仮コミットして差分を分け（`git stash` は使わない）、仮コミットに含まれないファイルへの変更は範囲外として戻し、新規ファイルは `git clean` で消す（それを参照する変更も戻す）。文書とバックログ以外の変更がなければ `simplify` は実行しない。`commit` は `origin/<default branch>` でなく `git merge-base HEAD origin/<default branch>` まで `git reset --soft` する。`report_fail` は仮コミットがあることを伝える。`review` に `simplify` があることを確認するテストも直す。レビューのほかの中・低の指摘は対象外
-
 ## done / dropped
 
 ### B-065 flow: コマンドを `deskil` に束ねる（`deskil flow start …`）
@@ -860,4 +852,13 @@
 - 背景: B-085 のレビューで指摘された。B-085 は `writing.md` の追記が範囲で、`flow-convert` のフローは変えなかった
 - 概要: `flow-convert` は `write` と `rewrite` で基準を読ませるだけで、生成した prompt と `when` を後のステートで確認しないので、主観の語が残りうる。`dry_run` に基準との確認を足すことを検討する。変換フロー自身の `when`（「A state reads wrongly」など）も同じ基準で直すかは未決
 - 判断: `flow-convert` の `dry_run` と `table` の間に確認専用のステートを足し、生成した prompt と `when` を `writing.md` の基準 2・3 に照らして、違反があれば `fix` へ戻す（`dry_run` に足すと 1 ステートに 2 つの仕事が混ざるため）。変換フロー自身の主観的な `when` も直し、`fix` のプロンプトは lint のエラーに限らず戻ってきた指摘すべてを直す書き方にする。`fix` の上限は 3 のまま
+- 完了: 2026-12-06
+
+### B-090 impl: ステート単体の読み手が指摘したプロンプトの不足を直す
+- 状態: done
+- 優先度: P3
+- 追加: 2026-12-06
+- 背景: B-084 は実験が範囲で、プロンプトは変えなかった
+- 概要: `pick` は項目を指定されたときにデフォルトブランチを調べる手順が「Otherwise」の側にしかない。曖昧と判定した `offer_decide` は `yes` を報告する時点が、同意の直後か decide の後かを読み違える余地がある。`plan` は小さい変更と大きい変更の基準がない。どれを直すかは未決（詳細は `docs/state-ambiguity-experiment.md`）
+- 判断: 実験の 3 件と B-089 の判断時の `flow-review` で増えた 4 件を 1 つの PR で直す。(1) `pick` は fetch とデフォルトブランチの特定を指定の有無の分岐より前に置く (2) `offer_decide` は同意の直後に `yes` を報告し decide は次のステートで行うと書く (3) `plan` はテストと文書を除く変更ファイルが 2 つ以下なら返信内の一覧、3 つ以上なら計画ファイルとする (4) `decide/flow.toml`（`decide-part.toml` はそのリンク）の `pick` に、前のステップで提示してユーザが同意した項目があればその 1 件だけを対象にすると足す (5) `impl` に専用の終了ステートを足して `exits` の `report` を向け、記録した内容を `backlog.py show <ID>` で示し、実装していないこととバックログの変更が未コミットであることを伝える（テストの期待値も直す） (6) `prepare` の「worktree で作ってもよい」の文を消し、`classify` の worktree の注意は残す (7) `simplify` は `review` から外し、`implement` と `verify` の間の専用ステートに移して修正を適用させる（修正を適用するスキルに「編集しない」と指示しても矛盾が残るため。`simplify` は役に立っているので残す）。直前に実装の変更を新規ファイルも含めて仮コミットして差分を分け（`git stash` は使わない）、仮コミットに含まれないファイルへの変更は範囲外として戻し、新規ファイルは `git clean` で消す（それを参照する変更も戻す）。文書とバックログ以外の変更がなければ `simplify` は実行しない。`commit` は `origin/<default branch>` でなく `git merge-base HEAD origin/<default branch>` まで `git reset --soft` する。`report_fail` は仮コミットがあることを伝える。`review` に `simplify` があることを確認するテストも直す。レビューのほかの中・低の指摘は対象外
 - 完了: 2026-12-06
