@@ -12,6 +12,12 @@ tasks:
       - uv run --with ruff ruff check .
       - uv run --with ruff ruff format --check .
 
+  test:mod:
+    desc: Validate and test the progress panel mod (needs Claude Code)
+    cmds:
+      - claude plugin validate plugins/deskil-panel
+      - claude plugin test plugins/deskil-panel
+
   backlog:stats:
     desc: Show backlog counts per state and priority
     cmds:
