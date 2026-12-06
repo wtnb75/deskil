@@ -69,6 +69,24 @@ test('marks, counts and next steps', () => {
   ])
 })
 
+test('time spent is the total over visits; a gate shows it as a wait', () => {
+  const states = [
+    st('a', { visits: 1, spent: 125 }),
+    st('ask', { visits: 1, gate: true, spent: 240 }),
+    st('b', { visits: 2, spent: 60 }),
+    st('c', { visits: 2, spent: 3700 }),
+    st('d'),
+  ]
+  expect(texts(rows([run({ states, current: 'b' })]))).toEqual([
+    'impl  running  12m',
+    '✓ a  2m',
+    '✓ ask  wait 4m',
+    '▶ b ×2  4m',
+    '✓ c ×2  1h01m',
+    '  d',
+  ])
+})
+
 test('a goto-only step has an arrow without a label, a count without a limit', () => {
   const states = [st('b', { visits: 4, next: [{ label: null, goto: 'a' }] })]
   expect(texts(rows([run({ states, started_at: null })]))).toEqual([

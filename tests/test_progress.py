@@ -142,6 +142,35 @@ def test_state_fields(flow, env, session):
     assert states["e"]["end"] is True and states["e"]["next"] == []
 
 
+def test_spent_sums_finished_visits_per_state(flow, env, session):
+    rid = start(flow, env)
+    flow.next_step(rid, "again", env[1], cmd="flow")  # a -> my__w
+    flow.next_step(rid, None, env[1], cmd="flow")  # my__w -> a
+    data = saved(env, rid)
+    stamps = [
+        "2026-12-06T10:00:00.000+00:00",
+        "2026-12-06T10:02:00.000+00:00",
+        "2026-12-06T10:03:30.000+00:00",
+    ]
+    data["started_at"] = stamps[0]
+    for h, ts in zip(data["history"], stamps[1:]):
+        h["at"] = ts
+    rewrite(env, rid, **data)
+    [run] = runs(flow, env)
+    spent = {s["id"]: s["spent"] for s in run["states"]}
+    # a: 0-2 min; my__w: 2-3.5 min; the current visit of a is not counted
+    assert spent["a"] == 120.0 and spent["my__w"] == 90.0
+    assert spent["g"] is None
+
+
+def test_spent_skips_a_visit_without_times(flow, env, session):
+    rid = start(flow, env)
+    flow.next_step(rid, "again", env[1], cmd="flow")
+    rewrite(env, rid, started_at="")
+    [run] = runs(flow, env)
+    assert {s["id"]: s["spent"] for s in run["states"]}["a"] is None
+
+
 def test_matches_a_session_that_only_ran_next(flow, env, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s1")
     rid = start(flow, env)

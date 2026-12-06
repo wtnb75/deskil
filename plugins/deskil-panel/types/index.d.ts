@@ -4,6 +4,8 @@ export type StateInfo = {
   id: string
   group: string | null
   visits: number
+  // Seconds in finished visits; null if none, absent from an older deskil.
+  spent?: number | null
   max_visits: number | null
   gate: boolean
   end: boolean

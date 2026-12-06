@@ -77,6 +77,7 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
           "id": "verify",
           "group": null,
           "visits": 2,
+          "spent": 125.0,
           "max_visits": null,
           "gate": false,
           "end": false,
@@ -94,6 +95,7 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 - `states` は include を展開した後の定義順。
 - `group` は、include で取り込まれたステートなら include ステートの ID、それ以外は `null`。
 - `next` は、`goto` だけのステートでは `label` が `null` の 1 件。
+- `spent` は、そのステートの終わった訪問に費やした秒数の合計（履歴の `at` の差だけで求める。現在の訪問は含めない）。時刻が読めない訪問は数えず、訪問がなければ `null`。パネルは完了行に `2m` と出し、複数回入ったステートは合計を出す（現在のステートは `spent` に今の訪問の経過時間を足す）。`gate` のステートは承認待ちとして `wait 4m` と出す。
 - `name` は定義ファイルのディレクトリ名。
 - `current_since` は履歴の最後の `at`。履歴がなければ `started_at`。時刻の記録がない古い実行では、`started_at` と `current_since` は `null`。
 - `updated_at` は実行ファイルの更新時刻。`runs` はこの新しい順。

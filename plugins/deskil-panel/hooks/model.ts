@@ -49,21 +49,31 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}m`
 }
 
-// "  3m" since `from`; an ended run stops at its last update.
-function elapsed(run: RunInfo, from: string | null, now: number): string {
+// "  3m" since `from`, plus `before` ms; an ended run stops at its last update.
+function elapsed(run: RunInfo, from: string | null, now: number, before = 0): string {
   if (from === null) return ''
   const until = run.status === 'ended' ? Date.parse(run.updated_at) : now
 
-  return `  ${formatElapsed(until - Date.parse(from))}`
+  return `  ${formatElapsed(until - Date.parse(from) + before)}`
 }
 
 function currentRow(run: RunInfo, state: StateInfo | undefined, count: string, now: number): Row {
   const waits = run.status === 'running' && state?.gate === true
-  const text = `▶ ${run.current}${count}${elapsed(run, run.current_since, now)}`
+  // A revisited state shows the total over its visits, like the finished rows.
+  const before = (state?.spent ?? 0) * 1000
+  const text = `▶ ${run.current}${count}${elapsed(run, run.current_since, now, before)}`
 
   return waits
     ? { text: `${text}  waiting for approval`, tone: 'gate' }
     : { text, tone: 'current' }
+}
+
+// "  3m" for time spent in finished visits, "  wait 3m" for a gate (an approval wait).
+function spentText(state: StateInfo): string {
+  if (state.spent === null || state.spent === undefined) return ''
+  const text = formatElapsed(state.spent * 1000)
+
+  return state.gate ? `  wait ${text}` : `  ${text}`
 }
 
 function visitCount(state: StateInfo): string {
@@ -118,7 +128,10 @@ function stateRows(run: RunInfo, now: number): { list: Row[]; anchor: number } {
     }
     const [mark, tone]: [string, Row['tone']] =
       state.visits > 0 ? ['✓', 'done'] : i < at ? ['·', 'skipped'] : [' ', 'plain']
-    list.push({ text: `${mark} ${state.id}${visitCount(state)}`, tone })
+    list.push({
+      text: `${mark} ${state.id}${visitCount(state)}${spentText(state)}`,
+      tone,
+    })
   })
   if (hiddenEnds > 0)
     list.push({ text: `▸ other ends: ${hiddenEnds}`, tone: 'plain' })
