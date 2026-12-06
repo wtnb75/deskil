@@ -26,6 +26,7 @@ Before reviewing, read the writing guide:
    | `unbounded-loop` (warning) | a loop whose exit depends only on the LLM's choice |
    | `unused-note`, `single-choice` (warnings) | dead weight; usually safe to remove or simplify |
    | `unknown-state-mention` (warning) | a snake_case word or `[id]` in a prompt or `when` that matches no state id; often a state id left behind by a rename |
+   | `no-failure-exit` (info) | the prompt names a command (`git`, `gh`, ...) but the state has a single choice; consider a choice for when the command fails. A hint only: prose can trigger it |
 
 2. Run `deskil flow dry-run <flow.toml>` and read each state as the LLM will see it.
    A note that an earlier state already showed appears as `(same as above)`; a real run shows it in full in every state.

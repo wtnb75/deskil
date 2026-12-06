@@ -56,7 +56,7 @@ class FlowError(Exception):
 class Issue:
     """One finding reported by the linter."""
 
-    level: str  # "error" or "warning"
+    level: str  # "error", "warning" or "info"
     code: str
     where: str
     message: str
@@ -312,6 +312,20 @@ SNAKE_MENTION_RE = re.compile(
 BRACKET_MENTION_RE = re.compile(r"(?<!\[)\[([A-Za-z_][A-Za-z0-9_]+)\](?![(:\[])")
 
 
+def _load_text(
+    value: object, base_dir: Path, sources: dict[Path, bytes] | None
+) -> str | None:
+    """Read a prompt or criterion text; None if its file is missing or unreadable."""
+    try:
+        if sources is not None and isinstance(value, dict):
+            p = base_dir / value["file"]
+            if p not in sources:
+                sources[p] = read_source(p)  # kept: the build reads it from here
+        return read_text_value(value, base_dir, sources)
+    except (FlowError, OSError):
+        return None  # a missing or unreadable file is reported elsewhere
+
+
 def _check_state_mentions(
     raw: dict,
     merged: dict,
@@ -338,14 +352,9 @@ def _check_state_mentions(
         for i, ch in enumerate(st.get("choices", [])):
             texts.append((f"states.{sid}.choices[{i}].when", ch["when"]))
     for where, value in texts:
-        try:
-            if sources is not None and isinstance(value, dict):
-                p = base_dir / value["file"]
-                if p not in sources:
-                    sources[p] = read_source(p)  # kept: the build reads it from here
-            text = read_text_value(value, base_dir, sources)
-        except (FlowError, OSError):
-            continue  # a missing or unreadable file is reported elsewhere
+        text = _load_text(value, base_dir, sources)
+        if text is None:
+            continue
         text = ARG_REF_RE.sub("", text)
         words = SNAKE_MENTION_RE.findall(text) + BRACKET_MENTION_RE.findall(text)
         for word in dict.fromkeys(words):  # once per text, in order
@@ -358,6 +367,41 @@ def _check_state_mentions(
                         f"'{word}' looks like a state id but no state has that id",
                     )
                 )
+
+
+# A command a prompt tells the agent to run; a failure of these is common and needs an exit.
+COMMAND_MENTION_RE = re.compile(
+    r"(?<![\w./\-])(git|gh|docker|npm|pnpm|uv|curl|kubectl)(?![\w/\-]|\.\w)",
+    re.ASCII,  # a Japanese particle right after the command must not hide it
+)
+
+
+def _check_failure_exit(
+    merged: dict,
+    base_dir: Path,
+    issues: list[Issue],
+    sources: dict[Path, bytes] | None = None,
+) -> None:
+    """Hint that a state which runs a command has a single choice, so no failure exit.
+
+    Only a hint (info): the match is a word list, so prose can trigger it. Texts of included
+    parts are skipped, as in _check_state_mentions.
+    """
+    for sid, st in merged["states"].items():
+        if INCLUDE_SEP in sid or len(st.get("choices", [])) != 1:
+            continue
+        text = _load_text(st["prompt"], base_dir, sources)
+        m = COMMAND_MENTION_RE.search(text) if text is not None else None
+        if m:
+            issues.append(
+                Issue(
+                    "info",
+                    "no-failure-exit",
+                    f"states.{sid}",
+                    f"the prompt mentions '{m.group(1)}' but the only choice is the success path;"
+                    " consider a choice for when the command fails",
+                )
+            )
 
 
 def _check_target(
@@ -1189,6 +1233,7 @@ def _lint_expanded(
         return issues, None
     issues += lint_graph(merged)
     _check_state_mentions(raw, merged, path.resolve().parent, issues, sources)
+    _check_failure_exit(merged, path.resolve().parent, issues, sources)
     return issues, merged
 
 
@@ -1216,7 +1261,7 @@ def format_lint(path: Path, issues: list[Issue], fmt: str) -> str:
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     if fmt == "github":
         return "".join(
-            f"::{i.level} file={_gh_property(str(path))}::"
+            f"::{'notice' if i.level == 'info' else i.level} file={_gh_property(str(path))}::"
             f"{_gh_data(f'[{i.code}] {i.where}: {i.message}')}\n"
             for i in issues
         )
