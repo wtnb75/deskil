@@ -4,7 +4,6 @@ start = "read"
 [notes]
 always = [
   "The record is docs/REVIEW-REJECTED.md; the backlog is docs/BACKLOG.md in the current project.",
-  "Run this only when the user asks for it. There is no threshold for the number or age of entries.",
   "Do not commit anything: leave the changes in the working tree for the user.",
 ]
 

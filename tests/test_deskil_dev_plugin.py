@@ -212,9 +212,31 @@ def test_decide_batch_consults_items_with_open_points_one_by_one():
     # Confirm asks for a choice on each consulted item, separately from the table.
     assert "one at a time" in confirm
     assert "which option" in confirm
+    # The rules live in the flow only: SKILL.md does not repeat them.
     skill = (DEV / "skills" / "decide" / "SKILL.md").read_text()
-    assert "one at a time" in skill
-    assert "real reason" in skill
+    assert "one at a time" not in skill
+    assert "real reason" not in skill
+    assert "top 10" in flow["states"]["pick"]["prompt"]
+
+
+def test_decide_lint_collects_what_its_choices_need():
+    prompt = flow_states("decide")["lint"]["prompt"]
+    assert "made ready" in prompt
+
+
+@pytest.mark.parametrize("skill", ["add", "decide"])
+def test_flows_do_not_assume_the_language_of_other_projects(skill):
+    text = (DEV / "skills" / skill / "flow.toml").read_text(encoding="utf-8")
+    assert "language rule" in text
+    assert "Japanese" not in text
+
+
+def test_triage_rejected_says_when_to_use_it_in_skill_md_only():
+    base = DEV / "skills" / "triage-rejected"
+    rule = "only when the user asks"
+    assert rule in (base / "SKILL.md").read_text(encoding="utf-8")
+    flow = (base / "flow.toml").read_text(encoding="utf-8")
+    assert rule not in flow and "threshold" not in flow
 
 
 def test_implement_happy_path_order(tmp_path):
