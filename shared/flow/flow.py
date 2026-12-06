@@ -304,6 +304,62 @@ def _check_merged_arg_refs(
                 _err(issues, "unknown-arg", where, f"argument '{name}' is not declared")
 
 
+# A snake_case identifier (it has an underscore) that stands alone, not part of a path or option.
+SNAKE_MENTION_RE = re.compile(
+    r"(?<![\w.\-/$#])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w(/\-]|\.\w)"
+)
+# A state id in the form the engine prints it: [id].
+BRACKET_MENTION_RE = re.compile(r"(?<!\[)\[([A-Za-z_][A-Za-z0-9_]+)\](?![(:\[])")
+
+
+def _check_state_mentions(
+    raw: dict,
+    merged: dict,
+    base_dir: Path,
+    issues: list[Issue],
+    sources: dict[Path, bytes] | None = None,
+) -> None:
+    """Warn about words in prompts and criteria that look like a state id but match none.
+
+    A rename fixes the TOML references only, so an old id can stay behind in the prose. Only
+    snake_case words and [id] forms are checked, which keeps generic nouns out. Texts of
+    included parts are skipped (their ids are local to the part).
+    """
+    known = set(raw["states"]) | set(merged["states"]) | set(raw.get("args", {}))
+    known |= {sid.rsplit(INCLUDE_SEP, 1)[-1] for sid in merged["states"]}
+    known |= set(merged["notes"]["common"]) | STATE_KEYS | set(TOP_KEYS)
+    for st in merged["states"].values():
+        known |= {ch["label"] for ch in st.get("choices", []) if "label" in ch}
+    texts: list[tuple[str, object]] = []
+    for sid, st in merged["states"].items():
+        if INCLUDE_SEP in sid:
+            continue
+        texts.append((f"states.{sid}.prompt", st["prompt"]))
+        for i, ch in enumerate(st.get("choices", [])):
+            texts.append((f"states.{sid}.choices[{i}].when", ch["when"]))
+    for where, value in texts:
+        try:
+            if sources is not None and isinstance(value, dict):
+                p = base_dir / value["file"]
+                if p not in sources:
+                    sources[p] = read_source(p)  # kept: the build reads it from here
+            text = read_text_value(value, base_dir, sources)
+        except (FlowError, OSError):
+            continue  # a missing or unreadable file is reported elsewhere
+        text = ARG_REF_RE.sub("", text)
+        words = SNAKE_MENTION_RE.findall(text) + BRACKET_MENTION_RE.findall(text)
+        for word in dict.fromkeys(words):  # once per text, in order
+            if word not in known:
+                issues.append(
+                    Issue(
+                        "warning",
+                        "unknown-state-mention",
+                        where,
+                        f"'{word}' looks like a state id but no state has that id",
+                    )
+                )
+
+
 def _check_target(
     value: object, where: str, state_ids: set[str], issues: list[Issue]
 ) -> None:
@@ -1132,6 +1188,7 @@ def _lint_expanded(
     if any(i.level == "error" for i in issues):
         return issues, None
     issues += lint_graph(merged)
+    _check_state_mentions(raw, merged, path.resolve().parent, issues, sources)
     return issues, merged
 
 

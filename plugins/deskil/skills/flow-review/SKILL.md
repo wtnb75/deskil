@@ -25,6 +25,7 @@ Before reviewing, read the writing guide:
    | `when-missing`, `label-duplicate` | a decision is ambiguous or incomplete |
    | `unbounded-loop` (warning) | a loop whose exit depends only on the LLM's choice |
    | `unused-note`, `single-choice` (warnings) | dead weight; usually safe to remove or simplify |
+   | `unknown-state-mention` (warning) | a snake_case word or `[id]` in a prompt or `when` that matches no state id; often a state id left behind by a rename |
 
 2. Run `deskil flow dry-run <flow.toml>` and read each state as the LLM will see it.
    Check that every prompt is self-contained.
