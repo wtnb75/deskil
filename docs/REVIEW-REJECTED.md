@@ -216,3 +216,33 @@
 
 - 指摘: `read_waits` は主体のログだけを読むので、サブエージェント内の質問は待ちとして数えられない。
 - 却下の理由: サブエージェントがユーザに質問を出すことはほとんどない。この範囲を README に明記した。
+
+## B-085 / simplify / `plugins/deskil/skills/flow-author/writing.md:6`
+
+- 指摘: ルール2に要件が詰まっている。分岐の文は入力の要件にまとめられる。
+- 却下の理由: 分岐ごとの入力の取得は B-084 で見つかった不足（`pick`）に対応する別の確認点で、まとめると読み落としやすい。文体の好みの範囲。
+
+## B-085 / simplify / `plugins/deskil/skills/flow-author/writing.md:7`
+
+- 指摘: ルール3の後半（プロンプト内の条件と "a small change" の例）は削れる。
+- 却下の理由: 項目はプロンプトの条件を具体的にすることを含み、削ると範囲が欠ける。
+
+## B-085 / simplify / `tests/test_deskil_plugin.py:180`
+
+- 指摘: テストが例文の文言に強く依存する。
+- 却下の理由: このファイルのスキル文書のテストは文言の有無で確認する書き方で揃っている。緩いと指摘された "end state" の確認は、文言の修正で置き換えた。
+
+## B-085 / simplify / `plugins/deskil/skills/flow-review/SKILL.md`
+
+- 指摘: 手順2の「プロンプトが自己完結しているか」が新しいルール2と一部重なる。
+- 却下の理由: 手順2は dry-run の出力に対する確認で観点が別。壊れる例を示せない。
+
+## B-085 / simplify / `plugins/deskil/skills/flow-convert/flow.toml:96`
+
+- 指摘: 生成したフローを基準に照らして確認する後段のステートがない。
+- 却下の理由: 項目の判断（`writing.md` の追記）の範囲外。B-091 に追加済み。
+
+## B-085 / simplify / `plugins/deskil/skills/flow-convert/flow.toml:74`
+
+- 指摘: 変換フロー自身の `when` に主観の語（"reads wrongly" など）が残る。
+- 却下の理由: 項目の判断の範囲外。B-091 に追加済み。

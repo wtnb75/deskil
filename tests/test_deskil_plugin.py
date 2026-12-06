@@ -175,6 +175,14 @@ def test_skills_read_the_writing_guide(skill):
     assert GUIDE in (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
 
 
+def test_writing_guide_asks_for_concrete_conditions():
+    text = (CORE / "skills" / "flow-author" / "writing.md").read_text(encoding="utf-8")
+    assert "which input it uses" in text
+    assert "what must be true for the step to be done" in text
+    assert "The linter output looks fine" in text
+    assert "`ruff check` exited with 0" in text
+
+
 def test_author_keeps_key_details_in_the_reference():
     base = CORE / "skills" / "flow-author"
     skill = (base / "SKILL.md").read_text(encoding="utf-8")
