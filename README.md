@@ -76,6 +76,7 @@ It needs deskil 1.1 or newer and a Claude Code with function hooks (tested with 
 - `/deskil-panel` opens it. Close it with its close mark, or `ctrl+x tab` to reach the pane and then
   `ctrl+x x`; once closed by hand it stays closed for the session until you run `/deskil-panel`.
 - In a narrow terminal a pane that opens by itself may not be drawn; `/deskil-panel` shows it.
+- Beside the conversation it asks for 40 columns; a width you set by hand wins and is kept.
 
 ## Flow engine
 

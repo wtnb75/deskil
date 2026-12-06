@@ -113,6 +113,8 @@ const TYPED = {
   presentation: { isFullscreen: true, columns: 200 },
 } as const
 
+const OPENED = { id: 'deskil-panel', title: 'deskil flow', columns: 40 }
+
 const START = { cwd: '/w', surface: 'terminal', isInteractive: true } as const
 const NEXT = { tool: 'Bash', command: 'deskil flow next r1 --result pass' } as const
 
@@ -124,7 +126,7 @@ test('a run found at session start opens the pane and draws it', async ($, on) =
   expect(seen.run).toEqual([
     ['deskil', 'flow', 'progress', '--session', 's1', '--json'],
   ])
-  expect(seen.opened).toEqual([{ id: 'deskil-panel', title: 'deskil flow' }])
+  expect(seen.opened).toEqual([OPENED])
   const ui = await $.ui.mount(PANE)
   expect(await ui.find({ type: 'Text', text: /▶ verify/ })).toBeDefined()
   await ui.unmount()
@@ -209,7 +211,7 @@ test('the command opens the pane', async ($, on) => {
   const answered = await $.command.run(TYPED)
 
   expect(answered).toMatchObject({ text: 'Flow panel opened.' })
-  expect(seen.opened.length).toBe(1)
+  expect(seen.opened).toEqual([OPENED])
   expect(seen.run.length).toBe(1)
 })
 

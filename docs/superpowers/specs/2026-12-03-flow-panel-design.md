@@ -150,6 +150,7 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 - セッション開始時、mod の再読み込み時、`/clear` と再開の後（`classic.SessionStart`）にも呼ぶ。
 - `progress` は、セッションの作業ディレクトリで実行する。worktree では、エンジンがその worktree の `.flow/runs` を見る。
 - 実行を最初に検出したときにペインを開く。`/deskil-panel` コマンドでも開ける。画面の幅が足りないと、自動で開いたペインは表示されないことがある。
+- 会話の横に出すときの幅は 40 桁を希望する。手で変えた幅が優先され、再開の後も残る。
 
 ### 閉じ方
 

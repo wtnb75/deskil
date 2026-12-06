@@ -14,6 +14,8 @@ import type { Row, Snapshot } from '../types'
 
 const PANE = 'deskil-panel'
 const TITLE = 'deskil flow'
+// A narrow dock fits the state ids; a width the person set wins over it.
+const OPEN = { id: PANE, title: TITLE, columns: 40 }
 const COMMAND = 'deskil-panel'
 const FLOW_COMMAND = /\bdeskil\s+flow\s+(start|next)\b/
 const TICK_MS = 10_000
@@ -74,7 +76,7 @@ async function refresh(
   const closed = await read($, dismissedIn)
   if (shouldAutoOpen(fresh, trigger, sessionId, closed, openedIn)) {
     openedIn = sessionId
-    await $.ui.open({ id: PANE, title: TITLE })
+    await $.ui.open(OPEN)
   }
 }
 
@@ -124,7 +126,7 @@ export const register: Register = on => {
     // Opened below, at any width; the refresh need not open it too.
     openedIn = await $.session.id()
     await refresh($, 'start')
-    await $.ui.open({ id: PANE, title: TITLE })
+    await $.ui.open(OPEN)
 
     return { text: 'Flow panel opened.' }
   })
