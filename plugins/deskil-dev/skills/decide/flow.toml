@@ -11,7 +11,8 @@ always = [
 ]
 
 [states.pick]
-prompt = """Read the scope from the user's request:
+prompt = """Read the scope from the user's request. First check the earlier steps: if an item was shown to the user and the user
+agreed to decide it, take only that item and skip the rest of this list. Otherwise:
 - An item ID: decide that one item.
 - A batch such as `top 10` (the first 10 by priority) or `P2 10` (the first 10 of priority P2 or higher):
   run `backlog.py list --status todo --unblocked [--priority P2] [--limit 10]` and use its output as is

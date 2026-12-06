@@ -246,6 +246,7 @@ def test_implement_happy_path_order(tmp_path):
         "prepare",
         "plan",
         "implement",
+        "simplify",
         "verify",
         "classify",
         "finish_backlog",
@@ -257,7 +258,7 @@ def test_implement_happy_path_order(tmp_path):
 
 
 TAIL = ["finish_backlog", "commit", "open_pr", "report"]
-HEAD = ["pick", "prepare", "plan", "implement", "verify", "classify"]
+HEAD = ["pick", "prepare", "plan", "implement", "simplify", "verify", "classify"]
 
 
 def test_implement_review_without_security_or_fixes(tmp_path):
@@ -330,7 +331,7 @@ def test_security_review_cannot_stall_the_flow():
 
 def test_review_prompt_names_the_reviews():
     prompt = flow_states("impl")["review"]["prompt"]
-    for name in ("code-review", "simplify", "deskil:flow-review"):
+    for name in ("code-review", "deskil:flow-review"):
         assert name in prompt
     assert "do not decide" in prompt.lower()
 
@@ -415,7 +416,7 @@ def test_implement_decides_a_todo_and_goes_on_to_implement(tmp_path):
 @pytest.mark.parametrize(
     ("choices", "end"),
     [
-        (["found", "dropped", "done", "ok_not_ready"], "report_none"),
+        (["found", "dropped", "done", "ok_not_ready"], "report_decided"),
         (["none"], "report_none"),
         (
             ["found", "ready", "done", "errors", "errors", "errors"],
@@ -427,6 +428,75 @@ def test_implement_ends_when_decide_makes_nothing_ready(tmp_path, choices, end):
     out = visited(dry_run("impl", ["none", "yes", *choices], tmp_path))
     assert out[-1] == end
     assert "prepare" not in out
+
+
+def test_implement_reports_what_decide_recorded_without_implementing():
+    states = flow_states("impl")
+    assert states["decide"]["exits"]["report"] == "report_decided"
+    state = states["report_decided"]
+    assert state["end"] is True
+    prompt = state["prompt"]
+    assert "backlog.py show <ID>" in prompt
+    assert "not implemented" in prompt and "uncommitted" in prompt
+
+
+def test_implement_pick_finds_the_default_branch_before_branching_on_the_request():
+    prompt = flow_states("impl")["pick"]["prompt"]
+    fetch = prompt.index("git fetch --prune origin")
+    assert fetch < prompt.index("If the user named an item")
+    assert fetch < prompt.index("git symbolic-ref --short refs/remotes/origin/HEAD")
+    assert prompt.index("git symbolic-ref") < prompt.index("If the user named an item")
+
+
+def test_implement_offer_decide_reports_yes_right_after_the_agreement():
+    prompt = flow_states("impl")["offer_decide"]["prompt"]
+    assert "right after" in prompt and "next state" in prompt
+
+
+def test_implement_plan_has_a_size_criterion():
+    prompt = flow_states("impl")["plan"]["prompt"]
+    assert "2 or fewer" in prompt and "3 or more" in prompt
+    assert "tests" in prompt and "documents" in prompt
+
+
+def test_decide_pick_takes_only_the_item_the_user_agreed_to():
+    prompt = flow_states("decide")["pick"]["prompt"]
+    assert "agreed" in prompt and "only that item" in prompt
+
+
+def test_implement_prepare_does_not_offer_a_worktree():
+    assert "worktree" not in flow_states("impl")["prepare"]["prompt"]
+    assert "worktree" in flow_states("impl")["classify"]["prompt"]
+
+
+def test_simplify_has_its_own_state_between_implement_and_verify(tmp_path):
+    states = flow_states("impl")
+    assert states["implement"]["goto"] == "simplify"
+    assert states["simplify"]["goto"] == "verify"
+    out = dry_run("impl", ["found", "pass", "skip"], tmp_path)
+    assert visited(out)[3:6] == ["implement", "simplify", "verify"]
+
+
+def test_simplify_state_applies_fixes_on_top_of_a_temporary_commit():
+    prompt = flow_states("impl")["simplify"]["prompt"]
+    assert "`simplify` skill" in prompt
+    assert "temporary commit" in prompt and "git stash" in prompt  # says not to use it
+    assert "git clean" in prompt
+    assert "document" in prompt and "backlog" in prompt  # skipped without code changes
+    assert "do not edit" not in prompt.lower()
+
+
+def test_review_does_not_run_simplify_because_it_would_edit_files():
+    prompt = flow_states("impl")["review"]["prompt"]
+    assert "`simplify`" not in prompt
+    assert "code-review" in prompt and "deskil:flow-review" in prompt
+
+
+def test_commit_squashes_to_the_merge_base_and_report_fail_names_the_temporary_commit():
+    states = flow_states("impl")
+    assert "git merge-base HEAD origin/<default branch>" in states["commit"]["prompt"]
+    assert "git reset --soft origin/<default branch>" not in states["commit"]["prompt"]
+    assert "temporary commit" in states["report_fail"]["prompt"]
 
 
 def test_implement_prepare_allows_only_the_decided_backlog_change(tmp_path):

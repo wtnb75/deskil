@@ -10,9 +10,10 @@ always = [
 ]
 
 [states.pick]
-prompt = """If the user named an item, use it. Otherwise run `git fetch --prune origin`, then find the default branch with
+prompt = """First run `git fetch --prune origin`, then find the default branch with
 `git symbolic-ref --short refs/remotes/origin/HEAD` (it prints `origin/<default branch>`; if that fails, stop and ask the user).
-Read the backlog from that remote branch, not from the working tree:
+Read the backlog from that remote branch, not from the working tree.
+If the user named an item, use it. Otherwise run
 `backlog.py --ref origin/<default branch> list --status ready --not-started --unblocked`
 (it hides items that already have a `backlog/<ID>` branch on origin, i.e. work in progress, and items with an
 unfinished dependency) and take the first item.
@@ -35,7 +36,8 @@ prompt = """No ready item can be implemented now. Check whether a todo item coul
 If the user named an item that is not ready, it is the candidate; otherwise the first one in the list is.
 If there is a candidate, ask the user whether to decide it now (show its ID and title) and wait for the answer.
 Never begin the decision without their yes. Decide only that one item (a single item, not a batch).
-Choose `no` if there is no candidate or the user declines."""
+Choose `no` if there is no candidate or the user declines.
+Report `yes` right after the user agrees, before any decision work: the decision itself is done in the next state."""
 
 [[states.offer_decide.choices]]
 label = "yes"
@@ -49,7 +51,7 @@ goto = "report_none"
 
 [states.decide]
 include = "decide-part.toml"
-exits = { report_ready = "after_decide", report = "report_none", report_none = "report_none", report_fail = "report_decide_fail", report_record_limit = "report_decide_record_limit" }
+exits = { report_ready = "after_decide", report = "report_decided", report_none = "report_none", report_fail = "report_decide_fail", report_record_limit = "report_decide_record_limit" }
 
 [states.after_decide]
 prompt = """The decision is now written in the working tree's docs/BACKLOG.md (uncommitted): the item is ready.
@@ -66,13 +68,13 @@ Run `git fetch origin`, then find the default branch with `git symbolic-ref --sh
 Create the branch from the fetched remote branch, not from the local one:
 `git switch -c backlog/<ID> origin/<default branch> --no-track`
 (the branch name is the item id only, e.g. `backlog/B-030`; do not add the title). Do not update the local default branch.
-If the switch refuses because the carried docs/BACKLOG.md change conflicts with origin, do not force it: stop and tell the user.
-If a worktree skill or tool is available, you may create the branch in a worktree from the same start point instead."""
+If the switch refuses because the carried docs/BACKLOG.md change conflicts with origin, do not force it: stop and tell the user."""
 goto = "plan"
 
 [states.plan]
-prompt = """Turn the item's 判断 into a plan. A small change needs only a short list in your reply;
-a larger one gets a plan file under docs/superpowers/plans/ (if the superpowers:writing-plans skill is available, use it).
+prompt = """Turn the item's 判断 into a plan. Count the files the change touches, leaving out tests and documents:
+2 or fewer needs only a short list in your reply; 3 or more gets a plan file under docs/superpowers/plans/
+(if the superpowers:writing-plans skill is available, use it).
 Do not widen the scope beyond the item."""
 goto = "implement"
 
@@ -80,6 +82,16 @@ goto = "implement"
 prompt = """Implement the plan, writing each test first and watching it fail before the code
 (if the superpowers:test-driven-development skill is available, use it).
 Keep the change inside the scope of the item."""
+goto = "simplify"
+
+[states.simplify]
+prompt = """If every changed file is a document or the backlog, skip this step: run the `next` command at once.
+Otherwise the `simplify` skill edits files, so first separate its edits from yours: stage everything including new files
+(`git add -A`) and make a temporary commit of the implementation (`git commit -m "wip: implementation"`).
+Do not use `git stash`. Then run the `simplify` skill and let it apply its fixes.
+Afterwards compare with the temporary commit (`git status --porcelain --untracked-files=all`).
+Changes to files that are not in the temporary commit are out of scope: revert them, and remove new files with `git clean`
+(and revert any change that refers to them). Keep the temporary commit: the commit step squashes it."""
 goto = "verify"
 
 [states.verify]
@@ -126,7 +138,7 @@ goto = "finish_backlog"
 
 [states.review]
 prompt = """Review the change and list the findings (tool, file:line, finding). Do not decide on them and do not fix anything yet.
-- Code changed: run the `code-review` skill and the `simplify` skill.
+- Code changed: run the `code-review` skill.
 - A flow definition (flow.toml) changed: run the `deskil:flow-review` skill.
 If a skill is not available, review the change yourself with the same viewpoint.
 Then decide if the change touches shell execution, external input, file paths, authentication or permissions,
@@ -177,7 +189,8 @@ goto = "commit"
 [states.commit]
 prompt = """Make everything on the branch one commit, following the project's commit rules: the implementation, the backlog
 change and docs/REVIEW-REJECTED.md (if you changed it). If the branch already has commits of your own (for example per-task
-commits from a plan), squash them first (`git reset --soft origin/<default branch>`, then commit).
+commits from a plan, or the temporary commit of the simplify step), squash them first
+(`git reset --soft $(git merge-base HEAD origin/<default branch>)`, then commit). Do not reset to `origin/<default branch>` itself.
 This is allowed because nothing has been pushed yet. Check with `git status --short` that nothing is left uncommitted."""
 goto = "open_pr"
 
@@ -200,6 +213,12 @@ prompt = """Tell the user that no item can be implemented now and why (nothing i
 or the named item is not ready). If a todo item is the candidate, suggest decide to make it ready."""
 end = true
 
+[states.report_decided]
+prompt = """Tell the user what the decision recorded, and show each item with `backlog.py show <ID>`
+(a dropped item is in the done / dropped section). Say clearly that the item is not implemented yet,
+and that the change to docs/BACKLOG.md is uncommitted in the working tree."""
+end = true
+
 [states.report_decide_record_limit]
 prompt = """Tell the user that the decision reached the recording limit (200 steps), so some items may not be recorded.
 Do not start the implementation. Suggest running decide again for the rest."""
@@ -212,5 +231,6 @@ end = true
 
 [states.report_fail]
 prompt = """Tell the user that tests or lint still fail after two fix attempts. Report the failing output,
-the branch name and the state of the work. Do not open a pull request and do not mark the item done."""
+the branch name and the state of the work. Say that the branch may hold a temporary commit of the implementation
+(from the simplify step; check with `git log`). Do not open a pull request and do not mark the item done."""
 end = true
