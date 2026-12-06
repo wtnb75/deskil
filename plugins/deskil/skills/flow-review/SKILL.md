@@ -6,8 +6,11 @@ allowed-tools: Bash(deskil --version), Bash(deskil flow:*)
 
 Before anything else, run `deskil --version`. If the command is not found, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` and stop.
 
-Review a flow definition or debug a run. Every command below is run exactly
-as written.
+Review a flow definition or debug a run. Run the commands below as written,
+replacing each `<...>` placeholder.
+
+Before reviewing, read the writing guide:
+`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`.
 
 ## Review a definition
 
@@ -24,16 +27,18 @@ as written.
    | `unused-note`, `single-choice` (warnings) | dead weight; usually safe to remove or simplify |
 
 2. Run `deskil flow dry-run <flow.toml>` and read each state as the LLM will see it.
-   Check that every prompt is self-contained and every `when` is clear.
-3. Check that the choices of each decision are mutually exclusive and cover
+   Check that every prompt is self-contained.
+3. Check the prompts, each `when`, and the `SKILL.md` that starts the flow against
+   the writing guide. Report each violation with the rule it breaks.
+4. Check that the choices of each decision are mutually exclusive and cover
    every outcome, including "something unexpected".
-4. Walk the important paths:
-   `deskil flow dry-run <flow.toml> --results fail,fail,fail`.
+5. Walk the important paths:
+   `deskil flow dry-run <flow.toml> --results <label>,<label>,...`.
    Confirm each loop limit sends the run where you expect.
 
 ## Debug a run
 
-1. Find the run id in the earlier output (`[state] (run: <id>)`), or list `.flow/runs/` at the git root.
+1. Find the run id in the earlier output (`[state] (run: <id>)`), or list the runs with `deskil flow runs`.
 2. Run `deskil flow status <id>`. Compare `History` and `Visits` with what should have happened.
    The first step where the reported result does not match the work is the likely cause.
 3. Decide whether the fault is in the definition (a vague `when`, a missing

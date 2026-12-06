@@ -1,4 +1,5 @@
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -163,3 +164,97 @@ def test_export_removes_the_deskil_entry_and_keeps_no_symlink_step():
     write = text.split("[states.write_skill]", 1)[1].split("[states.report_lost]", 1)[0]
     assert "Bash(deskil flow:*)" in write and "allowed-tools" in write
     assert "symlink" not in write
+
+
+GUIDE = "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md"
+
+
+@pytest.mark.parametrize("skill", ["flow-author", "flow-convert", "flow-review"])
+def test_skills_read_the_writing_guide(skill):
+    assert (CORE / "skills" / "flow-author" / "writing.md").is_file()
+    assert GUIDE in (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_author_keeps_key_details_in_the_reference():
+    base = CORE / "skills" / "flow-author"
+    skill = (base / "SKILL.md").read_text(encoding="utf-8")
+    ref = (base / "reference.md").read_text(encoding="utf-8")
+    assert "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/reference.md" in skill
+    for needle in (
+        "delegate",
+        "gate",
+        "--approval",
+        "timeout",
+        "output_lines",
+        "${DEF_DIR}",
+        "--ref",
+        "exits",
+        "--allow-end",
+    ):
+        assert needle in ref
+    assert "exactly as written" not in skill
+
+
+def test_convert_follows_the_writing_guide_without_duplicates():
+    base = CORE / "skills" / "flow-convert"
+    raw = (base / "flow.toml").read_text(encoding="utf-8")
+    flow = tomllib.loads(raw)
+    for state in ("write", "rewrite"):
+        prompt = flow["states"][state]["prompt"]
+        assert "writing guide (`flow-author/writing.md`)" in prompt
+        assert "named in SKILL.md" not in prompt
+    assert "only restructure" not in raw
+    skill = (base / "SKILL.md").read_text(encoding="utf-8")
+    assert "## Which skills suit a flow" not in skill
+    assert "## What moves and what stays" not in skill
+
+
+def test_review_checks_prose_and_lists_runs_one_way():
+    text = (CORE / "skills" / "flow-review" / "SKILL.md").read_text(encoding="utf-8")
+    assert ".flow/runs" not in text and "deskil flow runs" in text
+    review = text.split("## Review a definition", 1)[1].split("## Debug a run", 1)[0]
+    assert "writing guide" in review and "SKILL.md" in review
+
+
+@pytest.mark.parametrize("skill", ["flow-review", "flow-optimize"])
+def test_placeholder_commands_are_not_called_exact(skill):
+    text = (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "exactly" not in text.split("## ", 1)[0]
+
+
+def test_export_explains_only_what_was_dropped():
+    flow = tomllib.loads(
+        (CORE / "skills" / "flow-export" / "flow.toml").read_text(encoding="utf-8")
+    )
+    assert "For each item in it" in flow["states"]["report_lost"]["prompt"]
+
+
+def test_generated_skills_name_the_flow_file_by_a_variable():
+    # SKILL.md bodies expand ${CLAUDE_PLUGIN_ROOT}, so the literal forms live in
+    # the reference, which is read as a file and therefore not expanded.
+    base = CORE / "skills"
+    ref = (base / "flow-author" / "reference.md").read_text(encoding="utf-8")
+    assert "${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml" in ref
+    assert "${CLAUDE_SKILL_DIR}/flow.toml" in ref
+    flow = tomllib.loads(
+        (base / "flow-convert" / "flow.toml").read_text(encoding="utf-8")
+    )
+    rewrite = flow["states"]["rewrite"]["prompt"]
+    assert '"wire up" in `flow-author/reference.md`' in rewrite
+    assert "CLAUDE_" not in rewrite
+    author = (base / "flow-author" / "SKILL.md").read_text(encoding="utf-8")
+    assert '"wire up" in the reference' in author.split("## 5.", 1)[1]
+
+
+def test_convert_tells_the_converter_to_read_the_author_files():
+    text = (CORE / "skills" / "flow-convert" / "SKILL.md").read_text(encoding="utf-8")
+    intro = text.split("Run this skill", 1)[0]
+    assert "Before writing anything, read these files" in intro
+    for name in ("SKILL.md", "reference.md", "writing.md"):
+        assert "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/" + name in intro
+
+
+def test_review_walks_paths_with_placeholder_labels():
+    text = (CORE / "skills" / "flow-review" / "SKILL.md").read_text(encoding="utf-8")
+    assert "--results <label>,<label>,..." in text
+    assert "fail,fail,fail" not in text
