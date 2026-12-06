@@ -563,7 +563,23 @@ def test_triage_rejected_lint_failures_end_in_report_fail(tmp_path):
 def test_triage_rejected_judge_rules():
     states = flow_states("triage-rejected")
     prompt = states["judge"]["prompt"]
-    assert "deskil-dev:add" in states["apply"]["prompt"]
     assert "twice" in prompt or "2" in prompt  # repeated findings raise priority
     assert "docs/REVIEW-REJECTED.md" in states["apply"]["prompt"]
     assert "history" in states["apply"]["prompt"].lower()  # deleted entries stay in git
+
+
+def test_triage_rejected_appends_items_itself():
+    # `add` refuses a changed working tree and switches branches, so a second entry
+    # could never be added through it.
+    prompt = flow_states("triage-rejected")["apply"]["prompt"]
+    assert "deskil-dev:add" not in prompt
+    assert "backlog.py next-id" in prompt
+    assert "one entry at a time" in prompt  # the id is taken again after each append
+    assert "same finding share one item" in prompt  # no duplicates without `add`
+    assert "## todo / ready" in prompt
+    assert "top of docs/BACKLOG.md" in prompt
+    for field in ("状態: todo", "優先度: P2", "追加:", "背景:", "概要:"):
+        assert field in prompt
+    assert "language rule" in prompt
+    assert "one line" in prompt
+    assert "Do not create a branch" in prompt

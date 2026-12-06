@@ -282,3 +282,12 @@
 - 指摘: `clockNow` の書き込みには順序の再確認がなく、重なった取得で古い時刻が一時的に反映されることがある。
 - 却下の理由: ずれは取得の重なりの幅だけで、実行中は次の tick で直る。終了した実行の経過時間は時刻に依存しない。
 
+## B-088 / code-review / `plugins/deskil-dev/skills/triage-rejected/flow.toml:36`
+
+- 指摘: `apply` が `backlog.py` をパスなしで書いているため、コマンドが見つからない可能性がある。
+- 却下の理由: 誤検知。`SKILL.md` が「ステート内の `backlog.py <args>` は `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/backlog.py <args>`」と定義していて、他のステートも同じ書き方をしている。
+
+## B-088 / simplify / `plugins/deskil-dev/skills/triage-rejected/flow.toml:38`
+
+- 指摘: 欄の一覧が `docs/BACKLOG.md` の冒頭の書式や `add` の `write` と重複している。
+- 却下の理由: 項目の判断が直接追記する案を選び、既定値（todo、P2、今日の日付、背景、概要）を `apply` に書くと決めている。重複は承知のうえで、具体的な不具合はない。

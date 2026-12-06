@@ -32,9 +32,19 @@ Show the user a table (entry, verdict, reason, count) and wait for the user to c
 goto = "apply"
 
 [states.apply]
-prompt = """For each valid entry, run the `deskil-dev:add` skill to add it to the backlog. Put the count in 背景 when the
-finding was rejected twice or more, and say so when you suggest a priority above P2 (do not set the priority yourself:
-use `deskil-dev:prio` for that). For a covered entry, add the new information to the existing item instead.
+prompt = """Add the valid findings to docs/BACKLOG.md yourself, one entry at a time. Do not create a branch.
+Entries that describe the same finding share one item.
+For each valid finding, run `backlog.py next-id` to get its id (never guess it), then append the item at the end of the
+`## todo / ready` section (before `## done / dropped`) with Edit, in the format shown at the top of docs/BACKLOG.md:
+- 状態: todo
+- 優先度: P2
+- 追加: today's date (YYYY-MM-DD)
+- 背景: where the finding came from and why it is worth an item now
+- 概要: what to do, and what is still undecided
+Keep every field value on one line, and follow the project's language rule for text under docs/.
+Put the count in 背景 when the finding was rejected twice or more, and say so when you suggest a priority above P2
+(do not set the priority yourself: use `deskil-dev:prio` for that).
+For a covered entry, add the new information to the existing item with Edit instead.
 Then delete every processed entry (valid, covered and invalid) from docs/REVIEW-REJECTED.md with Edit. The history stays
 in git, so no mark is needed. If the file has no entries left, keep the heading and the note on the format."""
 goto = "lint"
