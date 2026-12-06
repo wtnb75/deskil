@@ -33,7 +33,7 @@ Before reviewing, read the writing guide:
 4. Check that the choices of each decision are mutually exclusive and cover
    every outcome, including "something unexpected".
 5. Walk the important paths:
-   `deskil flow dry-run <flow.toml> --results fail,fail,fail`.
+   `deskil flow dry-run <flow.toml> --results <label>,<label>,...`.
    Confirm each loop limit sends the run where you expect.
 
 ## Debug a run

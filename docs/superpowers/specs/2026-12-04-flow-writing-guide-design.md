@@ -64,7 +64,7 @@ flow-xxx スキルのプロンプトは、簡潔で明瞭である必要があ�
 ### 読ませ方
 
 - `flow-author`、`flow-convert`、`flow-review` の `SKILL.md` に、`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md` を読むと書く。
-- `flow.toml` のプロンプトでは `${CLAUDE_PLUGIN_ROOT}` が展開されない。`flow-convert` の `write` と `rewrite` のプロンプトは、パスを書かず「`SKILL.md` が示す書き方の基準」を読むと指示する。
+- `flow.toml` のプロンプトでは `${CLAUDE_PLUGIN_ROOT}` が展開されない。`flow-convert` の `write` と `rewrite` のプロンプトは、パスを書かず、flow-convert スキルが示す `flow-author/writing.md` を読むと指示する。
 - `run = ["cat", "${DEF_DIR}/../flow-author/writing.md"]` は使わない。`run` は定義が git の ref と一致する場合だけ実行され、インストールしたプラグインで実行されるかは未確認のため。
 
 ### スキルごとの変更
@@ -98,7 +98,7 @@ flow-xxx スキルのプロンプトは、簡潔で明瞭である必要があ�
 - プロンプト、`when`、notes の合計は約 1 割減った。重複と、「手順を飛ばさない」のような notes は減った。1 つのサンプルで 5 回ずつなので、効果は小さく、一般化はできない。元のスキルが短いことも影響する。
 - 手順、分岐、テストの 3 回の上限、確認待ち、force push の禁止は、10 回とも残った。
 - 比較は変更全体の前後で、基準のファイルだけの効果は分けていない。
-- 問題を 1 つ見つけた。変更後の 5 回はすべて、生成した `SKILL.md` の flow のパスを固定値か置き換え箇所にした（変更前は 5 回とも `${CLAUDE_SKILL_DIR}`）。原因は未確認である。追加した「`<...>` は置き換える」の一文が一因と推定しているが、比較の準備で、実際には展開されないファイル（`flow.toml`、`flow-author/SKILL.md` など）の `${CLAUDE_PLUGIN_ROOT}` も絶対パスに置き換えており、その影響の可能性もある。対策として、`reference.md` の「wire up」と `flow-convert` の `rewrite` にパスの書き方を明記した。この修正後の再変換はしていない。
+- 問題を 1 つ見つけた。変更後の 5 回はすべて、生成した `SKILL.md` の flow のパスを固定値か置き換え箇所にした（変更前は 5 回とも `${CLAUDE_SKILL_DIR}`）。原因は未確認である。追加した「`<...>` は置き換える」の一文が一因と推定しているが、比較の準備で、実際には展開されないファイル（`flow.toml`、`flow-author/SKILL.md` など）の `${CLAUDE_PLUGIN_ROOT}` も絶対パスに置き換えており、その影響の可能性もある。対策として、`reference.md` の「wire up」にパスの書き方を明記し、`flow-convert` の `rewrite` はそこを読むよう指示した。この修正後の再変換はしていない。
 
 ## 実装者に任せること
 

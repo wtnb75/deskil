@@ -7,11 +7,13 @@ allowed-tools: Bash(deskil --version), Bash(deskil flow:*)
 Before anything else, run `deskil --version`. If the command is not found, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` and stop.
 
 Convert an existing skill (`SKILL.md`) into a skill that runs on a deskil flow
-definition. Writing the definition itself follows `flow-author`
-(`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/SKILL.md`).
+definition. Writing the definition itself follows `flow-author`.
 
-Before writing anything, read the writing guide:
-`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`.
+Before writing anything, read these files:
+
+- `${CLAUDE_PLUGIN_ROOT}/skills/flow-author/SKILL.md`: how to write a definition.
+- `${CLAUDE_PLUGIN_ROOT}/skills/flow-author/reference.md`: the other keys, and "wire up".
+- `${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`: the writing guide.
 
 Run this skill as a step-by-step flow.
 

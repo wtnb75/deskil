@@ -200,7 +200,9 @@ def test_convert_follows_the_writing_guide_without_duplicates():
     raw = (base / "flow.toml").read_text(encoding="utf-8")
     flow = tomllib.loads(raw)
     for state in ("write", "rewrite"):
-        assert "writing guide named in SKILL.md" in flow["states"][state]["prompt"]
+        prompt = flow["states"][state]["prompt"]
+        assert "writing guide (`flow-author/writing.md`)" in prompt
+        assert "named in SKILL.md" not in prompt
     assert "only restructure" not in raw
     skill = (base / "SKILL.md").read_text(encoding="utf-8")
     assert "## Which skills suit a flow" not in skill
@@ -229,14 +231,30 @@ def test_export_explains_only_what_was_dropped():
 
 def test_generated_skills_name_the_flow_file_by_a_variable():
     # SKILL.md bodies expand ${CLAUDE_PLUGIN_ROOT}, so the literal forms live in
-    # files that are not expanded.
+    # the reference, which is read as a file and therefore not expanded.
     base = CORE / "skills"
     ref = (base / "flow-author" / "reference.md").read_text(encoding="utf-8")
+    assert "${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml" in ref
+    assert "${CLAUDE_SKILL_DIR}/flow.toml" in ref
     flow = tomllib.loads(
         (base / "flow-convert" / "flow.toml").read_text(encoding="utf-8")
     )
-    for text in (ref, flow["states"]["rewrite"]["prompt"]):
-        assert "${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml" in text
-        assert "${CLAUDE_SKILL_DIR}/flow.toml" in text
+    rewrite = flow["states"]["rewrite"]["prompt"]
+    assert '"wire up" in `flow-author/reference.md`' in rewrite
+    assert "CLAUDE_" not in rewrite
     author = (base / "flow-author" / "SKILL.md").read_text(encoding="utf-8")
     assert '"wire up" in the reference' in author.split("## 5.", 1)[1]
+
+
+def test_convert_tells_the_converter_to_read_the_author_files():
+    text = (CORE / "skills" / "flow-convert" / "SKILL.md").read_text(encoding="utf-8")
+    intro = text.split("Run this skill", 1)[0]
+    assert "Before writing anything, read these files" in intro
+    for name in ("SKILL.md", "reference.md", "writing.md"):
+        assert "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/" + name in intro
+
+
+def test_review_walks_paths_with_placeholder_labels():
+    text = (CORE / "skills" / "flow-review" / "SKILL.md").read_text(encoding="utf-8")
+    assert "--results <label>,<label>,..." in text
+    assert "fail,fail,fail" not in text
