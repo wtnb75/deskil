@@ -12,6 +12,7 @@ deskil のフローで動くスキルを Claude Code で実行しているとき
   - `run` コマンドの実行中に表示を更新すること（B-079）
   - ほかのセッションの実行や、`--state-dir` で別の場所に置いた実行を表示すること（B-080）
   - 端末以外（desktop / VS Code）での表示確認（B-081）
+  - 手で閉じた記録を、再開（`--resume`）の後も残すこと（B-086）
 - 避けること:
   - 表示のためだけのキーを `flow.toml` に追加すること。
   - 残りの割合（%）を出すこと。分岐とループがあり、残りの歩数が決まらない。
@@ -94,7 +95,7 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 - `group` は、include で取り込まれたステートなら include ステートの ID、それ以外は `null`。
 - `next` は、`goto` だけのステートでは `label` が `null` の 1 件。
 - `name` は定義ファイルのディレクトリ名。
-- `current_since` は履歴の最後の `at`。履歴がなければ `started_at`。
+- `current_since` は履歴の最後の `at`。履歴がなければ `started_at`。時刻の記録がない古い実行では、`started_at` と `current_since` は `null`。
 - `updated_at` は実行ファイルの更新時刻。`runs` はこの新しい順。
 - `definition_state` は `ok` / `changed` / `missing`（読み込めない定義も `missing`）。`changed` では現在の定義から `states` を作る。`missing` では `states` を空にする。
 - 該当する実行がなければ `runs` は空で、終了コードは 0。壊れた実行ファイルは飛ばす。
@@ -126,7 +127,7 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 画面内の文言は英語にする（図の日本語は説明用）。
 
 - 印: `▶` 現在地、`✓` 通過済み（現在地より後ろでも付く）、`·` 現在地より前で未通過、無印はそれ以外。
-- 回数: 訪問が 2 回以上なら `×N`。`max_visits` があれば `×N/M`。
+- 回数: 訪問が 2 回以上なら `×N`。そのとき `max_visits` があれば `×N/M`。1 回以下は出さない。
 - 現在地の下に、選択肢と行き先を表示する。
 - include: 同じ `group` のステートは、現在地も通過済みもなければ 1 行に折りたたむ。それ以外は展開する。
 - 終端: 定義順で最初の終端と、到達した終端は表示し、残りは 1 行にまとめる。
@@ -146,20 +147,23 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 ### 更新と開き方
 
 - Bash の呼び出しのうち、コマンドに `deskil flow start` か `deskil flow next` を含むものが終わった後に、`progress` を呼び直す。
-- セッション開始時と mod の再読み込み時にも呼ぶ。
+- セッション開始時、mod の再読み込み時、`/clear` と再開の後（`classic.SessionStart`）にも呼ぶ。
 - `progress` は、セッションの作業ディレクトリで実行する。worktree では、エンジンがその worktree の `.flow/runs` を見る。
 - 実行を最初に検出したときにペインを開く。`/deskil-panel` コマンドでも開ける。画面の幅が足りないと、自動で開いたペインは表示されないことがある。
+- 会話の横に出すときの幅は 40 桁を希望する。手で変えた幅が優先され、再開の後も残る。
 
 ### 閉じ方
 
 - 閉じるのは Claude Code の標準操作（ペインの閉じるマーク、または `ctrl+x tab` でペインに移って `ctrl+x x`）。`Esc` は入力欄に戻るだけで閉じない（`closeOnEscape` は付けない）。
 - 手で閉じたら（`ui.close` の origin が `person`）、そのセッションでは自動で開き直さない。次の実行や mod の再読み込みでも同じ。
 - `/deskil-panel` で開き直したら、通常の動きに戻る。
+- 閉じた記録はセッション ID ごとに持つ。`/clear` の後の新しいセッションには引き継がない。終了して再開（`--resume`）すると記録は消え、また自動で開く（B-086）。
 - 閉じている間も実行の状態は更新し、開き直したときに最新の状態を出す。
 
 ### エラー
 
-- `deskil` が見つからない、`progress` がないほど古い、出力が読めない場合は、ペインに理由と対処（`uv tool upgrade deskil`）を 1 行で出す。
+- `deskil` が起動できない、`progress` がないほど古い、出力が読めない場合は、ペインに理由と対処を 1 行で出す。起動できない場合（未導入、時間切れ）は `uv tool install …` を、それ以外は `uv tool upgrade deskil` を案内する。
+- エラーだけでペインを自動で開くのは、`deskil flow start` / `next` の後の取得に限る。セッション開始時は開かない。
 - パネル側の失敗は、元の Bash 呼び出しの結果に影響させない。
 
 ## 制約
@@ -175,10 +179,15 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 - mod: `claude plugin validate`、型検査、`claude plugin test`（印、折りたたみ、gate、エラー表示、手で閉じた後に自動で開かないこと）。
 - 実機: `impl` などのフローを動かして表示を確認する。
 
-## 実装の最初に確認すること
+## 実機で確認したこと（2026-12-06、Claude Code 2.1.337）
 
-- `$.session.id()` が、エンジンが記録する `CLAUDE_CODE_SESSION_ID` と同じ値になること。違う場合は絞り込みの方法を決め直す。2026-12-03 に、`CLAUDE_CODE_SESSION_ID` がそのセッションの ID と一致することは確認した。mod からの `$.session.id()` の実行確認は残っている（型定義の説明は「トランスクリプトのファイル名」）。
-- サブエージェントや `/clear`、再開の後に、実行がどのセッション ID で記録されるか。
+- mod の `$.session.id()` は、`CLAUDE_CODE_SESSION_ID` と一致する。
+- `deskil` は mod から起動できる。存在しないコマンドは、非 0 の終了ではなく reject になる。
+- サブエージェントの Bash で実行した `next` も、会話と同じセッション ID で記録される。
+- `/clear` の後は新しいセッションになり、前の実行は表示されない。再開（`--resume`）の後は、そのセッションの実行が表示され、ペインは自動で開く。
+- 手で閉じた記録は、終了して再開すると消える（B-086）。
+- 再開後に自動で開かなかったという報告が 1 回あったが、記録を取った再開では再現せず、原因は分かっていない。
+- 動作を確認した版は 2.1.337 だけで、必要な最小の版は未確認。
 
 ## 実装者に任せること
 

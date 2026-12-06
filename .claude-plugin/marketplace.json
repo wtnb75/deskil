@@ -14,6 +14,11 @@
       "description": "Backlog workflow skills for developing this repository (add, prioritize, decide, implement)"
     },
     {
+      "name": "deskil-panel",
+      "source": "./plugins/deskil-panel",
+      "description": "Progress panel for deskil flow runs (a pane beside the conversation)"
+    },
+    {
       "name": "feature-a",
       "source": "./plugins/feature-a",
       "description": "Sample plugin A (uses shared script via symlink)"

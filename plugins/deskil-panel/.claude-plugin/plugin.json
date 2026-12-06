@@ -1,0 +1,7 @@
+{
+  "name": "deskil-panel",
+  "description": "Progress panel for deskil flow runs",
+  "author": { "name": "Watanabe AI Takashi" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

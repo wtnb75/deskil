@@ -8,6 +8,7 @@ Claude Code plugin marketplace.
 /plugin marketplace add wtnb75/deskil
 /plugin install deskil@deskil
 /plugin install deskil-dev@deskil
+/plugin install deskil-panel@deskil
 ```
 
 ## The `deskil` command
@@ -53,8 +54,29 @@ plugins/<name>/
 |---|---|
 | `deskil` | Skills for writing, reviewing, debugging, optimizing and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-optimize`, `flow-convert`, `flow-export`). |
 | `deskil-dev` | Skills for the backlog workflow, each written as a flow: `add`, `prio`, `decide`, `impl`. |
+| `deskil-panel` | A pane showing where the flow runs of the session are (see [Progress panel](#progress-panel)). |
 | `feature-a` | Sample plugin. Includes `review-loop`, a skill written as a flow. |
 | `feature-b` | Sample plugin that uses the shared script. |
+
+## Progress panel
+
+The `deskil-panel` plugin keeps a pane beside a Claude Code conversation: every state of the running
+flow, where the run is, what it has passed, loop counts, the next steps, and whether a step is waiting
+for approval.
+
+```
+/plugin install deskil-panel@deskil
+```
+
+It needs deskil 1.1 or newer and a Claude Code with function hooks (tested with 2.1.337).
+
+- The pane opens when a run of the session is first seen, and refreshes after each Bash call of
+  `deskil flow start` or `deskil flow next`. It shows only this session's runs under the default
+  state directory of the session's working directory.
+- `/deskil-panel` opens it. Close it with its close mark, or `ctrl+x tab` to reach the pane and then
+  `ctrl+x x`; once closed by hand it stays closed for the session until you run `/deskil-panel`.
+- In a narrow terminal a pane that opens by itself may not be drawn; `/deskil-panel` shows it.
+- Beside the conversation it asks for 40 columns; a width you set by hand wins and is kept.
 
 ## Flow engine
 
@@ -82,6 +104,7 @@ deskil flow export <flow.toml> [--lang en|ja]      # print the plain-skill text 
 deskil flow start <flow.toml> [--ref main]         # start a run, print the first step
 deskil flow next <run-id> [--result <label>]       # report a result, print the next step
 deskil flow status <run-id>                        # where is this run?
+deskil flow progress --session ID --json           # the states and position of a session's runs, read-only
 ```
 
 A definition may name the oldest engine it needs with `engine = ">=1.4"` (only `>=`, at the top level of the

@@ -55,7 +55,7 @@ def test_install_and_run_outside_the_repo(tmp_path):
     deskil = str(bin_dir / "deskil")
 
     version = run(deskil, "--version")
-    assert (version.returncode, version.stdout) == (0, "deskil 1.0.0\n")
+    assert (version.returncode, version.stdout) == (0, "deskil 1.1.0\n")
     new = run(deskil, "flow", "new", "x.toml")
     assert new.returncode == 0, new.stderr
     # outside the repository no `#:schema` line is written: there is no schema file to point at

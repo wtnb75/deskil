@@ -41,7 +41,7 @@ except ImportError:  # Windows: runs are not locked
     fcntl = None
 
 # The version of the deskil command. A plain string literal: pyproject.toml reads it statically.
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # ---------------------------------------------------------------------------
 # errors and issues
@@ -1070,7 +1070,11 @@ def _expand_level(
                 )
 
             for sub_id, sub_st in sub_states.items():
-                add(sub_id, _map_edges(sub_st, through_exits))
+                new = _map_edges(sub_st, through_exits)
+                # The root level runs last, so a nested part gets its id too.
+                if not is_sub:
+                    new["_group"] = sid
+                add(sub_id, new)
         elif "include" not in st and not (is_sub and st.get("end") is True):
             new = _map_edges(_localize(st, reldir, prefix), local)
             new["_always"] = always
@@ -1195,6 +1199,7 @@ class State:
     always: tuple[
         Text, ...
     ] = ()  # notes.always of the definition that wrote this state
+    group: str | None = None  # the root include state this state came from
 
 
 @dataclass(frozen=True)
@@ -1305,6 +1310,7 @@ def load_definition(path: Path) -> Definition:
             output_lines=st.get("output_lines"),
             gate=st.get("gate") is True,
             always=tuple(st["_always"]),
+            group=st.get("_group"),
         )
     return Definition(
         path=path,
@@ -1525,6 +1531,8 @@ def load_run(state_dir: Path, run_id: str) -> Run:
         raise _not_found(run_id, state_dir) from None
     except OSError as e:
         raise FlowError(f"{path}: cannot read run file ({e.strerror})") from e
+    except UnicodeDecodeError as e:
+        raise FlowError(f"{path}: run file is corrupt ({e.reason})") from e
     try:
         data = json.loads(text)
         return Run(
@@ -2195,6 +2203,82 @@ def _scan_runs(state_dir: Path) -> list[tuple[str, Run | None, float]]:
         found.append((run_id, run, mtime))
     found.sort(key=lambda r: (r[2], r[0]))
     return found
+
+
+def _in_session(run: Run, session_id: str) -> bool:
+    """True if the session started the run or ran one of its `next`s."""
+    if not session_id:
+        return False  # older runs record "" and must not match it
+    ids = [run.session_id, *(h.get("session_id") for h in run.history)]
+    return session_id in ids
+
+
+def _progress_definition(definition: str) -> tuple[str, Definition | None]:
+    """The definition as it is now: (it loads or not, the definition if it does)."""
+    try:
+        return "ok", load_definition(Path(definition))
+    except (FlowError, OSError):
+        return "missing", None
+
+
+def _progress_state(st: State, run: Run) -> dict:
+    if st.choices:
+        edges = [{"label": c.label, "goto": c.goto} for c in st.choices]
+    else:
+        edges = [] if st.goto is None else [{"label": None, "goto": st.goto}]
+    return {
+        "id": st.id,
+        "group": st.group,
+        "visits": run.visits.get(st.id, 0),
+        "max_visits": st.max_visits,
+        "gate": st.gate,
+        "end": st.end,
+        "next": edges,
+    }
+
+
+def _progress_run(run: Run, mtime: float, loaded: dict) -> dict:
+    if run.definition not in loaded:
+        loaded[run.definition] = _progress_definition(run.definition)
+    state, defn = loaded[run.definition]
+    if defn is not None and defn.hash != run.definition_hash:
+        state = "changed"
+    started = run.started_at or None
+    return {
+        "run_id": run.run_id,
+        "definition": run.definition,
+        "name": Path(run.definition).parent.name,
+        "status": run.status,
+        "started_at": started,
+        "updated_at": datetime.fromtimestamp(mtime)
+        .astimezone()
+        .isoformat(timespec="milliseconds"),
+        "current": run.current,
+        "current_since": run.history[-1]["at"] if run.history else started,
+        "definition_state": state,
+        "states": []
+        if defn is None
+        else [_progress_state(st, run) for st in defn.states.values()],
+    }
+
+
+def progress_data(session_id: str, state_dir: Path) -> dict:
+    """The runs of one session, newest first, for a progress display.
+
+    Read-only: it takes no lock, writes nothing and runs no state command.
+    Unreadable run files are left out.
+    """
+    runs: list[dict] = []
+    loaded: dict[str, tuple[str, Definition | None]] = {}
+    for _, run, mtime in reversed(_scan_runs(state_dir)):
+        if run is None:
+            continue
+        try:
+            if _in_session(run, session_id):
+                runs.append(_progress_run(run, mtime, loaded))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue  # a field of the wrong type
+    return {"schema": 1, "runs": runs}
 
 
 def _definition_mark(run: Run, current: dict[str, str | None]) -> str:
@@ -3208,6 +3292,14 @@ def _build_parser(prog: str = "flow") -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", required=True, help="output JSON")
 
     p = sub.add_parser(
+        "progress",
+        parents=[common],
+        help="print the states and the position of the runs of a session",
+    )
+    p.add_argument("--session", required=True, help="Claude Code session id")
+    p.add_argument("--json", action="store_true", required=True, help="output JSON")
+
+    p = sub.add_parser(
         "usage",
         parents=[common],
         help="aggregate per-state token usage over runs",
@@ -3416,6 +3508,9 @@ def main(
             )
         elif args.command == "stats":
             out = stats_json(args.run_id, state_dir)
+        elif args.command == "progress":
+            data = progress_data(args.session, state_dir)
+            out = json.dumps(data, ensure_ascii=False) + "\n"
         elif args.command == "usage":
             out = usage_text(args.run_ids, state_dir, args.save, args.json)
         elif args.command == "timeline":

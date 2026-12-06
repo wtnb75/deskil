@@ -20,7 +20,7 @@ def defn(flow, write_def, tmp_path):
 
 
 def test_version_is_semver(flow):
-    assert flow.__version__ == "1.0.0"
+    assert flow.__version__ == "1.1.0"
 
 
 @pytest.mark.parametrize("value", ['">=1.0"', '">=1.0.0"', '">= 0.9"'])
@@ -41,7 +41,7 @@ def test_engine_too_new_stops_the_command(flow, defn, tmp_path, capsys, cmd):
         argv += ["--state-dir", str(tmp_path / "runs")]
     assert flow.main(argv) == 1
     err = capsys.readouterr().err
-    assert "needs deskil 99.0 or newer (installed: 1.0.0)" in err
+    assert "needs deskil 99.0 or newer (installed: 1.1.0)" in err
     assert "run `uv tool upgrade deskil`" in err
     assert path.read_text(encoding="utf-8") == before
 
