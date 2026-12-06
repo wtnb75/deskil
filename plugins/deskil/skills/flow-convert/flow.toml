@@ -42,7 +42,7 @@ prompt = "Run `deskil flow lint <flow.toml>`. Fix every error and read every war
 
 [[states.lint.choices]]
 label = "ok"
-when = "lint reported no errors (every warning was read and judged intended)"
+when = "lint printed no errors (every warning was read)"
 goto = "dry_run"
 
 [[states.lint.choices]]
@@ -51,7 +51,7 @@ when = "lint reported one or more errors"
 goto = "fix"
 
 [states.fix]
-prompt = "Fix the errors lint printed in `flow.toml` (use `deskil flow rename` to rename a state, never by hand), then run `deskil flow fmt <flow.toml>`."
+prompt = "Fix every problem that sent you here in `flow.toml`: the lint errors, the dry-run problem, the prompt or `when` that `check` flagged, or the part of the table the user objected to (use `deskil flow rename` to rename a state, never by hand). Then run `deskil flow fmt <flow.toml>`."
 goto = "lint"
 max_visits = 3
 on_exceed = "report_failed"
@@ -63,12 +63,28 @@ Do not compare the old and new behavior automatically: the correspondence table 
 
 [[states.dry_run.choices]]
 label = "ok"
-when = "Every branch and loop limit of the original skill was walked and behaved as intended"
-goto = "table"
+when = "Every branch and loop limit of the original skill was walked with `--results`, and each walk ended at the state the original skill ends at for that branch"
+goto = "check"
 
 [[states.dry_run.choices]]
 label = "problem"
-when = "A state reads wrongly, or a branch or loop limit does not match the original skill"
+when = "A state's printed prompt omits something the original step does, or a walk ended at a different state than the original skill does for that branch or loop limit"
+goto = "fix"
+
+[states.check]
+prompt = """Read every `prompt` and every `when` in `flow.toml` against the writing guide (`flow-author/writing.md`), criteria 2 and 3.
+For each prompt, confirm it names the input it uses, that every branch of it can get that input, and what must be true for the step to be done.
+For each `when` and each condition inside a prompt, confirm it can be judged from the result of the step and contains no subjective word (for example "looks fine", "small", "appropriate").
+List each violation with the state id and the quoted text."""
+
+[[states.check.choices]]
+label = "ok"
+when = "No violation was listed"
+goto = "table"
+
+[[states.check.choices]]
+label = "violation"
+when = "One or more violations were listed"
 goto = "fix"
 
 [states.table]

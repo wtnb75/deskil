@@ -291,3 +291,13 @@
 
 - 指摘: 欄の一覧が `docs/BACKLOG.md` の冒頭の書式や `add` の `write` と重複している。
 - 却下の理由: 項目の判断が直接追記する案を選び、既定値（todo、P2、今日の日付、背景、概要）を `apply` に書くと決めている。重複は承知のうえで、具体的な不具合はない。
+
+## B-091 / flow-review / `plugins/deskil/skills/flow-convert/flow.toml:64`
+
+- 指摘: `dry_run.ok` の `when` の「元のスキルが終わるステート」は、元のスキルにステート ID がないので読みにくい。
+- 却下の理由: 主観の語は除けており、dry-run で終了先を比べる条件として判定できる。具体的な不具合を示せず、言い回しの好みの範囲。
+
+## B-091 / flow-review / `plugins/deskil/skills/flow-convert/flow.toml:53`
+
+- 指摘: `fix` の戻り元が 4 つに増え、`max_visits = 3` を共有するので、上限に早く達しうる。
+- 却下の理由: 項目の判断が「`fix` の上限は 3 のまま」と決めている。
