@@ -99,6 +99,7 @@ deskil flow gc --corrupt                           # delete unreadable run files
 deskil flow stats RUN_ID --json                    # per-state visits and on_exceed entries of a run
 deskil flow usage RUN_ID... [--save] [--json]      # per-state token usage of one or more runs (a table, or JSON)
 deskil flow graph <flow.toml> --usage RUN_ID...    # the same Mermaid flowchart, with mean tokens and visits per state
+deskil flow graph <flow.toml> --run RUN_ID         # the same Mermaid flowchart, with the current and visited states of a run coloured
 deskil flow timeline RUN_ID... [-o FILE] [--open] [--json]  # a self-contained HTML timeline of one or more runs (default flow-timeline.html; `-o -` prints the HTML; --json prints the view data)
 deskil flow export <flow.toml> [--lang en|ja]      # print the plain-skill text (dropped items to stderr)
 deskil flow start <flow.toml> [--ref main]         # start a run, print the first step
