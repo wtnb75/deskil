@@ -113,3 +113,44 @@ def test_dry_run_unknown_result_names_position_and_state(flow, path):
     assert "result #2 'nope'" in msg
     assert "state 'a'" in msg
     assert "again, stop" in msg
+
+
+NOTES_DEF = """\
+schema = 1
+start = "a"
+
+[notes]
+always = ["Be brief."]
+
+[notes.common]
+extra = "Extra rule."
+
+[states.a]
+prompt = "Do A"
+goto = "b"
+
+[states.b]
+prompt = "Do B"
+notes = ["extra"]
+goto = "c"
+
+[states.c]
+prompt = "Do C"
+end = true
+"""
+
+
+def test_dry_run_omits_repeated_notes(flow, write_def, tmp_path):
+    path = write_def(tmp_path, NOTES_DEF)
+    out = flow.dry_run(path, None, "flow")
+    assert out.count("- Be brief.") == 1
+    assert out.count("- Extra rule.") == 1
+    assert out.count("- (same as above)") == 2  # b and c repeat "Be brief."
+    # the same holds when the flow is walked
+    assert flow.dry_run(path, [], "flow").count("- Be brief.") == 1
+
+
+def test_render_step_without_seen_notes_keeps_notes(flow, write_def, tmp_path):
+    defn = flow.load_definition(write_def(tmp_path, NOTES_DEF))
+    out = flow.render_step(defn, "b", "r")
+    assert "- Be brief." in out and "same as above" not in out
