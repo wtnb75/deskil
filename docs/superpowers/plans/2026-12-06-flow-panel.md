@@ -309,7 +309,7 @@ Expected: エラーなし
 
 型検査: `tsconfig.json` は `{ "extends": "./.claude-plugin/types/tsconfig.json" }`。型は Step 1 の `--plugin-dir` 起動で `plugins/deskil-panel/.claude-plugin/types/` に置かれる（git の対象外になることを `git status` で確認する）。
 
-Run: `pnpm dlx -p typescript tsc -p plugins/deskil-panel`
+Run: `pnpm --package=typescript dlx tsc -p plugins/deskil-panel`
 Expected: エラーなし
 
 - [ ] **Step 6: コミットする**（`plugins/deskil-panel/`）: `deskil-panel: progress pane for deskil flow runs`
