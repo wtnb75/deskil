@@ -2634,13 +2634,36 @@ def _heat_step(share: float) -> int:
     return 4
 
 
-def graph_mermaid(defn_path: Path, usage_agg: dict | None = None) -> str:
+def _run_warnings(defn_path: Path, run: Run) -> list[str]:
+    """Reasons why the colours of `run` may not fit the definition being drawn."""
+    defn = load_definition(defn_path)
+    warnings = []
+    if defn.path.resolve() != Path(run.definition).resolve():
+        warnings.append(f"run {run.run_id} was started from {run.definition}")
+    elif defn.hash != run.definition_hash:
+        warnings.append(f"{defn_path} has changed since run {run.run_id} last advanced")
+    extra = sorted({run.current, *run.visits} - set(defn.states))
+    if extra:
+        warnings.append(
+            f"run has states that are not in {defn_path}: " + ", ".join(extra)
+        )
+    return warnings
+
+
+def graph_mermaid(
+    defn_path: Path,
+    usage_agg: dict | None = None,
+    run_position: tuple[str, set[str]] | None = None,
+) -> str:
     """Draw the state transitions of a definition as a Mermaid flowchart.
 
     Node ids are prefixed with `n_` so a state named like a Mermaid keyword (`end`) is safe.
     A goto or a choice is a solid arrow (a choice carries its label); on_exceed is dashed.
     With `usage_agg` (the result of usage.aggregate) nodes show mean tokens and visits,
     and are shaded by their share of the total tokens.
+    With `run_position` (the current state and the visited states of one run) the current
+    node and the other visited nodes are coloured. Do not combine it with `usage_agg`:
+    both set the fill.
     """
     defn = load_definition(defn_path)
     stats = (usage_agg or {}).get("states", {})
@@ -2671,6 +2694,17 @@ def graph_mermaid(defn_path: Path, usage_agg: dict | None = None) -> str:
         for i, fill in enumerate(_HEAT_FILLS, start=1):
             lines.append(f"  classDef heat{i} fill:{fill},color:#222")
         lines.extend(f"  class n_{sid} heat{step}" for sid, step in heat)
+    if run_position is not None:
+        current, visited = run_position
+        lines.append("  classDef visited fill:#cfe8cf,color:#222")
+        lines.append(
+            "  classDef current fill:#4c8eda,color:#fff,stroke:#1f4e8c,stroke-width:3px"
+        )
+        for sid in defn.states:
+            if sid == current:
+                lines.append(f"  class n_{sid} current")
+            elif sid in visited:
+                lines.append(f"  class n_{sid} visited")
     return "\n".join(lines) + "\n"
 
 
@@ -3377,11 +3411,17 @@ def _build_parser(prog: str = "flow") -> argparse.ArgumentParser:
         help="print the state transitions as a Mermaid flowchart",
     )
     p.add_argument("definition", type=Path)
-    p.add_argument(
+    overlay = p.add_mutually_exclusive_group()
+    overlay.add_argument(
         "--usage",
         nargs="+",
         metavar="RUN_ID",
         help="shade the states by the mean token usage of these runs",
+    )
+    overlay.add_argument(
+        "--run",
+        metavar="RUN_ID",
+        help="colour the current state and the visited states of this run",
     )
 
     p = sub.add_parser(
@@ -3456,7 +3496,13 @@ def main(
                         + ", ".join(extra),
                         file=sys.stderr,
                     )
-            sys.stdout.write(graph_mermaid(args.definition, agg))
+            position = None
+            if args.run is not None:
+                run = load_run(_resolve_state_dir(args.state_dir), args.run)
+                for warning in _run_warnings(args.definition, run):
+                    print(f"warning: {warning}", file=sys.stderr)
+                position = (run.current, set(run.visits))
+            sys.stdout.write(graph_mermaid(args.definition, agg, position))
             return 0
         if args.command == "export":
             body, dropped = export_skill(args.definition, args.lang)

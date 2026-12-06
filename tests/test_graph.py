@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -250,3 +251,104 @@ def test_graph_command_warns_about_states_not_in_definition(flow, p, tmp_path, c
 def test_cli_graph_error_exit_1(flow, p, capsys):
     assert flow.main(["graph", str(p.with_name("nope.toml"))]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_graph_run_marks_current_and_visited(flow, p):
+    out = flow.graph_mermaid(p, run_position=("w", {"a", "w"}))
+    assert "  classDef visited fill:" in out
+    assert "  classDef current fill:" in out
+    assert "  class n_a visited\n" in out
+    assert "  class n_w current\n" in out
+    assert "class n_w visited" not in out
+    assert "class n_end" not in out
+    assert out.startswith(EXPECTED)
+
+
+def _write_run(tmp_path, definition, **over):
+    d = tmp_path / "state"
+    d.mkdir()
+    run = {
+        "run_id": "r1",
+        "definition": str(definition),
+        "definition_hash": hashlib.sha256(definition.read_bytes()).hexdigest(),
+        "current": "w",
+        "visits": {"a": 1, "w": 1},
+        "history": [],
+        "status": "running",
+        **over,
+    }
+    (d / "r1.json").write_text(json.dumps(run), encoding="utf-8")
+    return d
+
+
+def _graph_run(flow, definition, state_dir):
+    argv = ["graph", str(definition), "--run", "r1", "--state-dir", str(state_dir)]
+    return flow.main(argv)
+
+
+def test_cli_graph_run(flow, p, tmp_path, capsys):
+    d = _write_run(tmp_path, p.resolve())
+    assert _graph_run(flow, p, d) == 0
+    captured = capsys.readouterr()
+    assert "  class n_a visited\n" in captured.out
+    assert "  class n_w current\n" in captured.out
+    assert captured.err == ""
+
+
+def test_cli_graph_run_ended_marks_the_end_state_current(flow, p, tmp_path, capsys):
+    d = _write_run(
+        tmp_path,
+        p.resolve(),
+        current="end",
+        visits={"a": 1, "end": 1},
+        status="ended",
+    )
+    assert _graph_run(flow, p, d) == 0
+    out = capsys.readouterr().out
+    assert "  class n_end current\n" in out
+    assert "  class n_a visited\n" in out
+
+
+def test_cli_graph_run_warns_about_unknown_states(flow, p, tmp_path, capsys):
+    d = _write_run(tmp_path, p.resolve(), current="zz", visits={"a": 1, "zz": 1})
+    assert _graph_run(flow, p, d) == 0
+    captured = capsys.readouterr()
+    assert captured.err == f"warning: run has states that are not in {p}: zz\n"
+    assert "class n_zz" not in captured.out
+
+
+def test_cli_graph_run_warns_about_another_definition(flow, p, tmp_path, capsys):
+    other = tmp_path / "other.toml"
+    other.write_bytes(p.read_bytes())
+    d = _write_run(tmp_path, other)
+    assert _graph_run(flow, p, d) == 0
+    assert capsys.readouterr().err == f"warning: run r1 was started from {other}\n"
+
+
+def test_cli_graph_run_warns_about_a_changed_definition(flow, p, tmp_path, capsys):
+    d = _write_run(tmp_path, p.resolve(), definition_hash="old")
+    assert _graph_run(flow, p, d) == 0
+    assert capsys.readouterr().err == (
+        f"warning: {p} has changed since run r1 last advanced\n"
+    )
+
+
+def test_cli_graph_run_missing_exits_1(flow, p, tmp_path, capsys):
+    argv = ["graph", str(p), "--run", "missing", "--state-dir", str(tmp_path)]
+    assert flow.main(argv) == 1
+    assert capsys.readouterr().err.startswith("error:")
+
+
+def test_cli_graph_run_empty_id_exits_1(flow, p, tmp_path, capsys):
+    argv = ["graph", str(p), "--run", "", "--state-dir", str(tmp_path)]
+    assert flow.main(argv) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: run not found")
+
+
+def test_cli_graph_run_and_usage_are_exclusive(flow, p, capsys):
+    with pytest.raises(SystemExit) as e:
+        flow.main(["graph", str(p), "--run", "r1", "--usage", "r1"])
+    assert e.value.code == 2
+    assert "not allowed with" in capsys.readouterr().err
