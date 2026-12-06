@@ -6,6 +6,8 @@ allowed-tools: Bash(deskil --version), Bash(deskil flow:*), Bash(uv run ${CLAUDE
 
 Before anything else, run `deskil --version`. If the command is not found, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` and stop.
 
+Run this skill only when the user asks for it.
+
 Run this skill as a step-by-step flow.
 
 In the steps, `backlog.py <args>` means `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/backlog.py <args>`.

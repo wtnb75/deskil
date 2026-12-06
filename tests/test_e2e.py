@@ -58,6 +58,11 @@ def test_skill_runs_the_deskil_command():
     assert "deskil flow start" in text and "Flow complete." in text
 
 
+def test_fix_prompt_leaves_the_next_step_to_the_flow():
+    text = (DEFN.parent / "prompts" / "fix.md").read_text(encoding="utf-8")
+    assert "run the tests again" not in text
+
+
 def test_gitignore_excludes_run_state():
     assert ".flow/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
 
