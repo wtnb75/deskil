@@ -35,6 +35,7 @@ Before reviewing, read the writing guide:
 5. Walk the important paths:
    `deskil flow dry-run <flow.toml> --results <label>,<label>,...`.
    Confirm each loop limit sends the run where you expect.
+   Add `--brief` to print only the path, not every step's text.
 
 ## Debug a run
 

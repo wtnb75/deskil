@@ -2486,20 +2486,29 @@ def _dry_step(defn: Definition, state_id: str, cmd: str) -> str:
     return render_step(defn, state_id, DRY_RUN_ID, cmd, result)
 
 
-def dry_run(defn_path: Path, results: list[str] | None, cmd: str = "flow") -> str:
+def dry_run(
+    defn_path: Path,
+    results: list[str] | None,
+    cmd: str = "flow",
+    brief: bool = False,
+) -> str:
     """Show what a run would print, without creating any state.
 
     Without results, every state is rendered in definition order. With results, the
     flow is walked from the start state; steps without choices advance on their own.
+    With brief, only the state ids (and the result taken at each step) are printed.
     """
     defn = load_definition(defn_path)
     if results is None:
+        if brief:
+            return "\n".join(defn.states) + "\n"
         return DRY_RUN_SEPARATOR.join(_dry_step(defn, sid, cmd) for sid in defn.states)
 
     queue = list(results)
+    total = len(results)
     visits = {defn.start: 1}
     current = defn.start
-    steps = [_dry_step(defn, current, cmd)]
+    steps = [current if brief else _dry_step(defn, current, cmd)]
     note = ""
     for _ in range(DRY_RUN_MAX_STEPS):
         st = defn.states[current]
@@ -2510,15 +2519,29 @@ def dry_run(defn_path: Path, results: list[str] | None, cmd: str = "flow") -> st
                 note = f"(results exhausted at {current})"
                 break
             label = queue.pop(0)
+            if all(c.label != label for c in st.choices):
+                labels = ", ".join(c.label for c in st.choices)
+                raise FlowError(
+                    f"result #{total - len(queue)} '{label}' is unknown at state "
+                    f"'{current}'; choose one of: {labels}"
+                )
         else:
             label = None
+        prev = current
         current = step_target(defn, visits, current, label)
         visits[current] = visits.get(current, 0) + 1
-        steps.append(_dry_step(defn, current, cmd))
+        if brief:
+            steps.append(
+                f"{prev} --{label}--> {current}" if label else f"{prev} -> {current}"
+            )
+        else:
+            steps.append(_dry_step(defn, current, cmd))
     else:
         raise FlowError(f"dry-run did not finish within {DRY_RUN_MAX_STEPS} steps")
     if queue:
         note = f"(results left over: {', '.join(queue)})"
+    if brief:
+        return "\n".join(steps) + (f"\n{note}" if note else "") + "\n"
     out = DRY_RUN_SEPARATOR.join(steps)
     return out + (f"\n{note}\n" if note else "")
 
@@ -3398,6 +3421,11 @@ def _build_parser(prog: str = "flow") -> argparse.ArgumentParser:
     p = sub.add_parser("dry-run", help="show the steps without creating a run")
     p.add_argument("definition", type=Path)
     p.add_argument("--results", help="comma-separated result labels to walk through")
+    p.add_argument(
+        "--brief",
+        action="store_true",
+        help="print only the state ids and the path instead of every step",
+    )
 
     p = sub.add_parser(
         "test", help="check a definition against the scenarios in a TOML file"
@@ -3532,7 +3560,9 @@ def main(
             results = None
             if args.results is not None:
                 results = [r.strip() for r in args.results.split(",") if r.strip()]
-            sys.stdout.write(dry_run(args.definition, results, _default_cmd(cmd)))
+            sys.stdout.write(
+                dry_run(args.definition, results, _default_cmd(cmd), args.brief)
+            )
             return 0
         state_dir = _resolve_state_dir(args.state_dir)
         if args.command == "start":

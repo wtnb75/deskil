@@ -87,7 +87,7 @@ prints only the current step, its notes, and the results the LLM can report.
 
 ```
 deskil flow lint <flow.toml> [--format text|json|github]  # find orphans, dead ends, bad references
-deskil flow dry-run <flow.toml> [--results a,b,c]  # see the steps without running
+deskil flow dry-run <flow.toml> [--results a,b,c] [--brief]  # see the steps without running
 deskil flow test <flow.toml> <scenarios.toml>      # check [[scenario]] name/choices/expect against the flow
 deskil flow graph <flow.toml>                      # print the transitions as a Mermaid flowchart
 deskil flow rename <flow.toml> <old> <new> [--allow-end]  # rename a state in this file; any `end = true` state needs --allow-end (the tool cannot tell a part from a root, and includers' `exits` keys are not updated)

@@ -15,6 +15,7 @@
 - The rendered step tells the caller to ask the user (for example with `AskUserQuestion`) and to stop if rejected.
 - Leaving the state needs `deskil flow next --approval "<the user's answer>"`. The answer and time are recorded in the run's history. The engine cannot check that the answer is real: it is a record, not enforcement.
 - An end state cannot have `gate`. `gate` cannot be combined with `delegate`.
+- To branch on the answer, give the gate state `choices` (for example `approve` and `reject`, each with its own `goto`). The rendered `next` command then takes both `--result <label>` and `--approval`. A rejection needs no special syntax: route the `reject` choice to a fix-up or end state.
 
 ## run
 
