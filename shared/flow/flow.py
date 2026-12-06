@@ -2332,7 +2332,30 @@ def _progress_definition(definition: str) -> tuple[str, Definition | None]:
         return "missing", None
 
 
-def _progress_state(st: State, run: Run) -> dict:
+def _spent_seconds(run: Run) -> dict[str, float]:
+    """Seconds spent in each state's finished visits, from the history alone.
+
+    A visit lasts from the previous `at` (the run start for the first one) to its
+    own `at`. The current visit is not finished, so it is not counted. A missing
+    or unreadable time leaves that visit out.
+    """
+    spent: dict[str, float] = {}
+    prev = run.started_at or None
+    for h in run.history:
+        at = h.get("at")
+        try:
+            secs = (
+                datetime.fromisoformat(at) - datetime.fromisoformat(prev)
+            ).total_seconds()
+        except (TypeError, ValueError):
+            secs = None
+        prev = at
+        if secs is not None and secs >= 0:
+            spent[h["state"]] = round(spent.get(h["state"], 0.0) + secs, 3)
+    return spent
+
+
+def _progress_state(st: State, run: Run, spent: dict[str, float]) -> dict:
     if st.choices:
         edges = [{"label": c.label, "goto": c.goto} for c in st.choices]
     else:
@@ -2341,6 +2364,7 @@ def _progress_state(st: State, run: Run) -> dict:
         "id": st.id,
         "group": st.group,
         "visits": run.visits.get(st.id, 0),
+        "spent": spent.get(st.id),
         "max_visits": st.max_visits,
         "gate": st.gate,
         "end": st.end,
@@ -2355,6 +2379,7 @@ def _progress_run(run: Run, mtime: float, loaded: dict) -> dict:
     if defn is not None and defn.hash != run.definition_hash:
         state = "changed"
     started = run.started_at or None
+    spent = _spent_seconds(run)
     return {
         "run_id": run.run_id,
         "definition": run.definition,
@@ -2369,7 +2394,7 @@ def _progress_run(run: Run, mtime: float, loaded: dict) -> dict:
         "definition_state": state,
         "states": []
         if defn is None
-        else [_progress_state(st, run) for st in defn.states.values()],
+        else [_progress_state(st, run, spent) for st in defn.states.values()],
     }
 
 
