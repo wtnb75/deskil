@@ -90,3 +90,26 @@ def test_cli_dry_run(flow, path, capsys):
     assert "[e] (run: dry-run)" in capsys.readouterr().out
     assert flow.main(["dry-run", str(path)]) == 0
     assert capsys.readouterr().out.count("(run: dry-run)") == 3
+
+
+def test_dry_run_brief_lists_state_ids(flow, path):
+    assert flow.dry_run(path, None, "flow", brief=True) == "a\nw\ne\n"
+
+
+def test_dry_run_brief_shows_path(flow, path):
+    out = flow.dry_run(path, ["again", "stop"], "flow", brief=True)
+    assert out == "a\na --again--> w\nw -> a\na --stop--> e\n"
+
+
+def test_dry_run_brief_notes_exhausted(flow, path):
+    out = flow.dry_run(path, ["again"], "flow", brief=True)
+    assert out.endswith("(results exhausted at a)\n")
+
+
+def test_dry_run_unknown_result_names_position_and_state(flow, path):
+    with pytest.raises(flow.FlowError) as exc:
+        flow.dry_run(path, ["again", "nope"], "flow")
+    msg = str(exc.value)
+    assert "result #2 'nope'" in msg
+    assert "state 'a'" in msg
+    assert "again, stop" in msg

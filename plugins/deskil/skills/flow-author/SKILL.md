@@ -72,7 +72,7 @@ Other keys. Before using one, read its section in
 1. `deskil flow fmt <flow.toml>`: normalise the layout. Run it after every edit, before lint.
 2. `deskil flow lint <flow.toml>`: fix every error. Read every warning and decide if it is intended.
 3. `deskil flow dry-run <flow.toml>`: read every state as the LLM will see it.
-4. `deskil flow dry-run <flow.toml> --results <label>,<label>,...`: walk the paths that matter, including each loop limit.
+4. `deskil flow dry-run <flow.toml> --results <label>,<label>,...`: walk the paths that matter, including each loop limit. Add `--brief` to print only the path (`a --again--> w`) instead of every step's text.
 
 ## 4. Rename states with the tool
 
