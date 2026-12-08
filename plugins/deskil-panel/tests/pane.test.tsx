@@ -96,7 +96,6 @@ function engine(
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.call', () => BASH_RESULT)
-  on('classic.SessionStart', () => ({}))
   // `stored` stands for a dismissal written before; the next write drops it.
   on('state.get', { key: 'dismissedIn' }, (_, e, next) =>
     seen.stored === undefined
@@ -240,10 +239,27 @@ test('a person-dismissed pane is not reopened until the command', async ($, on) 
 
 test('dismissal belongs to its session', async ($, on) => {
   const { seen, clock } = engine(on, printed([RUN]), 'old')
-  await $.classic.SessionStart({ source: 'clear' })
+  await $.session.start(START)
   await clock.advance(0)
 
   expect(seen.opened.length).toBe(1)
+})
+
+// `/clear` and a resume bind another session and raise no `session.start`.
+test('another session is fetched on the next tick, once', async ($, on) => {
+  const { seen, clock } = engine(on, printed([]))
+  await $.session.start(START)
+  await clock.advance(30_000)
+  expect(seen.run.length).toBe(1)
+
+  seen.session = 's2'
+  seen.answer = printed([RUN])
+  await clock.advance(30_000)
+
+  expect(seen.run.slice(1)).toEqual([
+    ['deskil', 'flow', 'progress', '--session', 's2', '--json'],
+  ])
+  expect(seen.opened).toEqual([OPENED])
 })
 
 // Another plugin's command, to raise `ui.close` on the pane.

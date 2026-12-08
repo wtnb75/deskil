@@ -63,6 +63,8 @@ async function fetchSnapshot(
 
 // The session the pane was opened in; a reload starts over and reopens it.
 let openedIn: string | null = null
+// The session of the latest fetch.
+let fetchedFor: string | null = null
 
 // Fetches overlap: numbered as they start, so a late one cannot undo a newer.
 let started = 0
@@ -74,6 +76,7 @@ async function refresh(
 ): Promise<void> {
   const order = ++started
   const sessionId = await $.session.id()
+  fetchedFor = sessionId
   const fresh = await fetchSnapshot($, sessionId)
   const now = await $.clock.now()
   if (order < applied) return
@@ -93,8 +96,11 @@ function refreshLater($: EngineInterface, trigger: 'start' | 'flow'): void {
   void refresh($, trigger).catch(() => {})
 }
 
-// Redraws the elapsed times while a run is running.
+// Fetches for another session, and redraws the elapsed times while a run is
+// running. `/clear` and a resume bind another session without a `session.start`,
+// and a `classic.SessionStart` hook does not run under some managed policies.
 async function tick($: EngineInterface): Promise<void> {
+  if ((await $.session.id()) !== fetchedFor) return refresh($, 'start')
   const { runs } = await read($, snapshot)
   if (!runs.some(run => run.status === 'running')) return
   const now = await $.clock.now()
@@ -112,14 +118,6 @@ export const register: Register = on => {
     refreshLater($, 'start')
 
     return next(e)
-  })
-
-  // `/clear` and a resume bind another session without a `session.start`.
-  on('classic.SessionStart', async ($, e, next) => {
-    const result = await next(e)
-    refreshLater($, 'start')
-
-    return result
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
