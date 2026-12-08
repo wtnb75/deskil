@@ -149,7 +149,7 @@ deskil flow progress --session <session-id> --json [--state-dir DIR]
 ### 更新と開き方
 
 - Bash の呼び出しのうち、コマンドに `deskil flow start` か `deskil flow next` を含むものが終わった後に、`progress` を呼び直す。
-- セッション開始時、mod の再読み込み時、`/clear` と再開の後（`classic.SessionStart`）にも呼ぶ。
+- セッション開始時、mod の再読み込み時、`/clear` と再開の後にも呼ぶ（10 秒ごとのタイマーでセッション ID の変化を見る。`classic.*` のフックは組織の管理環境で実行されないことがあるため使わない）。
 - `progress` は、セッションの作業ディレクトリで実行する。worktree では、エンジンがその worktree の `.flow/runs` を見る。
 - 実行を最初に検出したときにペインを開く。`/deskil-panel` コマンドでも開ける。画面の幅が足りないと、自動で開いたペインは表示されないことがある。
 - 会話の横に出すときの幅は 40 桁を希望する。手で変えた幅が優先され、再開の後も残る。
