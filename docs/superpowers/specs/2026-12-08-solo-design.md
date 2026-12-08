@@ -71,7 +71,7 @@ CLI の配り方。
 
 ```
 .solo/config.toml            設定（commit する）
-.solo/cache/                 wiki の clone など（gitignore）
+.solo/cache/                 wiki の clone などの作り直せるもの（gitignore）
 docs/backlog/B-012.md        項目（完了しても移動しない）
 docs/backlog/rejected/B-012.md  その項目のレビューで却下した指摘
 ```
@@ -136,6 +136,7 @@ min_remaining_5h = 20        # percent
 min_remaining_weekly = 20
 merge_method = "squash"
 update_wiki = false
+# state_dir = "~/.local/state/solo/myproject"   # 任意。実行の記録の保存先
 ```
 
 - コマンドはシェル（`sh -c`）で実行する。`image` があれば、リポジトリを mount した `docker run` を CLI が組み立てる。`image` と `prefix` は同時に指定できない。
@@ -234,7 +235,7 @@ update_wiki = false
 
 **開始時の確認**（**私の判断**）: `loop start` は、作業ツリーに未 commit の変更があれば、理由を示して始めずに終了する。未反映のバックログがあれば `publish` を、ほかの変更は commit を案内する。
 
-**実行の記録**（**私の判断**）: `loop start` が `.solo/cache/loop/<id>.json` を作る。処理した件数、試した項目、連続失敗の回数を持ち、`merge` と失敗の記録が結果を書き込み、`loop next` が読む。flow は繰り返しに `max_visits` を要求するので、定義には 100 を置き、`max_items` は 100 以下とする（`lint` で検査する）。
+**実行の記録**: `loop start` が `<保存先>/loop/<id>.json` を作る。`claude --worktree` のように起動した worktree は終了時に消されうるので、保存先は作業ツリーの外にでき、設定で変えられる。優先順は、環境変数 `SOLO_STATE_DIR` → 設定の `[loop] state_dir` → 既定の `<git の共通ディレクトリ>/solo/`（`git rev-parse --git-common-dir`。全 worktree で共有され、worktree を消しても残り、commit されない）。`state_dir` は `~` を展開し、相対パスはメインの作業ツリー起点とする（既定の場所と相対パスの扱いは**私の判断**）。処理した件数、試した項目、連続失敗の回数を持ち、`merge` と失敗の記録が結果を書き込み、`loop next` が読む。flow は繰り返しに `max_visits` を要求するので、定義には 100 を置き、`max_items` は 100 以下とする（`lint` で検査する）。
 
 **マージ条件**（`merge` が CLI の中で検査する）:
 
