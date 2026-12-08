@@ -62,6 +62,13 @@
 - 背景: solo は一人開発で、どんどん作る運用を想定するため、初版のマージ条件にレビュー待ちを入れなかった。
 - 概要: 設定で有効にすると、`loop` がレビューの完了を待ち、指摘を直すか却下してからマージする。
 
+### B-099 solo: flow の実行記録も worktree の外に残す
+- 状態: todo
+- 優先度: P3
+- 追加: 2026-12-08
+- 背景: solo の設計で、`loop` の記録は worktree の外に置くことにしたが、flow エンジンの実行記録（`.flow/runs`）は初版では変えない。`claude --worktree` で起動した worktree が消えると、`flow-optimize` などで使う記録も失われる。
+- 概要: `solo` のスキルが始める flow の記録を、`loop` の記録と同じ保存先に置く。今は環境変数 `FLOW_STATE_DIR` で利用者が変えられる。
+
 ## done / dropped
 
 ### B-065 flow: コマンドを `deskil` に束ねる（`deskil flow start …`）
