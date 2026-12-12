@@ -11,7 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "plugins" / "solo" / "skills"
 ENGINE = ROOT / "shared" / "flow" / "flow.py"
-SKILLS = ["idea", "prio", "refine", "impl", "triage"]
+SKILLS = ["idea", "prio", "refine", "impl", "triage", "loop"]
 PRESENT = [s for s in SKILLS if (SKILLS_DIR / s).is_dir()]
 ALLOWED_TOOLS = "Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)"
 
@@ -90,7 +90,7 @@ def test_no_project_specific_tool_commands(skill):
         assert not re.search(r"`(go|pnpm|npm|cargo|golangci-lint|task)\b", text), path
 
 
-@pytest.mark.parametrize("skill", [s for s in PRESENT if s != "impl"])
+@pytest.mark.parametrize("skill", [s for s in PRESENT if s not in ("impl", "loop")])
 def test_backlog_skills_leave_changes_uncommitted_and_point_to_publish(skill):
     text = flow_path(skill).read_text(encoding="utf-8")
     assert "uncommitted" in text and "deskil solo publish" in text
@@ -384,3 +384,102 @@ def test_impl_uses_the_solo_commands_and_branch_naming():
         "rejected",
     ):
         assert needle in text, needle
+
+
+# --- loop ----------------------------------------------------------------------
+
+LOOP = pytest.mark.skipif("loop" not in PRESENT, reason="loop is not written yet")
+AGENT = ROOT / "plugins" / "solo" / "agents" / "impl-worker.md"
+
+
+@LOOP
+def test_loop_merged_path(tmp_path):
+    out = path_of("loop", ["started", "next", "pr", "merged", "stop"], tmp_path)
+    assert out == ["start", "next", "implement", "merge", "next", "report"]
+
+
+@LOOP
+def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_path):
+    out = path_of("loop", ["started", "next", "failed", "stop"], tmp_path)
+    assert out == ["start", "next", "implement", "fail", "next", "report"]
+    out = path_of("loop", ["started", "next", "pr", "refused", "stop"], tmp_path)
+    assert out == ["start", "next", "implement", "merge", "fail", "next", "report"]
+
+
+@LOOP
+def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
+    out = path_of("loop", ["started", "stop"], tmp_path)
+    assert out == ["start", "next", "report"]
+    assert path_of("loop", ["refused"], tmp_path) == ["start", "report_cannot_start"]
+
+
+@LOOP
+def test_loop_repetition_is_bounded_by_the_run_wide_visit_limit(tmp_path):
+    results = ["started", *["next", "pr", "merged"] * 101]
+    out = path_of("loop", results, tmp_path)
+    assert out.count("next") == 100 and out[-1] == "report"
+
+
+@LOOP
+def test_loop_only_merges_through_the_cli():
+    text = flow_path("loop").read_text(encoding="utf-8")
+    assert "gh pr merge" not in text
+    for needle in (
+        "deskil solo loop start",
+        "deskil solo loop next",
+        "deskil solo merge",
+        "deskil solo loop fail",
+        "deskil solo loop report",
+    ):
+        assert needle in text, needle
+
+
+@LOOP
+def test_loop_never_asks_and_does_not_edit_code_itself():
+    text = flow_path("loop").read_text(encoding="utf-8")
+    assert "never ask" in text.lower()
+    assert "never edit code" in text.lower()
+
+
+@LOOP
+def test_loop_delegates_each_item_to_the_impl_worker():
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    assert states["implement"]["delegate"] == "solo:impl-worker"
+    assert [k for k, v in states.items() if v.get("delegate")] == ["implement"]
+
+
+@LOOP
+def test_impl_worker_agent_file():
+    lines = AGENT.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "---"
+    end = lines.index("---", 1)
+    fm = dict(line.split(": ", 1) for line in lines[1:end])
+    assert fm["name"] == "impl-worker" and fm["description"] and fm["tools"]
+    body = "\n".join(lines[end + 1 :])
+    for needle in (
+        "mode=loop",
+        "deskil flow start",
+        "PR: <url>",
+        "FAILED: <reason>",
+        "never ask",
+    ):
+        assert needle in body or needle in body.lower(), needle
+
+
+@LOOP
+def test_loop_flow_and_agent_do_not_rely_on_variables_nobody_expands():
+    # ${CLAUDE_PLUGIN_ROOT} is expanded in SKILL.md only; a flow prompt or an agent file
+    # would show it to the model literally.
+    assert "${" not in flow_path("loop").read_text(encoding="utf-8")
+    assert "${" not in AGENT.read_text(encoding="utf-8")
+
+
+@LOOP
+def test_loop_skill_md_hands_over_the_plugin_root():
+    skill = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`<plugin root>`" in skill and "${CLAUDE_PLUGIN_ROOT}" in skill
+    assert "<plugin root>/skills/impl/flow.toml" in flow_path("loop").read_text(
+        encoding="utf-8"
+    )
