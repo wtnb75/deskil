@@ -925,28 +925,6 @@ def test_cli_archive(backlog, tmp_path):
     )  # no 判断 yet
 
 
-# --- the real backlog ------------------------------------------------------
-
-
-def real_backlog(backlog):
-    return backlog.parse((ROOT / "docs" / "BACKLOG.md").read_text(encoding="utf-8"))
-
-
-def test_real_backlog_is_clean(backlog):
-    assert backlog.lint(real_backlog(backlog)) == []
-
-
-def test_real_backlog_has_priorities_and_known_dependencies(backlog):
-    items = {i.id: i for i in real_backlog(backlog).items}
-    for item in items.values():
-        if item.get("状態") in ("todo", "ready"):
-            assert item.get("優先度") in backlog.PRIORITIES, item.id
-    assert items["B-010"].get("依存") == "B-009"
-    assert items["B-012"].get("依存") == "B-011"
-    assert items["B-014"].get("依存") == "B-011, B-012"
-    assert "B-022" in items
-
-
 # --- CLI -------------------------------------------------------------------
 
 

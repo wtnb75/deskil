@@ -1,5 +1,7 @@
 """`solo lint`: item and config checks."""
 
+from pathlib import Path
+
 import solo
 import solo_config as sc
 import solo_items as si
@@ -137,3 +139,11 @@ def test_cli_exit_codes(tmp_path, monkeypatch, capsys):
     )
     assert solo.main(["lint"]) == 1
     assert "docs/backlog/B-001.md:3:" in capsys.readouterr().out
+
+
+def test_this_repositorys_own_backlog_is_clean():
+    root = Path(__file__).resolve().parent.parent
+    assert (root / ".solo" / "config.toml").is_file()
+    cfg = sc.load_config(root)
+    items = si.load_items(cfg.backlog_dir, cfg.id_prefix)
+    assert items and solo_lint.lint(root, cfg, items) == []
