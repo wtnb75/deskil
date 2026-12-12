@@ -200,3 +200,159 @@ def test_cli_start_refusal_exits_1(repo, monkeypatch, capsys):
     monkeypatch.chdir(repo.work)
     assert solo.main(["loop", "start"]) == 1
     assert "solo:" in capsys.readouterr().err
+
+
+# --- loop next ---
+
+READY_BODY = "## Acceptance\n- [ ] it works\n"
+
+
+def ready(title="r", priority="P2", depends=None):
+    return item_text(
+        title=title, status="ready", priority=priority, depends=depends, body=READY_BODY
+    )
+
+
+def next_setup(
+    repo, fake_gh, files, loop_toml="", prs="[]"
+):  # prs=None: register nothing
+    if files:
+        push_to_main(repo, files)
+    cfg = cfg_with(repo.work, loop_toml)
+    settle(repo.work)
+    if prs is not None:
+        fake_gh.on("pr list", stdout=prs)
+    return cfg, sl.start_run(cfg, NOW)
+
+
+def run_next(cfg, run, now=1000.0):
+    warnings: list[str] = []
+    out = sl.next_item(cfg, run, now, warn=warnings.append)
+    return out, warnings
+
+
+def test_next_picks_the_highest_priority_unblocked_ready_item(repo, fake_gh):
+    cfg, run = next_setup(
+        repo,
+        fake_gh,
+        {
+            "docs/backlog/B-010.md": ready(priority="P2"),
+            "docs/backlog/B-011.md": ready(priority="P1"),
+            "docs/backlog/B-012.md": ready(priority="P1", depends=["B-013"]),
+            "docs/backlog/B-013.md": item_text(status="todo"),
+            "docs/backlog/B-014.md": item_text(status="done", closed="2026-12-01"),
+        },
+    )
+    (item, msg), _ = run_next(cfg, run)
+    assert (item, msg) == ("B-011", "")
+    assert sl.load_run(cfg, run.id).tried == ["B-011"]
+
+
+def test_next_reads_origin_not_the_working_tree(repo, fake_gh):
+    cfg, run = next_setup(repo, fake_gh, {})
+    (repo.work / "docs/backlog/B-020.md").write_text(ready(), encoding="utf-8")
+    (item, msg), _ = run_next(cfg, run)
+    assert item is None and msg.startswith("no-ready")
+
+
+def test_tried_item_is_not_picked_again_in_the_same_run(repo, fake_gh):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})
+    assert run_next(cfg, run)[0][0] == "B-010"
+    assert run_next(cfg, sl.load_run(cfg, run.id))[0][0] is None
+
+
+def test_item_with_an_open_pr_is_skipped_even_if_ready(repo, fake_gh):
+    prs = json.dumps(
+        [{"number": 5, "headRefName": "solo/B-010-2", "isDraft": True, "url": "u"}]
+    )
+    cfg, run = next_setup(
+        repo,
+        fake_gh,
+        {"docs/backlog/B-010.md": ready(), "docs/backlog/B-011.md": ready()},
+        prs=prs,
+    )
+    assert run_next(cfg, run)[0][0] == "B-011"
+
+
+def test_stop_at_max_items(repo, fake_gh):
+    cfg, run = next_setup(
+        repo, fake_gh, {"docs/backlog/B-010.md": ready()}, "[loop]\nmax_items = 2\n"
+    )
+    run.processed = 2
+    sl.save_run(cfg, run)
+    (item, msg), _ = run_next(cfg, run)
+    assert item is None and msg.startswith("max-items:")
+    assert sl.load_run(cfg, run.id).stop == msg
+
+
+def test_stop_after_consecutive_failures(repo, fake_gh):
+    cfg, run = next_setup(
+        repo,
+        fake_gh,
+        {"docs/backlog/B-010.md": ready()},
+        "[loop]\nmax_consecutive_failures = 2\n",
+    )
+    run.consecutive_failures = 2
+    assert run_next(cfg, run)[0][1].startswith("failures:")
+
+
+def test_stop_when_open_impl_prs_reach_the_limit(repo, fake_gh):
+    def pr(n, head):
+        return {"number": n, "headRefName": head, "isDraft": False, "url": "u"}
+
+    prs = json.dumps(
+        [pr(1, "solo/B-001"), pr(2, "solo/B-002-2"), pr(3, "solo/backlog-20261213-1")]
+    )
+    files = {"docs/backlog/B-010.md": ready()}
+    cfg, run = next_setup(repo, fake_gh, files, "[loop]\nmax_open_prs = 3\n", prs)
+    assert run_next(cfg, run)[0][0] == "B-010"  # backlog PRs do not count: only 2
+    prs3 = json.dumps([pr(1, "solo/B-001"), pr(2, "solo/B-002-2"), pr(4, "solo/B-004")])
+    fake_gh.on("pr list", stdout=prs3)
+    assert run_next(cfg, run)[0][1].startswith("open-prs:")
+
+
+@pytest.mark.parametrize("window", ["five_hour", "seven_day"])
+def test_stop_when_rate_limit_is_low(repo, fake_gh, window):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})
+    other = "seven_day" if window == "five_hour" else "five_hour"
+    status = {
+        "rate_limits": {window: {"used_percentage": 85}, other: {"used_percentage": 1}}
+    }
+    sl.save_rate_limits(json.dumps(status), now=1000.0)
+    (item, msg), _ = run_next(cfg, run, now=1010.0)
+    assert item is None and msg.startswith("rate-limit:") and window in msg
+
+
+def test_rate_limit_unknown_warns_and_continues(repo, fake_gh):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})
+    (item, _), warnings = run_next(cfg, run)
+    assert item == "B-010" and any("rate limit" in w for w in warnings)
+
+
+def test_gh_failure_stops_instead_of_continuing(repo, fake_gh):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()}, prs=None)
+    fake_gh.on("pr list", stderr="HTTP 502", rc=1)
+    (item, msg), _ = run_next(cfg, run)
+    assert item is None and msg.startswith("gh-error:")
+
+
+def test_unparseable_gh_output_stops(repo, fake_gh):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()}, prs=None)
+    fake_gh.on("pr list", stdout="not json")
+    assert run_next(cfg, run)[0][1].startswith("gh-error:")
+
+
+def test_fetch_failure_stops(repo, fake_gh):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})
+    git(repo.work, "remote", "set-url", "origin", str(repo.work / "nowhere"))
+    assert run_next(cfg, run)[0][1].startswith("gh-error:")
+
+
+def test_cli_next_output_format(repo, fake_gh, monkeypatch, capsys):
+    _cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "next", "--run", run.id]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "next B-010"
+    assert solo.main(["loop", "next", "--run", run.id]) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("stop no-ready: ")

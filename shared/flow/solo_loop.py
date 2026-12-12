@@ -9,7 +9,11 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
+import subprocess
+import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -276,3 +280,119 @@ def read_remaining(now: float) -> Remaining:
         f"rate limit reading has no value for {', '.join(missing)}" if missing else None
     )
     return Remaining(left["five_hour"], left["seven_day"], warning)
+
+
+# --- loop next ---
+
+
+class _GhError(SoloError):
+    """A gh or git call failed: the loop must stop, not carry on blindly."""
+
+
+def _gh_json(cfg: Config, *args: str) -> list[dict]:
+    try:
+        res = subprocess.run(
+            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        raise _GhError(f"cannot run gh: {exc}") from exc
+    if res.returncode != 0:
+        first = (res.stderr or res.stdout).strip().splitlines()[:1]
+        raise _GhError(
+            f"gh {' '.join(args[:2])} failed: {first[0] if first else res.returncode}"
+        )
+    try:
+        data = json.loads(res.stdout)
+    except ValueError as exc:
+        raise _GhError(
+            f"gh {' '.join(args[:2])} printed something that is not JSON"
+        ) from exc
+    if not isinstance(data, list):
+        raise _GhError(f"gh {' '.join(args[:2])} did not print a list")
+    return data
+
+
+def open_impl_prs(cfg: Config) -> list[dict]:
+    """Open pull requests of implementations (`solo/<ID>` or `solo/<ID>-N`), as gh lists them.
+
+    Each entry gets an `item` key with the item id. `solo/backlog-*` pull requests are not
+    implementations and are left out.
+    """
+    pattern = re.compile(rf"^solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?$")
+    found = []
+    for pr in _gh_json(
+        cfg,
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--json",
+        "number,headRefName,isDraft,url",
+        "--limit",
+        "200",
+    ):
+        m = pattern.match(str(pr.get("headRefName", "")))
+        if m:
+            found.append({**pr, "item": m.group(1)})
+    return found
+
+
+def next_item(
+    cfg: Config,
+    run: LoopRun,
+    now: float,
+    warn: Callable[[str], object] = lambda m: sys.stderr.write(m + "\n"),
+) -> tuple[str | None, str]:
+    """`(ID, "")` for the next item, or `(None, "<code>: <message>")` when the loop must stop.
+
+    A stop is written to the run record. Anything uncertain (gh or git fails) stops the loop.
+    """
+
+    def stop(code: str, message: str) -> tuple[None, str]:
+        run.stop = f"{code}: {message}"
+        save_run(cfg, run)
+        return None, run.stop
+
+    loop = cfg.loop
+    if run.consecutive_failures >= int(loop["max_consecutive_failures"]):
+        return stop("failures", f"{run.consecutive_failures} failures in a row")
+    if run.processed >= int(loop["max_items"]):
+        return stop("max-items", f"{run.processed} item(s) processed")
+    remaining = read_remaining(now)
+    if remaining.warning:
+        warn(f"solo: warning: {remaining.warning}")
+    for window, key in (
+        ("five_hour", "min_remaining_5h"),
+        ("seven_day", "min_remaining_weekly"),
+    ):
+        left = getattr(remaining, window)
+        if left is not None and left < int(loop[key]):
+            return stop(
+                "rate-limit", f"{window} window has {left}% left (minimum {loop[key]}%)"
+            )
+    try:
+        solo_publish.git(cfg.root, "fetch", "origin")
+        prs = open_impl_prs(cfg)
+        items = origin_items(cfg)
+    except SoloError as exc:
+        return stop("gh-error", str(exc))
+    if len(prs) >= int(loop["max_open_prs"]):
+        return stop(
+            "open-prs", f"{len(prs)} implementation pull request(s) are still open"
+        )
+    with_pr = {p["item"] for p in prs}
+    candidates = [
+        i
+        for i in items
+        if i.status == "ready"
+        and not solo_items.blocked_by(items, i)
+        and i.id not in run.tried
+        and i.id not in with_pr
+    ]
+    if not candidates:
+        return stop("no-ready", "no ready item can be implemented now")
+    candidates.sort(key=lambda i: (i.priority or "~", int(i.id.rsplit("-", 1)[1])))
+    chosen = candidates[0].id
+    run.tried.append(chosen)
+    save_run(cfg, run)
+    return chosen, ""
