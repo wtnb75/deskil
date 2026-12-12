@@ -8,7 +8,7 @@ import solo
 import solo_config as sc
 import solo_loop as sl
 import solo_merge as sm
-from solo_helpers import git, item_text, make_repo
+from solo_helpers import git, item_text, make_repo, push_to_main
 
 PR_URL = "https://github.com/o/r/pull/7"
 WORKFLOW = "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n"
@@ -53,12 +53,20 @@ def setup(
     mark="x",
     manual_open=True,
     workflow=WORKFLOW,
+    pr_workflow="same",
     config="",
     draft=False,
 ):
-    """A repo whose origin has `solo/B-012` (a pull request) on top of main."""
+    """A repo whose origin has `solo/B-012` (a pull request) on top of main.
+
+    `workflow` is on main; `pr_workflow` is what the pull request does to it:
+    "same", "deleted", or "changed".
+    """
     repo = make_repo(tmp_path, config=config)
     work = repo.work
+    if workflow:
+        push_to_main(repo, {".github/workflows/ci.yml": workflow})
+        git(work, "merge", "-q", "--ff-only", "origin/main")
     git(work, "switch", "-qc", "solo/B-012")
     body = f"## Acceptance\n- [{mark}] it works\n"
     if manual_open:
@@ -67,9 +75,12 @@ def setup(
     (work / "docs/backlog/B-012.md").write_text(
         item_text(status=status, closed=closed, body=body), encoding="utf-8"
     )
-    if workflow:
-        (work / ".github/workflows").mkdir(parents=True)
-        (work / ".github/workflows/ci.yml").write_text(workflow, encoding="utf-8")
+    if workflow and pr_workflow == "deleted":
+        (work / ".github/workflows/ci.yml").unlink()
+    elif workflow and pr_workflow == "changed":
+        (work / ".github/workflows/ci.yml").write_text(
+            workflow + "# changed\n", encoding="utf-8"
+        )
     git(work, "add", "-A")
     git(work, "commit", "-qm", "implement B-012")
     git(work, "push", "-q", "origin", "solo/B-012")
@@ -274,3 +285,40 @@ def test_cli_exit_codes(tmp_path, fake_gh, monkeypatch, capsys):
     fake_gh.on("pr view", stdout=json.dumps({"mergeable": "CONFLICTING"}), replace=True)
     assert solo.main(["merge", "B-012"]) == 1
     assert capsys.readouterr().out.splitlines()[0].startswith("refused: ")
+
+
+# --- the pull request cannot choose its own CI ---
+
+
+def test_ci_expectation_comes_from_the_default_branch(tmp_path, fake_gh, clock):
+    # The pull request deletes the workflow: CI is still expected, from main's version.
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        pr_workflow="deleted",
+        config="[loop]\nallow_workflow_changes = true\n",
+    )
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "fail")]), rc=1, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="CI failed"):
+        run_merge(cfg, clock)
+
+
+@pytest.mark.parametrize("pr_workflow", ["deleted", "changed"])
+def test_refuses_a_pr_that_changes_workflows(tmp_path, fake_gh, clock, pr_workflow):
+    repo, cfg = setup(tmp_path, fake_gh, pr_workflow=pr_workflow)
+    with pytest.raises(sm.MergeRefused, match="workflow"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_workflow_changes_can_be_allowed_by_the_owner(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        pr_workflow="changed",
+        config="[loop]\nallow_workflow_changes = true\n",
+    )
+    assert run_merge(cfg, clock) == PR_URL

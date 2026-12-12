@@ -21,6 +21,8 @@ LOOP_DEFAULTS: dict[str, object] = {
     "state_dir": "",
     "ci_appear_timeout": 120,  # seconds to wait for the first CI check to be registered
     "ci_timeout": 1800,  # seconds to wait for the CI checks to finish
+    # A pull request that edits .github/workflows is refused unless the owner allows it.
+    "allow_workflow_changes": False,
 }
 
 # section -> allowed keys

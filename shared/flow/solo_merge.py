@@ -124,14 +124,36 @@ def _check_mergeable(cfg: Config, number: int, sleep: Callable[[float], None]) -
     raise MergeRefused("GitHub could not tell whether the pull request is mergeable")
 
 
-def _ci_expected(wt: Path) -> bool:
-    flows = wt / ".github" / "workflows"
-    if not flows.is_dir():
-        return False
-    for path in [*flows.glob("*.yml"), *flows.glob("*.yaml")]:
-        if PULL_REQUEST_RE.search(path.read_text(encoding="utf-8", errors="replace")):
+def _ci_expected(cfg: Config, base: str) -> bool:
+    """Whether the default branch has a workflow that runs for pull requests.
+
+    Decided from the default branch, never from the pull request: a pull request must not be
+    able to switch off the wait for its own CI.
+    """
+    listed = solo_publish.git(
+        cfg.root, "ls-tree", "--name-only", base, ".github/workflows/", check=False
+    )
+    for line in listed.stdout.decode().splitlines():
+        if not line.endswith((".yml", ".yaml")):
+            continue
+        shown = solo_publish.git(cfg.root, "show", f"{base}:{line}", check=False)
+        if PULL_REQUEST_RE.search(shown.stdout.decode(errors="replace")):
             return True
     return False
+
+
+def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
+    diff = solo_publish.git(cfg.root, "diff", "--name-only", f"{base}...{sha}")
+    touched = [
+        p
+        for p in diff.stdout.decode().splitlines()
+        if p.startswith(".github/workflows/")
+    ]
+    if touched and not cfg.loop.get("allow_workflow_changes"):
+        raise MergeRefused(
+            f"the pull request changes CI workflows ({', '.join(touched[:3])}); "
+            "a person has to review that (or set loop.allow_workflow_changes)"
+        )
 
 
 def _read_checks(cfg: Config, number: int) -> list[dict]:
@@ -211,10 +233,12 @@ def merge(
     except SoloError as exc:
         raise MergeRefused(str(exc)) from exc
     try:
+        base = f"origin/{solo_publish.default_branch(cfg.root)}"
+        _check_workflows_untouched(cfg, base, sha)
         _check_item(cfg, wt, item_id)
         _check_commands(cfg, wt)
         _check_mergeable(cfg, int(pr["number"]), sleep)
-        if _ci_expected(wt):
+        if _ci_expected(cfg, base):
             _wait_for_ci(cfg, int(pr["number"]), sleep, now)
     finally:
         solo_publish.cleanup(cfg, wt)
