@@ -210,6 +210,13 @@ def cmd_loop(args: argparse.Namespace) -> int:
         item, message = solo_loop.next_item(cfg, run, time.time())
         print(f"next {item}" if item else f"stop {message}")
         return 0
+    if args.loop_command == "fail":
+        print(
+            solo_loop.fail_item(
+                cfg, args.id, args.reason, args.run, datetime.datetime.now()
+            )
+        )
+        return 0
     if args.loop_command == "report":
         print(solo_loop.report(cfg, solo_loop.load_run(cfg, args.run)))
         return 0
@@ -287,6 +294,12 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     lsub.add_parser("start", help="create a run record (refuses on a dirty tree)")
     q = lsub.add_parser("next", help="print `next <ID>` or `stop <code>: <message>`")
+    q.add_argument("--run", metavar="ID", help="default: the latest run")
+    q = lsub.add_parser(
+        "fail", help="give up on an item: draft PR, back to todo, record"
+    )
+    q.add_argument("id")
+    q.add_argument("--reason", required=True)
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     q = lsub.add_parser("report", help="print what a run did")
     q.add_argument("--run", metavar="ID", help="default: the latest run")

@@ -131,9 +131,15 @@ def _ci_expected(cfg: Config, base: str) -> bool:
     able to switch off the wait for its own CI.
     """
     listed = solo_publish.git(
-        cfg.root, "ls-tree", "--name-only", base, ".github/workflows/", check=False
-    )
-    for line in listed.stdout.decode().splitlines():
+        cfg.root,
+        "ls-tree",
+        "--name-only",
+        "-z",
+        base,
+        ".github/workflows/",
+        check=False,
+    )  # -z: names are not quoted, so an unusual one cannot hide a workflow
+    for line in listed.stdout.decode("utf-8", errors="surrogateescape").split("\0"):
         if not line.endswith((".yml", ".yaml")):
             continue
         shown = solo_publish.git(cfg.root, "show", f"{base}:{line}", check=False)
@@ -142,16 +148,24 @@ def _ci_expected(cfg: Config, base: str) -> bool:
     return False
 
 
+# Everything under these can change what CI runs: the workflows and the local actions.
+CI_PATH_PREFIXES = (".github/workflows/", ".github/actions/")
+
+
 def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
-    diff = solo_publish.git(cfg.root, "diff", "--name-only", f"{base}...{sha}")
-    touched = [
-        p
-        for p in diff.stdout.decode().splitlines()
-        if p.startswith(".github/workflows/")
-    ]
+    # -z (no quoting of unusual names) and --no-renames (a moved-away workflow shows up under
+    # its old name too) so that no change to those paths can hide from the check.
+    diff = solo_publish.git(
+        cfg.root, "diff", "--name-only", "-z", "--no-renames", f"{base}...{sha}"
+    )
+    paths = diff.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    touched = [p for p in paths if p.startswith(CI_PATH_PREFIXES)]
     if touched and not cfg.loop.get("allow_workflow_changes"):
+        shown = ", ".join(
+            p.encode("utf-8", "backslashreplace").decode() for p in touched[:3]
+        )
         raise MergeRefused(
-            f"the pull request changes CI workflows ({', '.join(touched[:3])}); "
+            f"the pull request changes CI workflows ({shown}); "
             "a person has to review that (or set loop.allow_workflow_changes)"
         )
 

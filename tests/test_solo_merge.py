@@ -54,18 +54,21 @@ def setup(
     manual_open=True,
     workflow=WORKFLOW,
     pr_workflow="same",
+    workflow_file="ci.yml",
+    pr_files=None,
     config="",
     draft=False,
 ):
     """A repo whose origin has `solo/B-012` (a pull request) on top of main.
 
     `workflow` is on main; `pr_workflow` is what the pull request does to it:
-    "same", "deleted", or "changed".
+    "same", "deleted", "changed" or "renamed" (moved out of .github/workflows).
+    `pr_files` are more files the pull request adds (path -> text).
     """
     repo = make_repo(tmp_path, config=config)
     work = repo.work
     if workflow:
-        push_to_main(repo, {".github/workflows/ci.yml": workflow})
+        push_to_main(repo, {f".github/workflows/{workflow_file}": workflow})
         git(work, "merge", "-q", "--ff-only", "origin/main")
     git(work, "switch", "-qc", "solo/B-012")
     body = f"## Acceptance\n- [{mark}] it works\n"
@@ -76,11 +79,16 @@ def setup(
         item_text(status=status, closed=closed, body=body), encoding="utf-8"
     )
     if workflow and pr_workflow == "deleted":
-        (work / ".github/workflows/ci.yml").unlink()
+        (work / ".github/workflows" / workflow_file).unlink()
+    elif workflow and pr_workflow == "renamed":
+        git(work, "mv", f".github/workflows/{workflow_file}", "docs/ci.yml.disabled")
     elif workflow and pr_workflow == "changed":
-        (work / ".github/workflows/ci.yml").write_text(
+        (work / ".github/workflows" / workflow_file).write_text(
             workflow + "# changed\n", encoding="utf-8"
         )
+    for rel, text in (pr_files or {}).items():
+        (work / rel).parent.mkdir(parents=True, exist_ok=True)
+        (work / rel).write_text(text, encoding="utf-8")
     git(work, "add", "-A")
     git(work, "commit", "-qm", "implement B-012")
     git(work, "push", "-q", "origin", "solo/B-012")
@@ -305,7 +313,7 @@ def test_ci_expectation_comes_from_the_default_branch(tmp_path, fake_gh, clock):
         run_merge(cfg, clock)
 
 
-@pytest.mark.parametrize("pr_workflow", ["deleted", "changed"])
+@pytest.mark.parametrize("pr_workflow", ["deleted", "changed", "renamed"])
 def test_refuses_a_pr_that_changes_workflows(tmp_path, fake_gh, clock, pr_workflow):
     repo, cfg = setup(tmp_path, fake_gh, pr_workflow=pr_workflow)
     with pytest.raises(sm.MergeRefused, match="workflow"):
@@ -322,3 +330,32 @@ def test_workflow_changes_can_be_allowed_by_the_owner(tmp_path, fake_gh, clock):
         config="[loop]\nallow_workflow_changes = true\n",
     )
     assert run_merge(cfg, clock) == PR_URL
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/\u00e9t\u00e9.yml",  # git would quote a name like this
+        ".github/workflows/new.yml",
+        ".github/actions/setup/action.yml",  # a local action runs inside the workflows
+    ],
+)
+def test_refuses_added_workflow_files_whatever_their_name(
+    tmp_path, fake_gh, clock, path
+):
+    repo, cfg = setup(tmp_path, fake_gh, pr_files={path: "name: x\n"})
+    with pytest.raises(sm.MergeRefused, match="workflow"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_a_workflow_with_an_unusual_name_still_makes_ci_expected(
+    tmp_path, fake_gh, clock
+):
+    _repo, cfg = setup(tmp_path, fake_gh, workflow_file="\u00e9t\u00e9.yml")
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "fail")]), rc=1, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="CI failed"):
+        run_merge(cfg, clock)

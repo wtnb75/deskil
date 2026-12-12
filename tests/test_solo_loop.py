@@ -356,3 +356,156 @@ def test_cli_next_output_format(repo, fake_gh, monkeypatch, capsys):
     assert solo.main(["loop", "next", "--run", run.id]) == 0
     first = capsys.readouterr().out.splitlines()[0]
     assert first.startswith("stop no-ready: ")
+
+
+# --- loop fail ---
+
+PR_URL = "https://github.com/o/r/pull/9"
+
+
+def fail_setup(repo, fake_gh, *, pr="open", language=None, existing_record=False):
+    """origin/main has B-012 ready; a work branch solo/B-012 holds a `done` version.
+
+    `pr`: "open" (a pull request exists), "none" (the branch is pushed, no pull request),
+    "nobranch" (nothing was pushed).
+    """
+    body = "## Acceptance\n- [ ] it works\n"
+    if existing_record:
+        body += "\n## 失敗の記録\n- 2026-12-01: first try (PR: https://x/pull/1)\n"
+    push_to_main(
+        repo,
+        {"docs/backlog/B-012.md": item_text(status="ready", body=body)},
+    )
+    cfg = cfg_with(repo.work, f'[docs]\nlanguage = "{language}"\n' if language else "")
+    settle(repo.work)
+    if pr != "nobranch":
+        git(repo.work, "switch", "-qc", "solo/B-012")
+        (repo.work / "docs/backlog/B-012.md").write_text(
+            item_text(status="done", closed="2026-12-13", body=body), encoding="utf-8"
+        )
+        (repo.work / "src/new.py").write_text("y = 2\n", encoding="utf-8")
+        git(repo.work, "add", "-A")
+        git(repo.work, "commit", "-qm", "implement")
+        git(repo.work, "push", "-q", "origin", "solo/B-012")
+    listed = []
+    if pr == "open":
+        listed = [
+            {"number": 9, "headRefName": "solo/B-012", "isDraft": False, "url": PR_URL}
+        ]
+    fake_gh.on("pr list", stdout=json.dumps(listed))
+    fake_gh.on("pr merge")
+    return cfg
+
+
+def fresh_run(cfg):
+    return sl.LoopRun(id="r1", started="2026-12-13T09:00:00")
+
+
+def fail(cfg, run, reason="tests did not pass"):
+    sl.save_run(cfg, run)
+    return sl.fail_item(cfg, "B-012", reason, run.id, NOW)
+
+
+def record_branch(fake_gh):
+    heads = [
+        c[c.index("--head") + 1]
+        for c in fake_gh.calls()
+        if c[:2] == ["pr", "create"] and "--head" in c
+    ]
+    return [h for h in heads if h.startswith("solo/backlog-")][-1]
+
+
+def show_on_origin(repo, ref, path):
+    return git(repo.origin, "show", f"{ref}:{path}")
+
+
+def test_fail_resets_the_item_to_todo_with_a_record(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh)
+    fail(cfg, fresh_run(cfg))
+    text = show_on_origin(repo, record_branch(fake_gh), "docs/backlog/B-012.md")
+    assert 'status = "todo"' in text and "closed" not in text
+    assert "## 失敗の記録" in text
+    assert "tests did not pass" in text and PR_URL in text
+
+
+def test_fail_record_heading_follows_the_language(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh, language="en")
+    fail(cfg, fresh_run(cfg))
+    text = show_on_origin(repo, record_branch(fake_gh), "docs/backlog/B-012.md")
+    assert "## Failure record" in text and "## 失敗の記録" not in text
+
+
+def test_fail_adds_to_an_existing_record(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh, existing_record=True)
+    fail(cfg, fresh_run(cfg))
+    text = show_on_origin(repo, record_branch(fake_gh), "docs/backlog/B-012.md")
+    assert text.count("## 失敗の記録") == 1
+    assert text.index("first try") < text.index("tests did not pass")
+
+
+def test_fail_makes_the_pr_draft_and_comments(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh)
+    fail(cfg, fresh_run(cfg))
+    calls = fake_gh.calls()
+    assert ["pr", "ready", "9", "--undo"] in calls
+    comment = next(c for c in calls if c[:3] == ["pr", "comment", "9"])
+    assert "tests did not pass" in comment[comment.index("--body") + 1]
+
+
+def test_fail_creates_a_draft_pr_for_a_pushed_branch_without_pr(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh, pr="none")
+    fake_gh.on("pr create", stdout=PR_URL)
+    fake_gh.on("pr create", stdout="https://github.com/o/r/pull/10")
+    fail(cfg, fresh_run(cfg))
+    first = next(c for c in fake_gh.calls() if c[:2] == ["pr", "create"])
+    assert "--draft" in first and first[first.index("--head") + 1] == "solo/B-012"
+
+
+def test_fail_without_a_branch_makes_no_pr(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh, pr="nobranch")
+    fake_gh.on("pr create", stdout="https://github.com/o/r/pull/10")
+    out = fail(cfg, fresh_run(cfg))
+    creates = [c for c in fake_gh.calls() if c[:2] == ["pr", "create"]]
+    assert all("--draft" not in c for c in creates)  # only the backlog publish
+    assert "no pull request" in out
+
+
+def test_state_is_updated_even_when_publish_fails(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh)
+    fake_gh.on("pr create", stderr="boom", rc=1)
+    run = fresh_run(cfg)
+    with pytest.raises(sc.SoloError, match="could not record"):
+        fail(cfg, run)
+    after = sl.load_run(cfg, run.id)
+    assert after.tried == ["B-012"] and after.consecutive_failures == 1
+    assert after.processed == 1 and after.failed[0]["id"] == "B-012"
+    assert after.failed[0]["reason"] == "tests did not pass"
+
+
+def test_failed_item_is_not_picked_again_in_the_same_run(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh, pr="nobranch")
+    run = fresh_run(cfg)
+    fake_gh.on("pr create", stderr="boom", rc=1)
+    with pytest.raises(sc.SoloError):
+        fail(cfg, run)
+    (item, _msg), _ = run_next(cfg, sl.load_run(cfg, run.id))
+    assert item is None  # B-012 is still `ready` on origin, but it was tried
+
+
+def test_consecutive_failures_count_up(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh, pr="nobranch")
+    run = fresh_run(cfg)
+    run.consecutive_failures = 1
+    fail(cfg, run)
+    assert sl.load_run(cfg, run.id).consecutive_failures == 2
+
+
+def test_cli_fail_exit_codes(repo, fake_gh, monkeypatch, capsys):
+    cfg = fail_setup(repo, fake_gh, pr="nobranch")
+    sl.save_run(cfg, fresh_run(cfg))
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "fail", "B-012", "--reason", "x", "--run", "r1"]) == 0
+    assert "B-012" in capsys.readouterr().out
+    fake_gh.on("pr create", stderr="boom", rc=1, replace=True)
+    sl.save_run(cfg, fresh_run(cfg))
+    assert solo.main(["loop", "fail", "B-012", "--reason", "x", "--run", "r1"]) == 1

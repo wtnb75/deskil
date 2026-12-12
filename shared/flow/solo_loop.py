@@ -396,3 +396,170 @@ def next_item(
     run.tried.append(chosen)
     save_run(cfg, run)
     return chosen, ""
+
+
+# --- loop fail ---
+
+RECORD_HEADINGS = {"ja": "## 失敗の記録"}
+RECORD_HEADING_DEFAULT = "## Failure record"
+
+
+def _gh_plain(cfg: Config, *args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        raise SoloError(f"cannot run gh: {exc}") from exc
+
+
+def _find_branch(cfg: Config, item_id: str, default: str) -> tuple[str, bool] | None:
+    """The newest `solo/<ID>[-N]` branch with commits beyond the default branch, and whether
+    it exists only locally."""
+    res = solo_publish.git(
+        cfg.root,
+        "for-each-ref",
+        "--format=%(refname:short)",
+        "refs/heads/solo",
+        "refs/remotes/origin/solo",
+        check=False,
+    )
+    pattern = re.compile(rf"^solo/{re.escape(item_id)}(?:-(\d+))?$")
+    found: dict[str, bool] = {}  # branch -> local only
+    for ref in res.stdout.decode().split():
+        remote = ref.startswith("origin/")
+        name = ref.removeprefix("origin/")
+        if pattern.match(name):
+            found[name] = found.get(name, True) and not remote
+    ranked = sorted(
+        found,
+        key=lambda n: int(pattern.match(n).group(1) or "1"),
+        reverse=True,
+    )
+    for name in ranked:
+        ref = name if found[name] else f"origin/{name}"
+        count = solo_publish.git(
+            cfg.root, "rev-list", "--count", f"origin/{default}..{ref}", check=False
+        )
+        if count.returncode == 0 and int(count.stdout.decode().strip() or 0) > 0:
+            return name, found[name]
+    return None
+
+
+def _park_pr(
+    cfg: Config, item_id: str, reason: str, default: str
+) -> tuple[str | None, list[str]]:
+    """Leave the work of a failed item as a draft pull request. Returns (url, notes)."""
+    notes: list[str] = []
+    try:
+        mine = [p for p in open_impl_prs(cfg) if p["item"] == item_id]
+    except SoloError as exc:
+        return None, [f"could not list pull requests: {exc}"]
+    if mine:
+        pr = max(mine, key=lambda p: int(p["number"]))
+        number = str(pr["number"])
+        if not pr.get("isDraft"):
+            res = _gh_plain(cfg, "pr", "ready", number, "--undo")
+            if res.returncode != 0:
+                notes.append(
+                    f"could not make the pull request a draft: {(res.stderr or res.stdout).strip()[:120]}"
+                )
+        _gh_plain(
+            cfg,
+            "pr",
+            "comment",
+            number,
+            "--body",
+            f"The loop gave up on {item_id}: {reason}",
+        )
+        return str(pr["url"]), notes
+    branch = _find_branch(cfg, item_id, default)
+    if branch is None:
+        return None, ["no pull request: there is no branch with changes"]
+    name, local_only = branch
+    if local_only:
+        pushed = solo_publish.git(cfg.root, "push", "origin", name, check=False)
+        if pushed.returncode != 0:
+            return None, [f"could not push {name}"]
+    created = _gh_plain(
+        cfg,
+        "pr",
+        "create",
+        "--draft",
+        "--base",
+        default,
+        "--head",
+        name,
+        "--title",
+        f"{item_id}: failed attempt",
+        "--body",
+        f"The loop gave up on {item_id}: {reason}",
+    )
+    if created.returncode != 0:
+        return None, [
+            f"could not create a draft pull request: {(created.stderr or created.stdout).strip()[:120]}"
+        ]
+    return created.stdout.strip().splitlines()[-1], notes
+
+
+def _with_failure_record(
+    item: solo_items.Item, heading: str, line: str, today: datetime.date
+) -> bytes:
+    text = solo_items.set_field(item, "status", "todo", today)
+    lines = text.split(item.newline)
+    for i, existing in enumerate(lines):
+        if existing.rstrip() == heading:
+            j = i + 1
+            while j < len(lines) and lines[j].strip() == "":
+                j += 1
+            while j < len(lines) and lines[j].startswith("- "):
+                j += 1
+            lines.insert(j, line)
+            break
+    else:
+        while lines and lines[-1] == "":
+            lines.pop()
+        lines += ["", heading, line, ""]
+    return item.newline.join(lines).encode("utf-8")
+
+
+def fail_item(
+    cfg: Config, item_id: str, reason: str, run_id: str | None, now: datetime.datetime
+) -> str:
+    """Give up on an item: park its work as a draft PR, send it back to `todo` with a record
+    of what went wrong (published from origin's version), and count the failure in the run.
+
+    The run is updated whatever happens, so a failed item is not tried again in this run.
+    """
+    run = load_run(cfg, run_id)
+    default = solo_publish.default_branch(cfg.root)
+    solo_publish.git(cfg.root, "fetch", "origin", check=False)
+    url, notes = _park_pr(cfg, item_id, reason, default)
+    error: SoloError | None = None
+    try:
+        rel = f"{cfg.backlog_dir.relative_to(cfg.root).as_posix()}/{item_id}.md"
+        blob = solo_publish.git(cfg.root, "show", f"origin/{default}:{rel}")
+        item = solo_items.parse_item(Path(rel), blob.stdout.decode("utf-8"))
+        heading = RECORD_HEADINGS.get(cfg.language, RECORD_HEADING_DEFAULT)
+        line = f"- {now.date().isoformat()}: {reason}" + (
+            f" (PR: {url})" if url else ""
+        )
+        data = _with_failure_record(item, heading, line, now.date())
+        solo_publish.publish_contents(
+            cfg, {rel: data}, f"solo: record the failure of {item_id}", now
+        )
+    except SoloError as exc:
+        error = exc
+    if item_id not in run.tried:
+        run.tried.append(item_id)
+    run.failed.append({"id": item_id, "reason": reason, "pr": url or ""})
+    run.consecutive_failures += 1
+    run.processed += 1
+    save_run(cfg, run)
+    if error is not None:
+        raise SoloError(f"could not record the failure in the backlog: {error}")
+    out = [f"failed: {item_id}: {reason}"]
+    if url:
+        out.append(f"draft pull request: {url}")
+    out += notes
+    return "\n".join(out)
