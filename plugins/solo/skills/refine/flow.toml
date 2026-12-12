@@ -1,0 +1,124 @@
+schema = 1
+start = "pick"
+
+[notes]
+always = [
+  "Change states only with `deskil solo set <ID> status <value>`; write the body with Edit. `deskil solo --help` lists the commands.",
+  "A ready item has a decision and a section with the exact heading `## Acceptance`: one or more `- [ ]` lines, each a condition that a test or a command can verify. Mark a condition that only a person on a real device can check with `(manual)` at the start of the line.",
+  "Body text follows the language set in the config (`docs.language`), except the heading `## Acceptance`.",
+  "Decide one item at a time: the user chooses between the approaches; never decide for them.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish` (never run it yourself unless the user asks).",
+]
+
+[states.pick]
+prompt = """Choose the items to work on. If the user named an item, use it. If the user asked for a batch such as "top 10" or "P2 10",
+take that many of the todo items from `deskil solo list --status todo --unblocked`, highest priority first (P2 10 means ten P2 items).
+Otherwise take the first item of that list. Show the chosen ids and titles."""
+
+[[states.pick.choices]]
+label = "found"
+when = "At least one todo item was chosen"
+goto = "investigate"
+
+[[states.pick.choices]]
+label = "none"
+when = "There is no todo item to refine, or the named item does not exist or is not todo"
+goto = "report_none"
+
+[states.investigate]
+prompt = """For each chosen item run `deskil solo show <ID>` and read it, then look at the code it touches.
+If the item has a record of a failed implementation attempt, read it first: it says what went wrong.
+If an old pull request for the item is still open (check with `gh pr list --search <ID>`), ask the user whether to close it,
+and close it only after a yes."""
+goto = "options"
+
+[states.options]
+prompt = """For each item (one at a time when there are several) give two or three approaches with their costs and a recommendation,
+and ask the user to choose: make it ready with the chosen approach, drop it, or keep it as todo with notes.
+Wait for the answer before you write anything. Tell the user what the acceptance criteria would be for the chosen approach."""
+goto = "record"
+
+[states.record]
+prompt = """Record the outcome of the item the user decided on, then go on to the next one.
+Choose `ready`, `dropped` or `defer` right after the user's decision, before you write: the writing is done in the next state.
+Choose `done` when every chosen item has been recorded."""
+max_visits = 200
+on_exceed = "report_record_limit"
+
+[[states.record.choices]]
+label = "ready"
+when = "The user decided on an approach for an item: it is to become ready"
+goto = "write_ready"
+
+[[states.record.choices]]
+label = "dropped"
+when = "The user decided to drop an item"
+goto = "write_dropped"
+
+[[states.record.choices]]
+label = "defer"
+when = "The user decided to keep an item as todo with notes"
+goto = "write_deferred"
+
+[[states.record.choices]]
+label = "done"
+when = "Every chosen item has been recorded"
+goto = "lint"
+
+[states.write_ready]
+prompt = """In the item's body write the decision (the chosen approach and why, the rejected approaches in a line each) and a section
+with the exact heading `## Acceptance`: `- [ ]` lines that a test or a command can verify (name the test or the command output
+where you can). Start a condition that only a person on a real device can check with `(manual)`.
+Then run `deskil solo set <ID> status ready`. Leave the priority as it is."""
+goto = "record"
+
+[states.write_dropped]
+prompt = """Write the reason for dropping the item in its body, then run `deskil solo set <ID> status dropped`
+(this also writes `closed`)."""
+goto = "record"
+
+[states.write_deferred]
+prompt = """Write what was found and what is still undecided in the item's body. Leave its status as todo."""
+goto = "record"
+
+[states.lint]
+prompt = """Run `deskil solo lint`: exit code 0 and no output mean the backlog is clean."""
+
+[[states.lint.choices]]
+label = "ok"
+when = "lint exited 0 and printed nothing"
+goto = "report"
+
+[[states.lint.choices]]
+label = "errors"
+when = "lint printed one or more problems or exited non-zero"
+goto = "fix"
+
+[states.fix]
+prompt = """Read the problems that `deskil solo lint` printed (path:line: message) and fix their causes with Edit.
+Do not change anything else."""
+goto = "lint"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.report]
+prompt = """Report each item and what became of it (ready, dropped, or still todo with notes), with `deskil solo show <ID>` for the ready ones.
+Say that the items are not implemented yet, and that the changes are uncommitted in the working tree: the loop and other
+branches see them only after the user runs `deskil solo publish`."""
+end = true
+
+[states.report_none]
+prompt = """Tell the user that there is no item to refine and why (nothing is todo, the named item is not todo, or every todo item is
+blocked by an unfinished dependency)."""
+end = true
+
+[states.report_fail]
+prompt = """Tell the user that the backlog still fails lint after two fix attempts, and list the remaining problems.
+Do not claim that the items were recorded cleanly. The changes are uncommitted in the working tree."""
+end = true
+
+[states.report_record_limit]
+prompt = """Tell the user that the recording limit (200 steps) was reached, so some items may not be recorded.
+Suggest running refine again for the rest. The changes made so far are uncommitted in the working tree."""
+end = true

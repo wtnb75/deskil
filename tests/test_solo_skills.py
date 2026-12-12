@@ -1,0 +1,335 @@
+"""Tests for the solo skills (idea, prio, refine, impl, triage): format and flow paths."""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SKILLS_DIR = ROOT / "plugins" / "solo" / "skills"
+ENGINE = ROOT / "shared" / "flow" / "flow.py"
+SKILLS = ["idea", "prio", "refine", "impl", "triage"]
+PRESENT = [s for s in SKILLS if (SKILLS_DIR / s).is_dir()]
+ALLOWED_TOOLS = "Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)"
+
+
+def flow_path(skill: str) -> Path:
+    return SKILLS_DIR / skill / "flow.toml"
+
+
+def run_flow(*args, cwd):
+    env = {
+        k: v for k, v in os.environ.items() if k not in ("FLOW_CMD", "FLOW_STATE_DIR")
+    }
+    return subprocess.run(
+        [sys.executable, str(ENGINE), *map(str, args)],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def dry_run(skill: str, results: list[str], cwd) -> str:
+    res = run_flow("dry-run", flow_path(skill), "--results", ",".join(results), cwd=cwd)
+    assert res.returncode == 0, res.stdout + res.stderr
+    return res.stdout
+
+
+def visited(out: str) -> list[str]:
+    return [
+        line[1 : line.index("]")]
+        for line in out.splitlines()
+        if line.startswith("[") and "(run: dry-run)" in line
+    ]
+
+
+def path_of(skill: str, results: list[str], cwd) -> list[str]:
+    return visited(dry_run(skill, results, cwd))
+
+
+# --- every skill ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("skill", PRESENT)
+def test_skill_frontmatter(skill):
+    lines = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "---"
+    fm = dict(line.split(": ", 1) for line in lines[1 : lines.index("---", 1)])
+    assert fm["name"] == skill and fm["description"]
+    assert fm["allowed-tools"] == ALLOWED_TOOLS
+
+
+@pytest.mark.parametrize("skill", PRESENT)
+def test_skill_checks_versions_and_starts_its_flow(skill):
+    text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "deskil --version" in text and "deskil solo --version" in text
+    assert f"deskil flow start ${{CLAUDE_PLUGIN_ROOT}}/skills/{skill}/flow.toml" in text
+
+
+@pytest.mark.parametrize("skill", PRESENT)
+def test_flow_lints_clean(skill, tmp_path):
+    res = run_flow("lint", flow_path(skill), cwd=tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stdout == ""  # no warnings either
+
+
+@pytest.mark.parametrize("skill", PRESENT)
+def test_flow_does_not_use_run(skill):
+    assert not re.search(r"^\s*run\s*=", flow_path(skill).read_text(), re.MULTILINE)
+
+
+@pytest.mark.parametrize("skill", PRESENT)
+def test_no_project_specific_tool_commands(skill):
+    for path in (SKILLS_DIR / skill / "SKILL.md", flow_path(skill)):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"`(go|pnpm|npm|cargo|golangci-lint|task)\b", text), path
+
+
+@pytest.mark.parametrize("skill", [s for s in PRESENT if s != "impl"])
+def test_backlog_skills_leave_changes_uncommitted_and_point_to_publish(skill):
+    text = flow_path(skill).read_text(encoding="utf-8")
+    assert "uncommitted" in text and "deskil solo publish" in text
+
+
+# --- idea ----------------------------------------------------------------------
+
+
+@pytest.mark.skipif("idea" not in PRESENT, reason="idea is not written yet")
+def test_idea_new_and_duplicate_paths(tmp_path):
+    assert path_of("idea", ["new", "ok"], tmp_path) == [
+        "discuss",
+        "check_dup",
+        "write",
+        "lint",
+        "report",
+    ]
+    assert path_of("idea", ["duplicate", "ok"], tmp_path) == [
+        "discuss",
+        "check_dup",
+        "update_existing",
+        "lint",
+        "report",
+    ]
+
+
+@pytest.mark.skipif("idea" not in PRESENT, reason="idea is not written yet")
+def test_idea_lint_failures_end_in_report_fail(tmp_path):
+    out = path_of("idea", ["new", "errors", "errors", "errors"], tmp_path)
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+
+
+@pytest.mark.skipif("idea" not in PRESENT, reason="idea is not written yet")
+def test_idea_writes_todo_p2_with_next_id():
+    text = flow_path("idea").read_text(encoding="utf-8")
+    assert "deskil solo next-id" in text and "P2" in text and "todo" in text
+
+
+# --- prio ----------------------------------------------------------------------
+
+
+@pytest.mark.skipif("prio" not in PRESENT, reason="prio is not written yet")
+def test_prio_happy_path(tmp_path):
+    assert path_of("prio", ["approved", "ok"], tmp_path) == [
+        "survey",
+        "propose",
+        "confirm",
+        "apply",
+        "lint",
+        "report",
+    ]
+
+
+@pytest.mark.skipif("prio" not in PRESENT, reason="prio is not written yet")
+def test_prio_revision_limit_applies_nothing(tmp_path):
+    out = path_of("prio", ["revise", "revise", "revise"], tmp_path)
+    assert out[-1] == "report_unchanged" and "apply" not in out
+
+
+@pytest.mark.skipif("prio" not in PRESENT, reason="prio is not written yet")
+def test_prio_lint_failures_end_in_report_fail(tmp_path):
+    out = path_of("prio", ["approved", "errors", "errors", "errors"], tmp_path)
+    assert out[-1] == "report_fail" and out.count("fix_prio") == 2
+
+
+# --- refine --------------------------------------------------------------------
+
+REFINE = pytest.mark.skipif("refine" not in PRESENT, reason="refine is not written yet")
+REFINE_HEAD = ["pick", "investigate", "options"]
+
+
+@REFINE
+def test_refine_ready_dropped_and_deferred_paths(tmp_path):
+    assert path_of("refine", ["found", "ready", "done", "ok"], tmp_path) == [
+        *REFINE_HEAD,
+        "record",
+        "write_ready",
+        "record",
+        "lint",
+        "report",
+    ]
+    out = path_of("refine", ["found", "dropped", "done", "ok"], tmp_path)
+    assert "write_dropped" in out and out[-1] == "report"
+    out = path_of("refine", ["found", "defer", "done", "ok"], tmp_path)
+    assert "write_deferred" in out and out[-1] == "report"
+
+
+@REFINE
+def test_refine_none_found(tmp_path):
+    assert path_of("refine", ["none"], tmp_path) == ["pick", "report_none"]
+
+
+@REFINE
+def test_refine_mixed_outcomes_are_recorded_one_by_one(tmp_path):
+    out = path_of(
+        "refine", ["found", "ready", "dropped", "defer", "done", "ok"], tmp_path
+    )
+    assert out[3:] == [
+        "record",
+        "write_ready",
+        "record",
+        "write_dropped",
+        "record",
+        "write_deferred",
+        "record",
+        "lint",
+        "report",
+    ]
+
+
+@REFINE
+def test_refine_lint_failures_end_in_report_fail(tmp_path):
+    out = path_of(
+        "refine", ["found", "ready", "done", "errors", "errors", "errors"], tmp_path
+    )
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+
+
+@REFINE
+def test_refine_record_limit_has_its_own_ending(tmp_path):
+    out = path_of("refine", ["found", *["ready"] * 200], tmp_path)
+    assert out.count("record") == 200 and out[-1] == "report_record_limit"
+
+
+@REFINE
+def test_refine_teaches_the_acceptance_format():
+    text = flow_path("refine").read_text(encoding="utf-8")
+    assert "## Acceptance" in text and "(manual)" in text
+    assert "deskil solo set" in text
+
+
+# --- impl ----------------------------------------------------------------------
+
+IMPL = pytest.mark.skipif("impl" not in PRESENT, reason="impl is not written yet")
+IMPL_MIDDLE = [
+    "prepare",
+    "plan",
+    "implement",
+    "verify",
+    "review",
+    "acceptance",
+    "finish",
+    "open_pr",
+    "report",
+]
+
+
+@IMPL
+def test_impl_happy_path(tmp_path):
+    out = path_of("impl", ["found", "clean", "pass", "not_fixed"], tmp_path)
+    assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
+
+
+@IMPL
+def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
+    out = path_of("impl", ["found", "include", "pass", "not_fixed"], tmp_path)
+    assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
+
+
+@IMPL
+def test_impl_can_publish_first(tmp_path):
+    out = path_of(
+        "impl", ["found", "publish_first", "ok", "pass", "not_fixed"], tmp_path
+    )
+    assert out[:4] == ["pick", "check_unpublished", "publish_now", "prepare"]
+    out = path_of("impl", ["found", "publish_first", "failed"], tmp_path)
+    assert out[-1] == "report_stopped" and "prepare" not in out
+
+
+@IMPL
+def test_impl_none_ready(tmp_path):
+    assert path_of("impl", ["none"], tmp_path) == ["pick", "report_none"]
+
+
+@IMPL
+def test_impl_test_failures_end_in_report_fail(tmp_path):
+    out = path_of("impl", ["found", "clean", "fail", "fail", "fail"], tmp_path)
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+    assert "open_pr" not in out
+
+
+@IMPL
+def test_impl_fixing_a_review_finding_verifies_again(tmp_path):
+    out = path_of(
+        "impl", ["found", "clean", "pass", "fixed", "pass", "not_fixed"], tmp_path
+    )
+    assert out.count("verify") == 2 and out[-1] == "report"
+
+
+@IMPL
+def test_impl_never_merges():
+    text = flow_path("impl").read_text(encoding="utf-8")
+    assert "gh pr merge" not in text and "Never merge" in text
+
+
+TRIAGE = pytest.mark.skipif("triage" not in PRESENT, reason="triage is not written yet")
+
+
+@TRIAGE
+def test_triage_paths(tmp_path):
+    assert path_of("triage", ["found", "approved", "ok"], tmp_path) == [
+        "survey",
+        "propose",
+        "confirm",
+        "apply",
+        "lint",
+        "report",
+    ]
+    assert path_of("triage", ["none"], tmp_path) == ["survey", "report_none"]
+
+
+@TRIAGE
+def test_triage_revision_limit_changes_nothing(tmp_path):
+    out = path_of("triage", ["found", "revise", "revise", "revise"], tmp_path)
+    assert out[-1] == "report_unchanged" and "apply" not in out
+
+
+@TRIAGE
+def test_triage_lint_failures_end_in_report_fail(tmp_path):
+    out = path_of(
+        "triage", ["found", "approved", "errors", "errors", "errors"], tmp_path
+    )
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+
+
+@TRIAGE
+def test_triage_removes_processed_files_with_git():
+    text = flow_path("triage").read_text(encoding="utf-8")
+    assert "git rm" in text and "deskil solo next-id" in text and "rejected" in text
+
+
+@IMPL
+def test_impl_uses_the_solo_commands_and_branch_naming():
+    text = flow_path("impl").read_text(encoding="utf-8")
+    for needle in (
+        "deskil solo run",
+        "deskil solo check",
+        "deskil solo set",
+        "solo/<ID>",
+        "rejected",
+    ):
+        assert needle in text, needle

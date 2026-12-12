@@ -113,3 +113,16 @@ def test_path_with_legacy_backlog(tmp_path):
 def test_conversion_can_be_revised_after_counts_are_shown(tmp_path):
     out = visited(["approved", "exists", "revise", "approved"], tmp_path)
     assert out.count("convert") == 2 and out[-1] == "show_setup"
+
+
+def test_init_explains_how_to_publish_the_migration():
+    text = FLOW.read_text(encoding="utf-8")
+    assert "deskil solo publish" in text and "--include" in text
+
+
+def test_readme_documents_publish_and_all_skills():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "deskil solo publish" in readme
+    for skill in ("init", "idea", "prio", "refine", "impl", "triage"):
+        assert f"`{skill}`" in readme
+    assert "Only `init` exists so far" not in readme

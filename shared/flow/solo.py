@@ -18,6 +18,7 @@ from pathlib import Path
 import solo_gitids
 import solo_items
 import solo_lint
+import solo_publish
 from solo_config import COMMAND_NAMES, Config, SoloError, find_root, load_config
 
 VERSION = 1
@@ -184,6 +185,24 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 COMMANDS["run"] = cmd_run
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    cfg = _config()
+    try:
+        result = solo_publish.publish(
+            cfg, args.include or [], args.title, datetime.datetime.now()
+        )
+    except solo_publish.PublishConflict as exc:
+        sys.stderr.write(f"solo: {exc}\n")
+        return 3
+    print(f"published {len(result.files)} file(s) as {result.pr_url}")
+    if not result.synced:
+        print("note: your working tree still shows the published changes")
+    return 0
+
+
+COMMANDS["publish"] = cmd_publish
 COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -208,6 +227,13 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="mark an acceptance criterion")
     p.add_argument("id")
     p.add_argument("number", type=int)
+    p = sub.add_parser(
+        "publish", help="carry backlog changes to the default branch through a PR"
+    )
+    p.add_argument(
+        "--include", action="append", metavar="PATH", help="also carry this file"
+    )
+    p.add_argument("--title", default="solo: update backlog")
     p = sub.add_parser("run", help="run the configured build, test or lint command")
     p.add_argument("name", choices=COMMAND_NAMES)
     sub.add_parser("lint", help="check the items and the config")

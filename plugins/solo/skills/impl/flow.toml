@@ -1,0 +1,165 @@
+schema = 1
+start = "pick"
+
+[notes]
+always = [
+  "This skill ends at an open pull request. Never merge it, never push to the default branch, never force-push.",
+  "Change an item's state and marks only with `deskil solo set` and `deskil solo check`. Build, test and lint run only through `deskil solo run <build|test|lint>`: it applies the project's configuration (a command that is not configured is skipped).",
+  "Never change the scope of the item: follow its decision and its acceptance criteria. If they are not enough to implement it, say so and stop instead of guessing.",
+  "Follow the project's own rules (CLAUDE.md): language of code and docs, tools, commit style.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+]
+
+[states.pick]
+prompt = """If the user named an item, use it. Otherwise run `deskil solo list --status ready --unblocked` and take the first one
+(highest priority). Run `deskil solo show <ID>` and read its decision and its `## Acceptance` section: they are what to implement
+and how it is judged. The item must be ready and not blocked."""
+
+[[states.pick.choices]]
+label = "found"
+when = "A ready, unblocked item was chosen and its decision and acceptance criteria were read"
+goto = "check_unpublished"
+
+[[states.pick.choices]]
+label = "none"
+when = "No ready and unblocked item exists, or the named item cannot be implemented now"
+goto = "report_none"
+
+[states.check_unpublished]
+prompt = """Run `git status --short`. Backlog changes that are not on the default branch yet (uncommitted files in the backlog
+directory) would be lost to the new branch or mixed into it. If there are none, choose `clean`.
+If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with
+`deskil solo publish` (`publish_first`), and wait for the answer. Changes outside the backlog are the user's work in progress:
+do not touch them, and do not carry them."""
+
+[[states.check_unpublished.choices]]
+label = "clean"
+when = "There are no uncommitted backlog changes"
+goto = "prepare"
+
+[[states.check_unpublished.choices]]
+label = "include"
+when = "There are uncommitted backlog changes and the user wants them in this item's pull request"
+goto = "prepare"
+
+[[states.check_unpublished.choices]]
+label = "publish_first"
+when = "There are uncommitted backlog changes and the user wants to publish them first"
+goto = "publish_now"
+
+[states.publish_now]
+prompt = """Run `deskil solo publish`. It carries the backlog changes to the default branch through a pull request that it merges itself,
+and prints the result. Exit code 3 means a conflict (the same id was added elsewhere): report it as failed."""
+
+[[states.publish_now.choices]]
+label = "ok"
+when = "publish exited 0"
+goto = "prepare"
+
+[[states.publish_now.choices]]
+label = "failed"
+when = "publish exited non-zero"
+goto = "report_stopped"
+
+[states.prepare]
+prompt = """Run `git fetch origin`, then find the default branch with `git symbolic-ref --short refs/remotes/origin/HEAD`
+(it prints `origin/<default branch>`). If that fails, stop and ask the user which branch to start from.
+Create the work branch from the fetched remote branch, not from the local one:
+`git switch -c solo/<ID> origin/<default branch> --no-track`. If `solo/<ID>` already exists (locally, or on origin: check with
+`git ls-remote --heads origin 'solo/<ID>*'`), use `solo/<ID>-2`, then `-3`, and so on.
+Do not update the local default branch. Changes that you chose to carry (`include`) stay in the working tree through the switch."""
+goto = "plan"
+
+[states.plan]
+prompt = """Turn the decision into a plan. Count the files the change touches, leaving out tests and documents:
+2 or fewer needs only a short list in your reply; 3 or more gets a plan file in the project's usual place for plans
+(if the superpowers:writing-plans skill is available, use it). Do not widen the scope beyond the item."""
+goto = "implement"
+
+[states.implement]
+prompt = """Implement the plan, writing each test first and watching it fail before the code
+(if the superpowers:test-driven-development skill is available, use it). Keep the change inside the scope of the item."""
+goto = "verify"
+
+[states.verify]
+prompt = """Run `deskil solo run build`, `deskil solo run test` and `deskil solo run lint`, one after another.
+A command that is not configured is skipped (exit code 0) and says so. Read the whole result of each."""
+
+[[states.verify.choices]]
+label = "pass"
+when = "All three exited 0"
+goto = "review"
+
+[[states.verify.choices]]
+label = "fail"
+when = "At least one of them exited non-zero"
+goto = "fix"
+
+[states.fix]
+prompt = "Find the cause of each failure and fix it. Do not weaken or delete a test to make it pass."
+goto = "verify"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.review]
+prompt = """Review your own change and list the findings (file:line, finding). If a review skill such as `code-review` is available,
+run it; otherwise review the change yourself, looking for bugs, missing tests and anything outside the item's scope.
+Decide on each finding: adopt it only if it is a real problem, inside the scope of this item, and you can state a concrete failure.
+Fix the adopted ones once (do not review a second time). Write each rejected finding in `rejected/<ID>.md` in the backlog
+directory (create the file; the item id as the title; one entry per finding: file:line, the finding, why it was rejected),
+in the language of the config's `docs.language`. If you rejected nothing, do not create the file.
+Choose `fixed` if you fixed anything (the tests must run again)."""
+
+[[states.review.choices]]
+label = "fixed"
+when = "At least one finding was fixed"
+goto = "verify"
+
+[[states.review.choices]]
+label = "not_fixed"
+when = "Nothing was fixed (no findings, or all were rejected)"
+goto = "acceptance"
+
+[states.acceptance]
+prompt = """Check the acceptance criteria of the item one by one (`deskil solo show <ID>` lists them in order; the first is 1).
+For each condition that you can verify, verify it for real (run the test or the command) and then run
+`deskil solo check <ID> <number>`. Note what you used as evidence (the test name, the command and its output).
+Never mark a `(manual)` condition: it is for a person to check on a real device. If a condition cannot be verified,
+do not mark it, and say so in the pull request."""
+goto = "finish"
+
+[states.finish]
+prompt = """Run `deskil solo set <ID> status done`, then `deskil solo lint` (it must print nothing; fix what it reports).
+Make everything on the branch one commit, following the project's commit rules: the implementation, the backlog item,
+`rejected/<ID>.md` if you wrote it, and carried backlog changes. If the branch already has commits of your own, squash them first
+(`git reset --soft $(git merge-base HEAD origin/<default branch>)`, then commit): this is allowed because nothing has been
+pushed yet. Check with `git status --short` that nothing of yours is left uncommitted."""
+goto = "open_pr"
+
+[states.open_pr]
+prompt = """Push the branch and create the pull request with `gh pr create`: the title names the item (ID and title); the body has
+the summary of the change, a list of the acceptance conditions you marked with the evidence for each, the list of `(manual)`
+conditions that are still open, and the test results. Write it in the language of the config's `docs.language`.
+Do not merge it. Note the PR number and URL."""
+goto = "report"
+
+[states.report]
+prompt = """Report the PR URL, what was implemented, the evidence for the marked conditions, and the `(manual)` conditions
+that are still open. Say clearly that the pull request is not merged, and that you stay on the work branch so that follow-up
+fixes can be committed to it."""
+end = true
+
+[states.report_none]
+prompt = """Tell the user that no item can be implemented now and why (nothing is ready, every ready item is blocked,
+or the named item is not ready). If a todo item could be made ready, suggest the refine skill."""
+end = true
+
+[states.report_stopped]
+prompt = """Tell the user that publishing the backlog changes failed, with the message `deskil solo publish` printed
+(exit code 3 is a conflict: another branch already added the same id). Nothing was implemented."""
+end = true
+
+[states.report_fail]
+prompt = """Tell the user that build, test or lint still fails after two fix attempts. Report the failing output,
+the branch name and the state of the work. Do not open a pull request and do not mark the item done."""
+end = true
