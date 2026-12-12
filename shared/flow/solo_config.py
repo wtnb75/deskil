@@ -19,6 +19,8 @@ LOOP_DEFAULTS: dict[str, object] = {
     "merge_method": "squash",
     "update_wiki": False,
     "state_dir": "",
+    "ci_appear_timeout": 120,  # seconds to wait for the first CI check to be registered
+    "ci_timeout": 1800,  # seconds to wait for the CI checks to finish
 }
 
 # section -> allowed keys
@@ -126,6 +128,9 @@ def _problems(raw: dict) -> list[str]:
         for key, default in LOOP_DEFAULTS.items():
             if key in loop and type(loop[key]) is not type(default):
                 out.append(f"loop.{key} must be {type(default).__name__}")
+        items = loop.get("max_items")
+        if type(items) is int and not 1 <= items <= 100:
+            out.append("loop.max_items must be between 1 and 100")
     return out
 
 

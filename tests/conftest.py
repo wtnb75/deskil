@@ -20,6 +20,14 @@ def _no_ambient_session(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _git_identity(monkeypatch):
+    """Commits made by the code under test need an identity, whatever the machine has."""
+    for k, v in (("NAME", "t"), ("EMAIL", "t@e")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{k}", v)
+        monkeypatch.setenv(f"GIT_COMMITTER_{k}", v)
+
+
 @pytest.fixture
 def flow():
     """The flow module under test."""

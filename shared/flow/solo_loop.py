@@ -1,0 +1,197 @@
+"""solo_loop: the record of a loop run, and the commands that read and write it.
+
+The record lives outside the working tree (a worktree started with `claude --worktree` can be
+removed when it ends), by default in `<git common dir>/solo/loop/<id>.json`.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import tempfile
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import solo_items
+import solo_publish
+from solo_config import CONFIG_PATH, Config, SoloError
+
+
+@dataclass
+class LoopRun:
+    id: str
+    started: str
+    processed: int = 0
+    tried: list[str] = field(default_factory=list)
+    consecutive_failures: int = 0
+    merged: list[str] = field(default_factory=list)
+    failed: list[dict] = field(default_factory=list)  # {"id", "reason", "pr"}
+    stop: str | None = None
+
+
+def _main_worktree(cfg: Config) -> Path:
+    res = solo_publish.git(cfg.root, "rev-parse", "--git-common-dir", check=False)
+    out = res.stdout.decode().strip()
+    if res.returncode != 0 or not out:
+        return cfg.root
+    common = Path(out)
+    common = (common if common.is_absolute() else cfg.root / common).resolve()
+    return common.parent if common.name == ".git" else cfg.root
+
+
+def state_dir(cfg: Config) -> Path:
+    """Where run records live: $SOLO_STATE_DIR, then `[loop] state_dir`, then the git common dir."""
+    env = os.environ.get("SOLO_STATE_DIR")
+    if env:
+        return Path(env).expanduser()
+    configured = str(cfg.loop.get("state_dir") or "")
+    if configured:
+        path = Path(configured).expanduser()
+        return path if path.is_absolute() else (_main_worktree(cfg) / path).resolve()
+    res = solo_publish.git(cfg.root, "rev-parse", "--git-common-dir", check=False)
+    out = res.stdout.decode().strip()
+    if res.returncode != 0 or not out:
+        raise SoloError("cannot find the git directory for the loop record")
+    common = Path(out)
+    return (common if common.is_absolute() else cfg.root / common).resolve() / "solo"
+
+
+def _runs_dir(cfg: Config) -> Path:
+    return state_dir(cfg) / "loop"
+
+
+def save_run(cfg: Config, run: LoopRun) -> None:
+    d = _runs_dir(cfg)
+    d.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".run-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(asdict(run), f, ensure_ascii=False, indent=2)
+        os.replace(tmp, d / f"{run.id}.json")
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def load_run(cfg: Config, run_id: str | None) -> LoopRun:
+    d = _runs_dir(cfg)
+    if run_id is None:
+        names = sorted(p.stem for p in d.glob("*.json")) if d.is_dir() else []
+        if not names:
+            raise SoloError("no loop run found (run `deskil solo loop start`)")
+        run_id = names[-1]
+    path = d / f"{run_id}.json"
+    if not path.is_file():
+        raise SoloError(f"unknown loop run: {run_id}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return LoopRun(**data)
+    except (OSError, ValueError, TypeError) as exc:
+        raise SoloError(f"corrupt loop record: {path} ({exc})") from exc
+
+
+def _dirty_paths(cfg: Config) -> list[str]:
+    out = solo_publish.git(
+        cfg.root, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+    ).stdout.decode(errors="replace")
+    paths: list[str] = []
+    entries = out.split("\0")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        paths.append(entry[3:])
+        if entry[0] in "RC":
+            i += 1  # the original path of a rename follows
+    return paths
+
+
+def start_run(cfg: Config, now: datetime.datetime) -> LoopRun:
+    """Create a run record, or refuse to start when the working tree has uncommitted changes."""
+    if _bad_max_items(cfg):
+        raise SoloError(
+            f"loop.max_items must be between 1 and 100 (it is {cfg.loop.get('max_items')})"
+        )
+    backlog = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    dirty = _dirty_paths(cfg)
+    in_backlog = [
+        p for p in dirty if p.startswith(backlog + "/") or p == CONFIG_PATH.as_posix()
+    ]
+    others = [p for p in dirty if p not in in_backlog]
+    if in_backlog:
+        raise SoloError(
+            "the working tree has unpublished backlog changes "
+            f"({', '.join(in_backlog[:3])}): run `deskil solo publish` first"
+        )
+    if others:
+        raise SoloError(
+            f"the working tree has uncommitted changes ({', '.join(others[:3])}): "
+            "commit or stash them first, the loop starts from a clean tree"
+        )
+    run_id = now.strftime("%Y%m%d-%H%M%S")
+    existing = (
+        {p.stem for p in _runs_dir(cfg).glob("*.json")}
+        if _runs_dir(cfg).is_dir()
+        else set()
+    )
+    n = 1
+    base = run_id
+    while run_id in existing:
+        n += 1
+        run_id = f"{base}-{n}"
+    run = LoopRun(id=run_id, started=now.isoformat(timespec="seconds"))
+    save_run(cfg, run)
+    return run
+
+
+def _bad_max_items(cfg: Config) -> bool:
+    value = cfg.loop.get("max_items")
+    return not (type(value) is int and 1 <= value <= 100)
+
+
+def origin_items(cfg: Config) -> list[solo_items.Item]:
+    """The items on `origin/<default branch>`, as the loop must see them (not the working tree)."""
+    default = solo_publish.default_branch(cfg.root)
+    base = f"origin/{default}"
+    rel = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    names = solo_publish.git(cfg.root, "ls-tree", "--name-only", base, f"{rel}/")
+    items: list[solo_items.Item] = []
+    prefix = cfg.id_prefix
+    for line in names.stdout.decode().splitlines():
+        name = line.rsplit("/", 1)[-1]
+        if not (name.startswith(f"{prefix}-") and name.endswith(".md")):
+            continue
+        if not name[len(prefix) + 1 : -3].isdigit():
+            continue
+        blob = solo_publish.git(cfg.root, "show", f"{base}:{line}")
+        items.append(solo_items.parse_item(Path(line), blob.stdout.decode("utf-8")))
+    items.sort(key=lambda i: int(i.id.rsplit("-", 1)[1]))
+    return items
+
+
+def report(cfg: Config, run: LoopRun) -> str:
+    """What the run did: merged and failed items, why it stopped, and the (manual) conditions left."""
+    lines = [f"loop run {run.id}: {run.processed} item(s) processed"]
+    lines.append("merged: " + (", ".join(run.merged) if run.merged else "none"))
+    if run.failed:
+        lines.append("failed:")
+        lines += [
+            f"  {f['id']}: {f.get('reason', '')}"
+            + (f" ({f['pr']})" if f.get("pr") else "")
+            for f in run.failed
+        ]
+    else:
+        lines.append("failed: none")
+    lines.append(f"stopped: {run.stop}" if run.stop else "stopped: not yet")
+    try:
+        items = origin_items(cfg)
+    except SoloError:
+        items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
+    pending = solo_items.pending_manual(items)
+    if pending:
+        lines.append("unchecked (manual) conditions:")
+        lines += [f"  {i.id} #{c.index}: {c.text}" for i, c in pending]
+    return "\n".join(lines)

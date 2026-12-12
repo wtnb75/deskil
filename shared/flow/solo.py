@@ -18,6 +18,7 @@ from pathlib import Path
 import solo_gitids
 import solo_items
 import solo_lint
+import solo_loop
 import solo_publish
 from solo_config import COMMAND_NAMES, Config, SoloError, find_root, load_config
 
@@ -203,6 +204,21 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 
 COMMANDS["publish"] = cmd_publish
+
+
+def cmd_loop(args: argparse.Namespace) -> int:
+    cfg = _config()
+    if args.loop_command == "start":
+        run = solo_loop.start_run(cfg, datetime.datetime.now())
+        print(f"run: {run.id}")
+        return 0
+    if args.loop_command == "report":
+        print(solo_loop.report(cfg, solo_loop.load_run(cfg, args.run)))
+        return 0
+    raise AssertionError(args.loop_command)
+
+
+COMMANDS["loop"] = cmd_loop
 COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -234,6 +250,13 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--include", action="append", metavar="PATH", help="also carry this file"
     )
     p.add_argument("--title", default="solo: update backlog")
+    p = sub.add_parser("loop", help="the unattended implement-and-merge loop")
+    lsub = p.add_subparsers(
+        dest="loop_command", metavar="<loop command>", required=True
+    )
+    lsub.add_parser("start", help="create a run record (refuses on a dirty tree)")
+    q = lsub.add_parser("report", help="print what a run did")
+    q.add_argument("--run", metavar="ID", help="default: the latest run")
     p = sub.add_parser("run", help="run the configured build, test or lint command")
     p.add_argument("name", choices=COMMAND_NAMES)
     sub.add_parser("lint", help="check the items and the config")

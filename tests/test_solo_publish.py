@@ -1,55 +1,17 @@
 """`solo publish`: collecting changes, a temporary worktree, commit and push."""
 
 import subprocess
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import solo
 import solo_config as sc
 import solo_publish as sp
-
-ITEM = '+++\ntitle = "t"\nstatus = "todo"\npriority = "P2"\ncreated = 2026-12-08\n+++\n'
-
-
-def git(cwd: Path, *args: str) -> str:
-    res = subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
-    )
-    return res.stdout
-
-
-@pytest.fixture(autouse=True)
-def _identity(monkeypatch):
-    for k, v in (("NAME", "t"), ("EMAIL", "t@e")):
-        monkeypatch.setenv(f"GIT_AUTHOR_{k}", v)
-        monkeypatch.setenv(f"GIT_COMMITTER_{k}", v)
+from solo_helpers import ITEM, git, make_repo
 
 
 @pytest.fixture
 def repo(tmp_path):
-    origin = tmp_path / "origin.git"
-    origin.mkdir()
-    git(origin, "init", "--bare", "-b", "main")
-    seed = tmp_path / "seed"
-    seed.mkdir()
-    git(seed, "init", "-b", "main")
-    (seed / "docs/backlog").mkdir(parents=True)
-    (seed / "docs/backlog/B-001.md").write_text(ITEM, encoding="utf-8")
-    (seed / "docs/backlog/B-003.md").write_text(ITEM, encoding="utf-8")
-    (seed / ".solo").mkdir()
-    (seed / ".solo/config.toml").write_text("", encoding="utf-8")
-    (seed / ".gitignore").write_text(".solo/cache/\n", encoding="utf-8")
-    (seed / "src").mkdir()
-    (seed / "src/x.py").write_text("x = 1\n", encoding="utf-8")
-    git(seed, "add", "-A")
-    git(seed, "commit", "-m", "seed")
-    git(seed, "remote", "add", "origin", str(origin))
-    git(seed, "push", "origin", "main")
-    work = tmp_path / "work"
-    git(tmp_path, "clone", str(origin), str(work))
-    cfg = sc.load_config(work)
-    return SimpleNamespace(origin=origin, seed=seed, work=work, cfg=cfg)
+    return make_repo(tmp_path)
 
 
 def test_allowed_paths_default_and_include(repo):
