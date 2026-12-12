@@ -1,0 +1,101 @@
+schema = 1
+start = "survey"
+
+[notes]
+always = [
+  "Never lose an existing item or a recorded decision: every item, its state, and its reasoning must reach the new files.",
+  "Item files are `<backlog_dir>/<ID>.md` with TOML front matter between `+++` lines (one key per line: title, status, priority, depends, created, closed). Run `deskil solo lint` to check the format; `deskil solo --help` lists the commands.",
+  "Acceptance criteria go under the exact heading `## Acceptance` as `- [ ]` lines; mark what only a person can check with `(manual)`. Other headings follow the language set in the config (`docs.language`).",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "Leave every change uncommitted in the working tree. Commit, push or publish only when the user asks.",
+]
+
+[states.survey]
+prompt = """Look at the project to learn how it is built and tested: a Taskfile or Makefile, language manifests
+(for example go.mod, package.json, pyproject.toml), CI definitions, and CLAUDE.md or README.
+If `.solo/config.toml` already exists, read it: this run is a review of the settings.
+Note how build, test and lint are run, whether a container is needed (an image, or a command prefix),
+and which language the project's documents are written in."""
+goto = "propose_config"
+
+[states.propose_config]
+prompt = """Show the user a proposed `.solo/config.toml`: the project table (id prefix, backlog directory), the docs table (language),
+the env table only when commands must run in a container, the commands table with build / test / lint (leave out what the project does not have),
+and the defaults for the loop table. Explain where each command came from. Ask for confirmation and wait for the answer."""
+max_visits = 4
+on_exceed = "report_aborted"
+
+[[states.propose_config.choices]]
+label = "approved"
+when = "The user approved the proposal, possibly after small edits that you applied to it"
+goto = "write_config"
+
+[[states.propose_config.choices]]
+label = "revise"
+when = "The user wants a different proposal"
+goto = "propose_config"
+
+[states.write_config]
+prompt = """Write the approved settings to `.solo/config.toml`. Add `.solo/cache/` to `.gitignore` (create the file if needed, no duplicate line).
+Then run `deskil solo lint` and fix the config until it prints nothing."""
+goto = "find_legacy"
+
+[states.find_legacy]
+prompt = """Look for an existing backlog or TODO list: docs/BACKLOG.md, a TODO file, notes in README or CLAUDE.md, issue-like lists.
+Do not assume a format. Report what you found, with the number of items per state."""
+
+[[states.find_legacy.choices]]
+label = "exists"
+when = "An existing backlog or TODO list was found and the user wants to migrate it"
+goto = "convert"
+
+[[states.find_legacy.choices]]
+label = "none"
+when = "Nothing to migrate, or the user does not want to migrate it"
+goto = "show_setup"
+
+[states.convert]
+prompt = """Convert every item into its own file under the backlog directory. Keep the original ids when they fit the id format (prefix, a hyphen, and a number of 3 or more digits);
+give the others a new id from `deskil solo next-id`. Include done and dropped items (set `closed`).
+Map the states to todo / ready / done / dropped, keep each priority (todo and ready items need one; use P2 when unknown),
+and keep dependencies. Put the background and the decisions into the body, and the checks into `## Acceptance`.
+Write the body in the configured language. When a decision record has no checks, leave a ready item out of `ready`: use `todo`.
+Finish by running `deskil solo lint`; fix what it reports."""
+goto = "confirm_counts"
+max_visits = 3
+on_exceed = "report_aborted"
+
+[states.confirm_counts]
+prompt = """Show the user the old and new counts per state and a table mapping each old entry to its new id.
+Add the output of `deskil solo stats` and `deskil solo lint`. The counts must match: explain every difference.
+Ask for confirmation and wait for the answer."""
+
+[[states.confirm_counts.choices]]
+label = "approved"
+when = "The counts match (or every difference is explained) and the user approved the result"
+goto = "cleanup"
+
+[[states.confirm_counts.choices]]
+label = "revise"
+when = "The user found a problem in the conversion"
+goto = "convert"
+
+[states.cleanup]
+prompt = """Ask the user, and wait: may the old backlog file(s) be removed, and may references to the old location
+(for example in CLAUDE.md or README) be updated to the new directory? Do each only after a yes.
+Follow the project's own rule for removing files. Do not touch anything the user did not agree to."""
+goto = "show_setup"
+
+[states.show_setup]
+prompt = """Tell the user what is set up and what is not yet done:
+- The backlog directory and `.solo/config.toml`; all changes are uncommitted and are not on the default branch yet.
+- Later stages of solo add the loop: it will read the rate limit values from the status line input through `deskil solo statusline`,
+  and it needs permissions for the commands it runs (git, gh, and the commands configured above) to run unattended.
+  Show the permission rules that would be needed; do not edit any settings file.
+Report what was migrated (counts) or that nothing was."""
+end = true
+
+[states.report_aborted]
+prompt = """Tell the user that setup stopped because the proposal or the conversion was revised too many times.
+List what was written so far (nothing is committed) and what is still open."""
+end = true

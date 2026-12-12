@@ -14,7 +14,10 @@ from __future__ import annotations
 import sys
 
 # subcommand -> one-line description. Add a tool here and in `_run`.
-SUBCOMMANDS: dict[str, str] = {"flow": "step-by-step flow runner"}
+SUBCOMMANDS: dict[str, str] = {
+    "flow": "step-by-step flow runner",
+    "solo": "solo-development backlog and loop",
+}
 
 
 def _usage() -> str:
@@ -29,6 +32,10 @@ def _run(command: str, args: list[str]) -> int:
         import flow
 
         return flow.main(args, prog="deskil flow", cmd="deskil flow")
+    if command == "solo":
+        import solo
+
+        return solo.main(args, prog="deskil solo")
     raise AssertionError(command)  # SUBCOMMANDS and _run are out of step
 
 

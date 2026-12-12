@@ -1,0 +1,237 @@
+"""solo: backlog and development-loop commands (`deskil solo ...`).
+
+Standard library only (Python 3.11+).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+import solo_gitids
+import solo_items
+import solo_lint
+from solo_config import COMMAND_NAMES, Config, SoloError, find_root, load_config
+
+VERSION = 1
+
+# command name -> handler. Later tasks register their commands here and in `_build_parser`.
+COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {}
+
+
+def _config() -> Config:
+    return load_config(find_root(Path.cwd()))
+
+
+def cmd_next_id(args: argparse.Namespace) -> int:
+    cfg = _config()
+    numbers = {
+        int(i.id.rsplit("-", 1)[1])
+        for i in solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
+    }
+    rejected = cfg.backlog_dir / "rejected"
+    for item in solo_items.load_items(rejected, cfg.id_prefix):
+        numbers.add(int(item.id.rsplit("-", 1)[1]))
+    numbers |= solo_gitids.remote_numbers(cfg.root, cfg.backlog_dir, cfg.id_prefix)
+    print(f"{cfg.id_prefix}-{max(numbers, default=0) + 1:03d}")
+    return 0
+
+
+COMMANDS["next-id"] = cmd_next_id
+
+LIST_ORDER = {"ready": 0, "todo": 1, "done": 2, "dropped": 3}
+STATUSES = tuple(LIST_ORDER)
+PRIORITIES = ("P1", "P2", "P3")
+
+
+def _load(warn: bool = True) -> tuple[Config, list[solo_items.Item]]:
+    cfg = _config()
+    items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
+    for it in items if warn else []:
+        for p in it.problems:
+            sys.stderr.write(f"solo: warning: {it.path.name}:{p.line}: {p.message}\n")
+    return cfg, items
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    _, items = _load()
+    statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
+    rows = []
+    for it in items:
+        if statuses and it.status not in statuses:
+            continue
+        if args.priority and it.priority not in args.priority:
+            continue
+        if args.unblocked and solo_items.blocked_by(items, it):
+            continue
+        if args.depends_on and args.depends_on not in it.depends:
+            continue
+        rows.append(it)
+    rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
+    for it in rows:
+        print(f"{it.id}\t{it.status}\t{it.priority or '-'}\t{it.title}")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    _, items = _load()
+    it = solo_items.find_item(items, args.id)
+    sys.stdout.write(it.path.read_text(encoding="utf-8"))
+    blockers = solo_items.blocked_by(items, it)
+    if blockers:
+        print(f"\nblocked by: {', '.join(blockers)}")
+    return 0
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    _, items = _load()
+    print("status")
+    for s in STATUSES:
+        print(f"{s}\t{sum(1 for i in items if i.status == s)}")
+    print("priority (todo / ready)")
+    open_items = [i for i in items if i.status in ("todo", "ready")]
+    for p in PRIORITIES:
+        print(f"{p}\t{sum(1 for i in open_items if i.priority == p)}")
+    return 0
+
+
+def _write(path: Path, text: str) -> None:
+    """Replace a file atomically, keeping line endings exactly as given."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".solo-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def cmd_set(args: argparse.Namespace) -> int:
+    _, items = _load()
+    it = solo_items.find_item(items, args.id)
+    text = solo_items.set_field(it, args.key, args.value, datetime.date.today())
+    _write(it.path, text)
+    print(f"{it.id}: {args.key} set")
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    _, items = _load()
+    it = solo_items.find_item(items, args.id)
+    text = solo_items.check_criterion(it, args.number)
+    _write(it.path, text)
+    print(f"{it.id}: criterion {args.number} checked")
+    return 0
+
+
+def cmd_pending(args: argparse.Namespace) -> int:
+    _, items = _load()
+    for it, c in solo_items.pending_manual(items):
+        print(f"{it.id}\t{c.index}\t{c.text}")
+    return 0
+
+
+def cmd_lint(args: argparse.Namespace) -> int:
+    root = find_root(Path.cwd())
+    if solo_lint.config_lint(root):
+        problems = solo_lint.config_lint(root)
+    else:
+        cfg, items = _load(warn=False)
+        problems = solo_lint.lint(root, cfg, items)
+    for line in problems:
+        print(line)
+    return 1 if problems else 0
+
+
+COMMANDS["lint"] = cmd_lint
+
+
+def build_argv(cfg: Config, name: str) -> list[str] | None:
+    """The argv that runs build / test / lint as configured, or None when it is not set."""
+    cmd = cfg.commands.get(name)
+    if cmd is None:
+        return None
+    image = cmd.image or cfg.image
+    if image:
+        return [
+            "docker", "run", "--rm", "-v", f"{cfg.root}:/work", "-w", "/work",
+            image, "sh", "-c", cmd.run,
+        ]  # fmt: skip
+    if cfg.prefix:
+        return [*cfg.prefix, "sh", "-c", cmd.run]
+    return ["sh", "-c", cmd.run]
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    cfg = _config()
+    argv = build_argv(cfg, args.name)
+    if argv is None:
+        sys.stderr.write(f"solo: {args.name} is not configured, skipped\n")
+        return 0
+    try:
+        return subprocess.run(argv, cwd=cfg.root, check=False).returncode
+    except OSError as exc:
+        raise SoloError(f"cannot run {argv[0]}: {exc}") from exc
+
+
+COMMANDS["run"] = cmd_run
+COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
+COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
+
+
+def _build_parser(prog: str) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=prog, description="solo development tools")
+    parser.add_argument("--version", action="version", version=f"solo {VERSION}")
+    sub = parser.add_subparsers(dest="command", metavar="<command>")
+    sub.add_parser("next-id", help="print the next free item id")
+    p = sub.add_parser("list", help="list items (todo and ready by default)")
+    p.add_argument("--status", action="append", choices=STATUSES)
+    p.add_argument("--priority", action="append", choices=PRIORITIES)
+    p.add_argument("--unblocked", action="store_true", help="hide blocked items")
+    p.add_argument("--depends-on", metavar="ID", help="items that depend on ID")
+    p.add_argument("--all", action="store_true", help="include done and dropped")
+    p = sub.add_parser("show", help="show one item")
+    p.add_argument("id")
+    p = sub.add_parser("set", help="set one front matter key of an item")
+    p.add_argument("id")
+    p.add_argument("key")
+    p.add_argument("value")
+    p = sub.add_parser("check", help="mark an acceptance criterion")
+    p.add_argument("id")
+    p.add_argument("number", type=int)
+    p = sub.add_parser("run", help="run the configured build, test or lint command")
+    p.add_argument("name", choices=COMMAND_NAMES)
+    sub.add_parser("lint", help="check the items and the config")
+    sub.add_parser("pending", help="unchecked (manual) criteria of done items")
+    sub.add_parser("stats", help="count items per status and priority")
+    return parser
+
+
+def main(argv: list[str] | None = None, prog: str = "deskil solo") -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    parser = _build_parser(prog)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:  # argparse exits on --version, -h and usage errors
+        return exc.code if isinstance(exc.code, int) else 2
+    if args.command is None:
+        parser.print_usage(sys.stderr)
+        return 2
+    try:
+        return COMMANDS[args.command](args)
+    except SoloError as exc:
+        sys.stderr.write(f"solo: {exc}\n")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,159 @@
+"""solo_config: locate and read .solo/config.toml."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+CONFIG_PATH = Path(".solo") / "config.toml"
+COMMAND_NAMES = ("build", "test", "lint")
+
+LOOP_DEFAULTS: dict[str, object] = {
+    "max_items": 10,
+    "max_open_prs": 3,
+    "max_consecutive_failures": 3,
+    "min_remaining_5h": 20,
+    "min_remaining_weekly": 20,
+    "merge_method": "squash",
+    "update_wiki": False,
+    "state_dir": "",
+}
+
+# section -> allowed keys
+KNOWN_KEYS: dict[str, set[str]] = {
+    "project": {"id_prefix", "backlog_dir"},
+    "docs": {"language"},
+    "env": {"image", "prefix"},
+    "commands": set(COMMAND_NAMES),
+    "loop": set(LOOP_DEFAULTS),
+}
+
+
+class SoloError(Exception):
+    """A user-facing error. The CLI prints it as `solo: <message>` without a traceback."""
+
+
+@dataclass
+class Command:
+    run: str
+    image: str | None = None
+
+
+@dataclass
+class Config:
+    root: Path
+    id_prefix: str = "B"
+    backlog_dir: Path = Path("docs/backlog")
+    language: str = "ja"
+    image: str | None = None
+    prefix: list[str] | None = None
+    commands: dict[str, Command] = field(default_factory=dict)
+    loop: dict[str, object] = field(default_factory=dict)
+
+
+def find_root(start: Path) -> Path:
+    """The nearest directory at or above `start` that holds `.solo/config.toml`."""
+    start = start.resolve()
+    for d in (start, *start.parents):
+        if (d / CONFIG_PATH).is_file():
+            return d
+    raise SoloError("not initialized: run the init skill (no .solo/config.toml found)")
+
+
+def _read(root: Path) -> tuple[dict, list[str]]:
+    try:
+        text = (root / CONFIG_PATH).read_text(encoding="utf-8")
+        return tomllib.loads(text), []
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return {}, [f"cannot read {CONFIG_PATH}: {exc}"]
+
+
+def _is_str_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _problems(raw: dict) -> list[str]:
+    out: list[str] = []
+    for section, table in raw.items():
+        if section not in KNOWN_KEYS:
+            out.append(f"unknown section: [{section}]")
+            continue
+        if not isinstance(table, dict):
+            out.append(f"{section} must be a table")
+            continue
+        for key in table:
+            if key not in KNOWN_KEYS[section]:
+                out.append(f"unknown key: {section}.{key}")
+    project = raw.get("project", {})
+    if isinstance(project, dict):
+        prefix = project.get("id_prefix", "B")
+        if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z]+", prefix):
+            out.append("project.id_prefix must be upper-case letters")
+        if not isinstance(project.get("backlog_dir", ""), str):
+            out.append("project.backlog_dir must be a string")
+    docs = raw.get("docs", {})
+    if isinstance(docs, dict) and not isinstance(docs.get("language", ""), str):
+        out.append("docs.language must be a string")
+    env = raw.get("env", {})
+    if isinstance(env, dict):
+        if "image" in env and not isinstance(env["image"], str):
+            out.append("env.image must be a string")
+        if "prefix" in env and not _is_str_list(env["prefix"]):
+            out.append("env.prefix must be a list of strings")
+        if "image" in env and "prefix" in env:
+            out.append("env.image and env.prefix cannot both be set")
+    commands = raw.get("commands", {})
+    if isinstance(commands, dict):
+        for name, value in commands.items():
+            if name not in COMMAND_NAMES:
+                continue
+            if isinstance(value, str):
+                continue
+            if (
+                isinstance(value, dict)
+                and isinstance(value.get("run"), str)
+                and set(value) <= {"run", "image"}
+                and isinstance(value.get("image", ""), str)
+            ):
+                continue
+            out.append(
+                f'commands.{name} must be a string or {{ run = "...", image = "..." }}'
+            )
+    loop = raw.get("loop", {})
+    if isinstance(loop, dict):
+        for key, default in LOOP_DEFAULTS.items():
+            if key in loop and type(loop[key]) is not type(default):
+                out.append(f"loop.{key} must be {type(default).__name__}")
+    return out
+
+
+def config_problems(root: Path) -> list[str]:
+    raw, problems = _read(root)
+    return problems or _problems(raw)
+
+
+def load_config(root: Path) -> Config:
+    raw, problems = _read(root)
+    problems = problems or _problems(raw)
+    if problems:
+        raise SoloError("; ".join(problems))
+    project = raw.get("project", {})
+    env = raw.get("env", {})
+    commands: dict[str, Command] = {}
+    for name, value in raw.get("commands", {}).items():
+        if isinstance(value, str):
+            commands[name] = Command(value, None)
+        else:
+            commands[name] = Command(value["run"], value.get("image"))
+    return Config(
+        root=root,
+        id_prefix=project.get("id_prefix", "B"),
+        backlog_dir=root / project.get("backlog_dir", "docs/backlog"),
+        language=raw.get("docs", {}).get("language", "ja"),
+        image=env.get("image"),
+        prefix=env.get("prefix"),
+        commands=commands,
+        loop={**LOOP_DEFAULTS, **raw.get("loop", {})},
+    )

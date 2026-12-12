@@ -1,0 +1,70 @@
+"""Locating and validating .solo/config.toml."""
+
+from pathlib import Path
+
+import pytest
+import solo_config as sc
+
+
+def write_config(root: Path, text: str) -> None:
+    (root / ".solo").mkdir(exist_ok=True)
+    (root / ".solo" / "config.toml").write_text(text, encoding="utf-8")
+
+
+def test_find_root_walks_up(tmp_path):
+    write_config(tmp_path, "")
+    sub = tmp_path / "a" / "b"
+    sub.mkdir(parents=True)
+    assert sc.find_root(sub) == tmp_path
+
+
+def test_find_root_missing_message(tmp_path):
+    with pytest.raises(sc.SoloError, match="not initialized"):
+        sc.find_root(tmp_path)
+
+
+def test_config_defaults(tmp_path):
+    write_config(tmp_path, "")
+    cfg = sc.load_config(tmp_path)
+    assert cfg.id_prefix == "B"
+    assert cfg.backlog_dir == tmp_path / "docs/backlog"
+    assert cfg.language == "ja"
+    assert cfg.commands == {}
+    assert cfg.image is None and cfg.prefix is None
+    assert cfg.loop["max_items"] == 10
+
+
+def test_config_commands_both_forms(tmp_path):
+    write_config(
+        tmp_path,
+        '[env]\nimage = "golang:1.25"\n[commands]\nbuild = "go build ./..."\n'
+        'lint = { run = "golangci-lint run", image = "golangci/golangci-lint:v2" }\n',
+    )
+    cfg = sc.load_config(tmp_path)
+    assert cfg.image == "golang:1.25"
+    assert cfg.commands["build"] == sc.Command("go build ./...", None)
+    assert cfg.commands["lint"] == sc.Command(
+        "golangci-lint run", "golangci/golangci-lint:v2"
+    )
+
+
+def test_image_and_prefix_together_is_an_error(tmp_path):
+    write_config(tmp_path, '[env]\nimage = "x"\nprefix = ["docker", "run"]\n')
+    assert any("image" in p for p in sc.config_problems(tmp_path))
+    with pytest.raises(sc.SoloError):
+        sc.load_config(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[nope]\nx = 1\n",
+        '[project]\nid_prefix = "b1"\n',
+        "[commands]\nbuild = 3\n",
+        "[loop]\nmax_items = 'ten'\n",
+        "[project\n",
+    ],
+)
+def test_bad_config_is_reported(tmp_path, text):
+    write_config(tmp_path, text)
+    assert sc.config_problems(tmp_path)

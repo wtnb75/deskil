@@ -8,6 +8,7 @@ Claude Code plugin marketplace.
 /plugin marketplace add wtnb75/deskil
 /plugin install deskil@deskil
 /plugin install deskil-dev@deskil
+/plugin install solo@deskil
 /plugin install deskil-panel@deskil
 ```
 
@@ -54,6 +55,7 @@ plugins/<name>/
 |---|---|
 | `deskil` | Skills for writing, reviewing, debugging, optimizing and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-optimize`, `flow-convert`, `flow-export`). |
 | `deskil-dev` | Skills for the backlog workflow, each written as a flow: `add`, `prio`, `decide`, `impl`. |
+| `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Only `init` exists so far. |
 | `deskil-panel` | A pane showing where the flow runs of the session are (see [Progress panel](#progress-panel)). |
 | `feature-a` | Sample plugin. Includes `review-loop`, a skill written as a flow. |
 | `feature-b` | Sample plugin that uses the shared script. |
@@ -190,6 +192,28 @@ uv run backlog.py archive <ID> --done [--pr <N>]       # or --dropped; moves the
 ```
 
 The file defaults to `docs/BACKLOG.md`, searched upward from the working directory up to the git root (override with `--file`, which skips the search). Writes are refused when they would add a lint problem.
+
+## Solo development
+
+`solo` is the backlog workflow of `deskil-dev` made portable: it does not assume this repository's tools,
+language or layout. Run the `init` skill once in a project. It writes `.solo/config.toml` (how to build,
+test and lint; an optional container) and migrates an existing backlog into one file per item under
+`docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
+`## Acceptance`). Only `init` exists so far; the other skills and the loop come in later stages.
+
+The `deskil solo` command (update `deskil` first; `deskil solo --version` succeeds when it is new enough):
+
+```
+deskil solo next-id                  # next free id; also looks at origin branches
+deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all]
+deskil solo show <ID>
+deskil solo stats
+deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
+deskil solo check <ID> <number>      # mark an acceptance criterion
+deskil solo pending                  # unchecked (manual) criteria of done items
+deskil solo lint                     # items and config; exit 1 on problems
+deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)
+```
 
 ## Development
 

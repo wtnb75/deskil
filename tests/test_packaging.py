@@ -62,3 +62,12 @@ def test_install_and_run_outside_the_repo(tmp_path):
     assert not (work / "x.toml").read_text(encoding="utf-8").startswith("#:schema")
     lint = run(deskil, "flow", "lint", "x.toml")
     assert (lint.returncode, lint.stdout) == (0, "")
+
+
+@pytest.mark.parametrize(
+    "name", ["solo", "solo_config", "solo_items", "solo_lint", "solo_gitids"]
+)
+def test_solo_modules_are_packaged(name):
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert name in data["tool"]["setuptools"]["py-modules"]
+    assert (ROOT / "shared" / "flow" / f"{name}.py").is_file()
