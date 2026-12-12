@@ -158,3 +158,9 @@ def test_cli_set_keeps_crlf_on_disk(project):
     data = project.read_bytes()
     assert b"\r\n" in data and b"\n" not in data.replace(b"\r\n", b"")
     assert b'priority = "P1"' in data and b"- [x] first" in data
+
+
+def test_cli_write_keeps_the_file_mode(project):
+    project.chmod(0o644)
+    assert solo.main(["set", "B-001", "priority", "P1"]) == 0
+    assert project.stat().st_mode & 0o777 == 0o644
