@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -219,6 +220,25 @@ def cmd_loop(args: argparse.Namespace) -> int:
 
 
 COMMANDS["loop"] = cmd_loop
+
+
+def cmd_statusline(args: argparse.Namespace) -> int:
+    """Save the rate limits from the status line input, then run the wrapped command (if any)."""
+    text = sys.stdin.read()
+    solo_loop.save_rate_limits(text, time.time())
+    cmd = [c for c in (args.cmd or [])]
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        return 0
+    try:
+        return subprocess.run(cmd, input=text, text=True, check=False).returncode
+    except OSError as exc:
+        sys.stderr.write(f"solo: cannot run {cmd[0]}: {exc}\n")
+        return 1
+
+
+COMMANDS["statusline"] = cmd_statusline
 COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -257,6 +277,12 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     lsub.add_parser("start", help="create a run record (refuses on a dirty tree)")
     q = lsub.add_parser("report", help="print what a run did")
     q.add_argument("--run", metavar="ID", help="default: the latest run")
+    p = sub.add_parser(
+        "statusline", help="save the rate limits from the status line input"
+    )
+    p.add_argument(
+        "cmd", nargs=argparse.REMAINDER, help="-- <command>: the status line to wrap"
+    )
     p = sub.add_parser("run", help="run the configured build, test or lint command")
     p.add_argument("name", choices=COMMAND_NAMES)
     sub.add_parser("lint", help="check the items and the config")

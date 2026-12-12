@@ -195,3 +195,84 @@ def report(cfg: Config, run: LoopRun) -> str:
         lines.append("unchecked (manual) conditions:")
         lines += [f"  {i.id} #{c.index}: {c.text}" for i, c in pending]
     return "\n".join(lines)
+
+
+# --- rate limits (from the status line input) ---
+
+RATE_LIMIT_MAX_AGE = 1800  # seconds; an older reading is not trusted
+WINDOWS = ("five_hour", "seven_day")
+
+
+@dataclass
+class Remaining:
+    five_hour: float | None  # percent left
+    seven_day: float | None
+    warning: str | None = None
+
+
+def rate_limits_path() -> Path:
+    env = os.environ.get("SOLO_CACHE_DIR")
+    if env:
+        return Path(env) / "rate-limits.json"
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".cache"
+    return base / "deskil" / "solo" / "rate-limits.json"
+
+
+def save_rate_limits(stdin_text: str, now: float) -> bool:
+    """Store the `rate_limits` of a status line input. False (and no file) when it has none."""
+    try:
+        data = json.loads(stdin_text)
+    except ValueError:
+        return False
+    limits = data.get("rate_limits") if isinstance(data, dict) else None
+    if not isinstance(limits, dict):
+        return False
+    path = rate_limits_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".rl-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"saved_at": now, "rate_limits": limits}, f)
+        os.replace(tmp, path)
+    except OSError:
+        return False
+    return True
+
+
+def read_remaining(now: float) -> Remaining:
+    """The percent left per window; None (with a warning) when unknown, missing or stale."""
+    path = rate_limits_path()
+    if not path.is_file():
+        return Remaining(
+            None, None, "no rate limit reading yet (see `deskil solo statusline`)"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        saved_at = float(data["saved_at"])
+        limits = data["rate_limits"]
+        if not isinstance(limits, dict):
+            raise TypeError("rate_limits")
+    except (OSError, ValueError, KeyError, TypeError):
+        return Remaining(None, None, f"rate limit reading is unreadable: {path}")
+    if now - saved_at > RATE_LIMIT_MAX_AGE:
+        return Remaining(
+            None, None, "rate limit reading is stale (older than 30 minutes)"
+        )
+    left: dict[str, float | None] = {}
+    missing = []
+    for window in WINDOWS:
+        used = (
+            (limits.get(window) or {}).get("used_percentage")
+            if isinstance(limits.get(window), dict)
+            else None
+        )
+        if isinstance(used, (int, float)) and not isinstance(used, bool):
+            left[window] = round(100.0 - float(used), 1)
+        else:
+            left[window] = None
+            missing.append(window)
+    warning = (
+        f"rate limit reading has no value for {', '.join(missing)}" if missing else None
+    )
+    return Remaining(left["five_hour"], left["seven_day"], warning)
