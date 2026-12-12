@@ -80,7 +80,7 @@ def test_flow_lints_clean(skill, tmp_path):
 
 @pytest.mark.parametrize("skill", PRESENT)
 def test_flow_does_not_use_run(skill):
-    assert not re.search(r"^\s*run\s*=", flow_path(skill).read_text(), re.M)
+    assert not re.search(r"^\s*run\s*=", flow_path(skill).read_text(), re.MULTILINE)
 
 
 @pytest.mark.parametrize("skill", PRESENT)
