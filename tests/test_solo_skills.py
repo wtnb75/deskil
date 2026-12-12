@@ -240,20 +240,20 @@ IMPL_MIDDLE = [
 
 @IMPL
 def test_impl_happy_path(tmp_path):
-    out = path_of("impl", ["found", "clean", "pass", "not_fixed"], tmp_path)
+    out = path_of("impl", ["found", "clean", "ok", "pass", "not_fixed"], tmp_path)
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
 
 
 @IMPL
 def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
-    out = path_of("impl", ["found", "include", "pass", "not_fixed"], tmp_path)
+    out = path_of("impl", ["found", "include", "ok", "pass", "not_fixed"], tmp_path)
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
 
 
 @IMPL
 def test_impl_can_publish_first(tmp_path):
     out = path_of(
-        "impl", ["found", "publish_first", "ok", "pass", "not_fixed"], tmp_path
+        "impl", ["found", "publish_first", "ok", "ok", "pass", "not_fixed"], tmp_path
     )
     assert out[:4] == ["pick", "check_unpublished", "publish_now", "prepare"]
     out = path_of("impl", ["found", "publish_first", "failed"], tmp_path)
@@ -267,7 +267,7 @@ def test_impl_none_ready(tmp_path):
 
 @IMPL
 def test_impl_test_failures_end_in_report_fail(tmp_path):
-    out = path_of("impl", ["found", "clean", "fail", "fail", "fail"], tmp_path)
+    out = path_of("impl", ["found", "clean", "ok", "fail", "fail", "fail"], tmp_path)
     assert out[-1] == "report_fail" and out.count("fix") == 2
     assert "open_pr" not in out
 
@@ -275,9 +275,60 @@ def test_impl_test_failures_end_in_report_fail(tmp_path):
 @IMPL
 def test_impl_fixing_a_review_finding_verifies_again(tmp_path):
     out = path_of(
-        "impl", ["found", "clean", "pass", "fixed", "pass", "not_fixed"], tmp_path
+        "impl", ["found", "clean", "ok", "pass", "fixed", "pass", "not_fixed"], tmp_path
     )
     assert out.count("verify") == 2 and out[-1] == "report"
+
+
+@IMPL
+def test_impl_insufficient_spec_ends_in_report_insufficient(tmp_path):
+    out = path_of("impl", ["found", "clean", "insufficient"], tmp_path)
+    assert out[-1] == "report_insufficient"
+    assert "implement" not in out and "open_pr" not in out
+
+
+@IMPL
+def test_impl_declares_the_loop_arguments():
+    import tomllib
+
+    args = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["args"]
+    assert args["mode"]["default"] == "interactive"
+    assert args["item"]["default"] == ""
+
+
+@IMPL
+def test_impl_loop_mode_never_asks_and_reports_machine_readable_lines():
+    text = flow_path("impl").read_text(encoding="utf-8")
+    assert "{{arg.mode}}" in text and "{{arg.item}}" in text
+    assert "never ask" in text.lower()
+    assert "PR: <url>" in text and "FAILED: <reason>" in text
+
+
+@IMPL
+def test_impl_start_arguments_reach_the_prompts(tmp_path):
+    res = run_flow(
+        "start",
+        flow_path("impl"),
+        "--state-dir",
+        tmp_path / "runs",
+        "--arg",
+        "mode=loop",
+        "--arg",
+        "item=B-012",
+        cwd=tmp_path,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "Mode: loop. Item argument: `B-012`." in res.stdout
+    assert "{{arg." not in res.stdout
+
+
+@IMPL
+def test_impl_start_without_arguments_is_interactive(tmp_path):
+    res = run_flow(
+        "start", flow_path("impl"), "--state-dir", tmp_path / "runs", cwd=tmp_path
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "Mode: interactive." in res.stdout
 
 
 @IMPL
