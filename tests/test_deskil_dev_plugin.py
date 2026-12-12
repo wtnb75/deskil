@@ -590,6 +590,10 @@ def test_run_target_exists(skill, state, args):
     assert Path(target).resolve().is_file()
 
 
+@pytest.mark.skipif(
+    not (ROOT / "docs" / "BACKLOG.md").exists(),
+    reason="this repository moved its backlog to docs/backlog (solo)",
+)
 @pytest.mark.parametrize(("skill", "state", "args"), RUN_STATES)
 def test_run_commands_work_in_the_project(skill, state, args):
     argv = [

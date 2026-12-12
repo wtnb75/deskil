@@ -1,0 +1,10 @@
+[project]
+id_prefix = "B"
+backlog_dir = "docs/backlog"
+
+[docs]
+language = "ja"
+
+[commands]
+test = "task test"
+lint = "task lint && task lint-flow"
