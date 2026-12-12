@@ -154,3 +154,69 @@ def test_prio_revision_limit_applies_nothing(tmp_path):
 def test_prio_lint_failures_end_in_report_fail(tmp_path):
     out = path_of("prio", ["approved", "errors", "errors", "errors"], tmp_path)
     assert out[-1] == "report_fail" and out.count("fix_prio") == 2
+
+
+# --- refine --------------------------------------------------------------------
+
+REFINE = pytest.mark.skipif("refine" not in PRESENT, reason="refine is not written yet")
+REFINE_HEAD = ["pick", "investigate", "options"]
+
+
+@REFINE
+def test_refine_ready_dropped_and_deferred_paths(tmp_path):
+    assert path_of("refine", ["found", "ready", "done", "ok"], tmp_path) == [
+        *REFINE_HEAD,
+        "record",
+        "write_ready",
+        "record",
+        "lint",
+        "report",
+    ]
+    out = path_of("refine", ["found", "dropped", "done", "ok"], tmp_path)
+    assert "write_dropped" in out and out[-1] == "report"
+    out = path_of("refine", ["found", "defer", "done", "ok"], tmp_path)
+    assert "write_deferred" in out and out[-1] == "report"
+
+
+@REFINE
+def test_refine_none_found(tmp_path):
+    assert path_of("refine", ["none"], tmp_path) == ["pick", "report_none"]
+
+
+@REFINE
+def test_refine_mixed_outcomes_are_recorded_one_by_one(tmp_path):
+    out = path_of(
+        "refine", ["found", "ready", "dropped", "defer", "done", "ok"], tmp_path
+    )
+    assert out[3:] == [
+        "record",
+        "write_ready",
+        "record",
+        "write_dropped",
+        "record",
+        "write_deferred",
+        "record",
+        "lint",
+        "report",
+    ]
+
+
+@REFINE
+def test_refine_lint_failures_end_in_report_fail(tmp_path):
+    out = path_of(
+        "refine", ["found", "ready", "done", "errors", "errors", "errors"], tmp_path
+    )
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+
+
+@REFINE
+def test_refine_record_limit_has_its_own_ending(tmp_path):
+    out = path_of("refine", ["found", *["ready"] * 200], tmp_path)
+    assert out.count("record") == 200 and out[-1] == "report_record_limit"
+
+
+@REFINE
+def test_refine_teaches_the_acceptance_format():
+    text = flow_path("refine").read_text(encoding="utf-8")
+    assert "## Acceptance" in text and "(manual)" in text
+    assert "deskil solo set" in text
