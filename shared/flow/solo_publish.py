@@ -6,6 +6,7 @@ uncommitted work of the main working tree are never touched. `cfg.root` must be 
 
 from __future__ import annotations
 
+import datetime
 import os
 import shutil
 import subprocess
@@ -151,14 +152,26 @@ def prepare_worktree(cfg: Config, base: str, stamp: str) -> Path:
 def apply_changes(cfg: Config, wt: Path, changes: list[Change]) -> None:
     """Copy added and modified files byte for byte; delete the deleted ones."""
     for c in changes:
+        _refuse_symlinked_parents(wt, c.path)
         dest = wt / c.path
         if c.kind == "delete":
             dest.unlink(missing_ok=True)
             continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
         src = cfg.root / c.path
+        if src.is_symlink():
+            raise SoloError(f"refusing to publish a symlink: {c.path}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
         shutil.copymode(src, dest)
+
+
+def _refuse_symlinked_parents(wt: Path, rel: str) -> None:
+    """Stop before a write or delete could go through a symlink out of the worktree."""
+    current = wt
+    for part in PurePosixPath(rel).parts:
+        current = current / part
+        if current.is_symlink():
+            raise SoloError(f"refusing to write through a symlink: {rel}")
 
 
 def commit_and_push(wt: Path, branch: str, title: str) -> None:
@@ -170,3 +183,122 @@ def commit_and_push(wt: Path, branch: str, title: str) -> None:
 
 def cleanup(cfg: Config, wt: Path) -> None:
     _remove_worktree(cfg, wt)
+
+
+class PublishConflict(SoloError):
+    """The same path changed on the default branch (or the merge hit a conflict)."""
+
+
+@dataclass
+class PublishResult:
+    pr_url: str
+    branch: str
+    files: list[str]
+    synced: bool  # the working tree was brought up to the merged state
+
+
+def _gh_path() -> str | None:
+    return shutil.which("gh")
+
+
+def _gh(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["gh", *args], cwd=root, capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        raise SoloError(f"cannot run gh: {exc}") from exc
+
+
+def _gh_error(res: subprocess.CompletedProcess[str]) -> str:
+    lines = (res.stderr or res.stdout).strip().splitlines()
+    return lines[0] if lines else f"exit code {res.returncode}"
+
+
+def _sync_working_tree(cfg: Config, changes: list[Change], default: str) -> bool:
+    """On the default branch: undo the published changes, then fast-forward to origin."""
+    current = _text(git(cfg.root, "branch", "--show-current")).strip()
+    if current != default:
+        return False
+    try:
+        for c in changes:
+            if c.kind == "add":
+                git(
+                    cfg.root,
+                    "rm",
+                    "-f",
+                    "--cached",
+                    "-q",
+                    "--ignore-unmatch",
+                    "--",
+                    c.path,
+                )
+                (cfg.root / c.path).unlink(missing_ok=True)
+            else:
+                git(cfg.root, "checkout", "HEAD", "--", c.path)
+        git(cfg.root, "fetch", "origin")
+        git(cfg.root, "merge", "--ff-only", f"origin/{default}")
+    except SoloError:
+        return False
+    return True
+
+
+def publish(
+    cfg: Config, include: list[str], title: str, now: datetime.datetime
+) -> PublishResult:
+    """Carry the allowed working tree changes to the default branch through a merged PR."""
+    if _gh_path() is None:
+        raise SoloError("gh is not installed")
+    changes = collect_changes(cfg, allowed_paths(cfg, include))
+    if not changes:
+        raise SoloError("nothing to publish")
+    default = default_branch(cfg.root)
+    base = f"origin/{default}"
+    git(cfg.root, "fetch", "origin")
+    conflicts = find_conflicts(cfg, changes, base)
+    if conflicts:
+        raise PublishConflict(
+            f"conflict: {', '.join(conflicts)} changed on {base} since this checkout"
+        )
+    stamp = now.strftime("%Y%m%d-%H%M%S")
+    branch = f"solo/backlog-{stamp}"
+    wt = prepare_worktree(cfg, base, stamp)
+    pushed = False
+    try:
+        apply_changes(cfg, wt, changes)
+        commit_and_push(wt, branch, title)
+        pushed = True
+    finally:
+        cleanup(cfg, wt)
+    try:
+        created = _gh(
+            cfg.root,
+            "pr",
+            "create",
+            "--base",
+            default,
+            "--head",
+            branch,
+            "--title",
+            title,
+            "--body",
+            f"Backlog changes carried by `deskil solo publish` ({len(changes)} file(s)).",
+        )
+        if created.returncode != 0:
+            raise SoloError(f"gh pr create failed: {_gh_error(created)}")
+        url = created.stdout.strip().splitlines()[-1]
+    except SoloError:
+        if pushed:
+            git(cfg.root, "push", "origin", "--delete", branch, check=False)
+        raise
+    number = url.rstrip("/").rsplit("/", 1)[-1]
+    method = str(cfg.loop.get("merge_method", "squash"))
+    merged = _gh(cfg.root, "pr", "merge", number, f"--{method}", "--delete-branch")
+    if merged.returncode != 0:
+        reason = _gh_error(merged)
+        if "conflict" in (merged.stderr + merged.stdout).lower():
+            _gh(cfg.root, "pr", "close", number, "--delete-branch")
+            raise PublishConflict(f"conflict: the merge of {url} failed: {reason}")
+        raise SoloError(f"merge failed ({reason}); the pull request is kept: {url}")
+    synced = _sync_working_tree(cfg, changes, default)
+    return PublishResult(url, branch, [c.path for c in changes], synced)

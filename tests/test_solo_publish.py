@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import solo
 import solo_config as sc
 import solo_publish as sp
 
@@ -173,3 +174,159 @@ def test_stale_worktrees_are_removed_on_prepare(repo):
     sp.cleanup(repo.cfg, new)
     assert not new.exists()
     assert "publish-" not in git(repo.work, "worktree", "list")
+
+
+def test_apply_refuses_a_symlink_source(repo, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("secret\n", encoding="utf-8")
+    (repo.work / "docs/backlog/B-002.md").symlink_to(secret)
+    wt = sp.prepare_worktree(repo.cfg, "origin/main", "20261212-000003")
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sp.apply_changes(repo.cfg, wt, changes_for(repo))
+    assert not (wt / "docs/backlog/B-002.md").exists()
+    sp.cleanup(repo.cfg, wt)
+
+
+def test_apply_refuses_to_write_through_a_symlinked_directory(repo, tmp_path):
+    (repo.work / "docs/backlog/B-002.md").write_text(ITEM, encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    wt = sp.prepare_worktree(repo.cfg, "origin/main", "20261212-000004")
+    for f in (wt / "docs/backlog").iterdir():
+        f.unlink()
+    (wt / "docs/backlog").rmdir()
+    (wt / "docs/backlog").symlink_to(outside)
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sp.apply_changes(repo.cfg, wt, changes_for(repo))
+    assert list(outside.iterdir()) == []
+    sp.cleanup(repo.cfg, wt)
+
+
+# --- publish end to end (a fake gh) ---
+
+
+def origin_branches(repo) -> list[str]:
+    out = git(repo.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+    return out.split()
+
+
+def worktree_dirs(repo) -> list[str]:
+    cache = repo.work / ".solo" / "cache"
+    return [p.name for p in cache.glob("publish-*")] if cache.is_dir() else []
+
+
+def add_local_item(repo, name="B-002.md", text=ITEM) -> None:
+    (repo.work / "docs/backlog" / name).write_text(text, encoding="utf-8")
+
+
+def test_publish_happy_path_on_default_branch(repo, fake_gh, monkeypatch, capsys):
+    monkeypatch.chdir(repo.work)
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert "https://github.com/o/r/pull/7" in capsys.readouterr().out
+    create, merge = fake_gh.calls()
+    assert create[:2] == ["pr", "create"]
+    assert create[create.index("--base") + 1] == "main"
+    assert create[create.index("--head") + 1].startswith("solo/backlog-")
+    assert create[create.index("--title") + 1] == "solo: update backlog"
+    assert merge == ["pr", "merge", "7", "--squash", "--delete-branch"]
+    assert git(repo.work, "status", "--porcelain") == ""
+    assert git(repo.work, "ls-files", "docs/backlog/B-002.md").strip()
+    assert worktree_dirs(repo) == []
+
+
+def test_publish_on_another_branch_keeps_the_diff_and_says_so(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    git(repo.work, "switch", "-c", "solo/B-009")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert "note: your working tree still shows" in capsys.readouterr().out
+    assert (repo.work / "docs/backlog/B-002.md").is_file()
+    assert git(repo.work, "branch", "--show-current").strip() == "solo/B-009"
+
+
+def test_publish_uses_configured_merge_method(repo, fake_gh, monkeypatch):
+    monkeypatch.chdir(repo.work)
+    (repo.work / ".solo/config.toml").write_text(
+        '[loop]\nmerge_method = "rebase"\n', encoding="utf-8"
+    )
+    assert solo.main(["publish"]) == 0
+    assert fake_gh.calls()[1][3] == "--rebase"
+
+
+def test_publish_nothing_to_publish_exits_1_without_pr(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["publish"]) == 1
+    assert "nothing to publish" in capsys.readouterr().err
+    assert fake_gh.calls() == []
+
+
+def test_publish_conflict_exits_3_and_leaves_no_branch_or_worktree(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    add_local_item(repo)
+    push_to_main(repo, "B-002.md", ITEM + "other\n")
+    assert solo.main(["publish"]) == 3
+    assert "conflict: docs/backlog/B-002.md" in capsys.readouterr().err
+    assert origin_branches(repo) == ["main"]
+    assert worktree_dirs(repo) == []
+    assert fake_gh.calls() == []
+
+
+def test_publish_merge_conflict_closes_the_pr_and_exits_3(repo, fake_gh, monkeypatch):
+    monkeypatch.chdir(repo.work)
+    monkeypatch.setenv("FAKE_GH_MERGE", "conflict")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 3
+    assert ["pr", "close", "7", "--delete-branch"] in fake_gh.calls()
+    assert origin_branches(repo) == ["main"]
+    assert worktree_dirs(repo) == []
+
+
+def test_publish_protected_merge_keeps_the_pr_and_exits_1(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    monkeypatch.setenv("FAKE_GH_MERGE", "protected")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 1
+    assert not any(c[:2] == ["pr", "close"] for c in fake_gh.calls())
+    assert "pull/7" in capsys.readouterr().err
+    assert any(b.startswith("solo/backlog-") for b in origin_branches(repo))
+
+
+def test_publish_without_gh_fails_cleanly(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo.work)
+    monkeypatch.setattr(sp, "_gh_path", lambda: None)
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 1
+    assert "gh is not installed" in capsys.readouterr().err
+    assert origin_branches(repo) == ["main"]
+    assert worktree_dirs(repo) == []
+
+
+def test_publish_without_origin_fails_cleanly(tmp_path, fake_gh, monkeypatch, capsys):
+    git(tmp_path, "init", "-b", "main")
+    (tmp_path / ".solo").mkdir()
+    (tmp_path / ".solo/config.toml").write_text("", encoding="utf-8")
+    (tmp_path / "docs/backlog").mkdir(parents=True)
+    (tmp_path / "docs/backlog/B-001.md").write_text(ITEM, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert solo.main(["publish"]) == 1
+    assert "default branch" in capsys.readouterr().err
+
+
+def test_publish_include_moves_extra_files(repo, fake_gh, monkeypatch, capsys):
+    monkeypatch.chdir(repo.work)
+    (repo.work / "CLAUDE.md").write_text("rules\n", encoding="utf-8")
+    assert solo.main(["publish"]) == 1  # not carried without --include
+    capsys.readouterr()
+    assert solo.main(["publish", "--include", "CLAUDE.md"]) == 0
+    assert "CLAUDE.md" in git(repo.origin, "ls-tree", "--name-only", "main")
+    assert solo.main(["publish", "--include", "../x"]) == 1
+    assert "outside" in capsys.readouterr().err
