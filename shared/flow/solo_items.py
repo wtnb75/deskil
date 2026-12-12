@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime
+import json
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -154,7 +156,8 @@ def load_items(backlog_dir: Path, id_prefix: str) -> list[Item]:
     name_re = re.compile(rf"^{re.escape(id_prefix)}-\d{{3,}}\.md$")
     paths = [p for p in backlog_dir.iterdir() if p.is_file() and name_re.match(p.name)]
     paths.sort(key=lambda p: int(p.stem.rsplit("-", 1)[1]))
-    return [parse_item(p, p.read_text(encoding="utf-8")) for p in paths]
+    # bytes, not read_text: universal newlines would hide CRLF and `set` would rewrite it
+    return [parse_item(p, p.read_bytes().decode("utf-8")) for p in paths]
 
 
 def find_item(items: list[Item], item_id: str) -> Item:
@@ -168,3 +171,90 @@ def blocked_by(items: list[Item], item: Item) -> list[str]:
     """The dependencies of `item` that are not `done` (a missing item counts as not done)."""
     by_id = {i.id: i for i in items}
     return [d for d in item.depends if d not in by_id or by_id[d].status != "done"]
+
+
+SETTABLE_KEYS = ("title", "status", "priority", "depends", "created", "closed")
+STATUS_VALUES = ("todo", "ready", "done", "dropped")
+PRIORITY_VALUES = ("P1", "P2", "P3")
+
+
+def _toml_string(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _render(key: str, value: str) -> str:
+    if key == "status" and value not in STATUS_VALUES:
+        raise SoloError(f"status must be one of {', '.join(STATUS_VALUES)}")
+    if key == "priority" and value not in PRIORITY_VALUES:
+        raise SoloError(f"priority must be one of {', '.join(PRIORITY_VALUES)}")
+    if key in ("created", "closed"):
+        try:
+            return datetime.date.fromisoformat(value).isoformat()
+        except ValueError:
+            raise SoloError(f"{key} must be a date (YYYY-MM-DD): {value}") from None
+    if key == "depends":
+        ids = [v.strip() for v in value.split(",") if v.strip()]
+        return "[" + ", ".join(_toml_string(v) for v in ids) + "]"
+    return _toml_string(value)
+
+
+def _join(item: Item, lines: list[str]) -> str:
+    return item.newline.join(lines)
+
+
+def _put_line(item: Item, key: str, rendered: str | None) -> str:
+    """The file text with the front matter line of `key` replaced, added, or (None) removed."""
+    lines = list(item.lines)
+    new = None if rendered is None else f"{key} = {rendered}"
+    if key in item.meta_lines:
+        idx = item.meta_lines[key] - 1
+        if new is None:
+            del lines[idx]
+        else:
+            lines[idx] = new
+    elif new is not None:
+        lines.insert(item.body_start - 1, new)  # just before the closing +++
+    return _join(item, lines)
+
+
+def set_field(item: Item, key: str, value: str, today: datetime.date) -> str:
+    """The file text with one front matter key changed. Nothing is written here.
+
+    `status` done / dropped also writes `closed` (today); todo / ready removes it.
+    """
+    if key not in SETTABLE_KEYS:
+        raise SoloError(f"unknown key: {key} (one of {', '.join(SETTABLE_KEYS)})")
+    if item.problems:
+        p = item.problems[0]
+        raise SoloError(f"{item.path.name}:{p.line}: {p.message}")
+    text = _put_line(item, key, _render(key, value))
+    if key != "status":
+        return text
+    again = parse_item(item.path, text)
+    if value in ("done", "dropped"):
+        return _put_line(again, "closed", today.isoformat())
+    return _put_line(again, "closed", None)
+
+
+def check_criterion(item: Item, number: int) -> str:
+    """The file text with the `number`-th acceptance checkbox marked."""
+    cs = criteria(item)
+    if not 1 <= number <= len(cs):
+        raise SoloError(
+            f"no acceptance criterion {number} in {item.id} (it has {len(cs)})"
+        )
+    c = cs[number - 1]
+    lines = list(item.lines)
+    lines[c.line] = re.sub(r"^- \[[ xX]\]", "- [x]", lines[c.line], count=1)
+    return _join(item, lines)
+
+
+def pending_manual(items: list[Item]) -> list[tuple[Item, Criterion]]:
+    """Unchecked `(manual)` criteria of `done` items."""
+    return [
+        (i, c)
+        for i in items
+        if i.status == "done"
+        for c in criteria(i)
+        if c.manual and not c.checked
+    ]

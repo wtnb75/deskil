@@ -6,7 +6,10 @@ Standard library only (Python 3.11+).
 from __future__ import annotations
 
 import argparse
+import datetime
+import os
 import sys
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -96,6 +99,44 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write(path: Path, text: str) -> None:
+    """Replace a file atomically, keeping line endings exactly as given."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".solo-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def cmd_set(args: argparse.Namespace) -> int:
+    _, items = _load()
+    it = solo_items.find_item(items, args.id)
+    text = solo_items.set_field(it, args.key, args.value, datetime.date.today())
+    _write(it.path, text)
+    print(f"{it.id}: {args.key} set")
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    _, items = _load()
+    it = solo_items.find_item(items, args.id)
+    text = solo_items.check_criterion(it, args.number)
+    _write(it.path, text)
+    print(f"{it.id}: criterion {args.number} checked")
+    return 0
+
+
+def cmd_pending(args: argparse.Namespace) -> int:
+    _, items = _load()
+    for it, c in solo_items.pending_manual(items):
+        print(f"{it.id}\t{c.index}\t{c.text}")
+    return 0
+
+
+COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
 
@@ -112,6 +153,14 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("--all", action="store_true", help="include done and dropped")
     p = sub.add_parser("show", help="show one item")
     p.add_argument("id")
+    p = sub.add_parser("set", help="set one front matter key of an item")
+    p.add_argument("id")
+    p.add_argument("key")
+    p.add_argument("value")
+    p = sub.add_parser("check", help="mark an acceptance criterion")
+    p.add_argument("id")
+    p.add_argument("number", type=int)
+    sub.add_parser("pending", help="unchecked (manual) criteria of done items")
     sub.add_parser("stats", help="count items per status and priority")
     return parser
 
