@@ -123,13 +123,28 @@ class FakeGh:
     def __init__(self, state: Path) -> None:
         self.state = state
 
-    def on(self, prefix: str, stdout: str = "", stderr: str = "", rc: int = 0) -> None:
+    def on(
+        self,
+        prefix: str,
+        stdout: str = "",
+        stderr: str = "",
+        rc: int = 0,
+        replace: bool = False,
+    ) -> None:
         """Answer calls that start with `prefix` (for example "pr list").
 
         Several answers for one prefix are given in order, the last one repeating.
+        `replace=True` first forgets the answers given so far for that prefix.
         """
         path = self.state / "responses.json"
         rules = json.loads(path.read_text()) if path.exists() else []
+        if replace:
+            rules = [r for r in rules if r["prefix"] != prefix]
+            counters = self.state / "counters.json"
+            if counters.exists():
+                data = json.loads(counters.read_text())
+                data.pop(prefix, None)
+                counters.write_text(json.dumps(data))
         rules.append({"prefix": prefix, "stdout": stdout, "stderr": stderr, "rc": rc})
         path.write_text(json.dumps(rules))
 

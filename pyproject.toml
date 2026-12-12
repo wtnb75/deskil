@@ -19,7 +19,7 @@ deskil = "deskil:main"
 # The modules live in shared/flow. flow.schema.json is not shipped: outside this repository
 # `flow new` writes no `#:schema` line, so an installed command has no use for it.
 package-dir = {"" = "shared/flow"}
-py-modules = ["deskil", "flow", "usage", "timeline", "solo", "solo_config", "solo_items", "solo_lint", "solo_gitids", "solo_publish", "solo_loop"]
+py-modules = ["deskil", "flow", "usage", "timeline", "solo", "solo_config", "solo_items", "solo_lint", "solo_gitids", "solo_publish", "solo_loop", "solo_merge"]
 
 [tool.setuptools.dynamic]
 version = {attr = "flow.__version__"}

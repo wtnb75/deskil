@@ -162,3 +162,19 @@ def load_config(root: Path) -> Config:
         commands=commands,
         loop={**LOOP_DEFAULTS, **raw.get("loop", {})},
     )
+
+
+def build_argv(cfg: Config, name: str) -> list[str] | None:
+    """The argv that runs build / test / lint as configured, or None when it is not set."""
+    cmd = cfg.commands.get(name)
+    if cmd is None:
+        return None
+    image = cmd.image or cfg.image
+    if image:
+        return [
+            "docker", "run", "--rm", "-v", f"{cfg.root}:/work", "-w", "/work",
+            image, "sh", "-c", cmd.run,
+        ]  # fmt: skip
+    if cfg.prefix:
+        return [*cfg.prefix, "sh", "-c", cmd.run]
+    return ["sh", "-c", cmd.run]

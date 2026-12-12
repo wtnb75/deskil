@@ -20,8 +20,16 @@ import solo_gitids
 import solo_items
 import solo_lint
 import solo_loop
+import solo_merge
 import solo_publish
-from solo_config import COMMAND_NAMES, Config, SoloError, find_root, load_config
+from solo_config import (
+    COMMAND_NAMES,
+    Config,
+    SoloError,
+    build_argv,
+    find_root,
+    load_config,
+)
 
 VERSION = 1
 
@@ -158,22 +166,6 @@ def cmd_lint(args: argparse.Namespace) -> int:
 COMMANDS["lint"] = cmd_lint
 
 
-def build_argv(cfg: Config, name: str) -> list[str] | None:
-    """The argv that runs build / test / lint as configured, or None when it is not set."""
-    cmd = cfg.commands.get(name)
-    if cmd is None:
-        return None
-    image = cmd.image or cfg.image
-    if image:
-        return [
-            "docker", "run", "--rm", "-v", f"{cfg.root}:/work", "-w", "/work",
-            image, "sh", "-c", cmd.run,
-        ]  # fmt: skip
-    if cfg.prefix:
-        return [*cfg.prefix, "sh", "-c", cmd.run]
-    return ["sh", "-c", cmd.run]
-
-
 def cmd_run(args: argparse.Namespace) -> int:
     cfg = _config()
     argv = build_argv(cfg, args.name)
@@ -244,6 +236,20 @@ def cmd_statusline(args: argparse.Namespace) -> int:
 
 
 COMMANDS["statusline"] = cmd_statusline
+
+
+def cmd_merge(args: argparse.Namespace) -> int:
+    cfg = _config()
+    try:
+        url = solo_merge.merge(cfg, args.id, args.run)
+    except solo_merge.MergeRefused as exc:
+        print(exc)  # `refused: <reason>`, first line of the output
+        return 1
+    print(f"merged: {url}")
+    return 0
+
+
+COMMANDS["merge"] = cmd_merge
 COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -289,6 +295,13 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     p.add_argument(
         "cmd", nargs=argparse.REMAINDER, help="-- <command>: the status line to wrap"
+    )
+    p = sub.add_parser(
+        "merge", help="merge an implementation PR if every condition holds"
+    )
+    p.add_argument("id")
+    p.add_argument(
+        "--run", metavar="ID", help="the loop run to update (default: the latest)"
     )
     p = sub.add_parser("run", help="run the configured build, test or lint command")
     p.add_argument("name", choices=COMMAND_NAMES)

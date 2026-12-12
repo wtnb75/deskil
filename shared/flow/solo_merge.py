@@ -1,0 +1,243 @@
+"""solo_merge: check every merge condition of an implementation PR, then merge it.
+
+Conditions (all checked here, in the CLI, not left to the AI): the item is `done` and every
+non-`(manual)` acceptance condition is marked; build, test and lint pass on the PR's branch;
+CI passes (when the project has CI for pull requests); the PR can be merged. The merge is pinned
+to the commit that was checked (`--match-head-commit`).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import re
+import subprocess
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import solo_items
+import solo_loop
+import solo_publish
+from solo_config import Config, SoloError, build_argv
+
+CI_POLL = 5.0  # seconds between two looks at the checks
+CI_SETTLE = 10.0  # seconds to wait after all checks passed, for late workflows
+PULL_REQUEST_RE = re.compile(r"\bpull_request(_target)?\b")
+
+
+class MergeRefused(SoloError):
+    """A merge condition is not met. The message starts with `refused:`."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"refused: {reason}")
+
+
+def _gh(cfg: Config, *args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        raise MergeRefused(f"cannot run gh: {exc}") from exc
+
+
+def _first_line(res: subprocess.CompletedProcess[str]) -> str:
+    lines = (res.stderr or res.stdout).strip().splitlines()
+    return lines[0] if lines else f"exit code {res.returncode}"
+
+
+def _find_pr(cfg: Config, item_id: str) -> dict:
+    try:
+        prs = solo_loop.open_impl_prs(cfg)
+    except SoloError as exc:
+        raise MergeRefused(str(exc)) from exc
+    mine = [p for p in prs if p["item"] == item_id and not p.get("isDraft")]
+    if not mine:
+        raise MergeRefused(
+            f"no open pull request for {item_id} (drafts are not merged)"
+        )
+    return max(mine, key=lambda p: int(p["number"]))
+
+
+def _check_item(cfg: Config, wt: Path, item_id: str) -> None:
+    rel = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    path = wt / rel / f"{item_id}.md"
+    if not path.is_file():
+        raise MergeRefused(f"{item_id} has no item file on the pull request's branch")
+    item = solo_items.parse_item(path, path.read_bytes().decode("utf-8"))
+    if item.status != "done":
+        raise MergeRefused(
+            f"{item_id} is not done on the branch (status: {item.status})"
+        )
+    open_conditions = [
+        c for c in solo_items.criteria(item) if not c.manual and not c.checked
+    ]
+    if open_conditions:
+        numbers = ", ".join(str(c.index) for c in open_conditions)
+        raise MergeRefused(
+            f"acceptance condition(s) {numbers} of {item_id} are not marked"
+        )
+
+
+def _check_commands(cfg: Config, wt: Path) -> None:
+    # The checks come from the loop owner's config, not the branch's: a pull request
+    # cannot weaken them. They run in the branch's tree.
+    wt_cfg = dataclasses.replace(
+        cfg, root=wt, backlog_dir=wt / cfg.backlog_dir.relative_to(cfg.root)
+    )
+    for name in ("build", "test", "lint"):
+        argv = build_argv(wt_cfg, name)
+        if argv is None:
+            continue
+        try:
+            res = subprocess.run(
+                argv, cwd=wt, capture_output=True, text=True, check=False
+            )
+        except OSError as exc:
+            raise MergeRefused(f"{name} could not run: {exc}") from exc
+        if res.returncode != 0:
+            tail = (res.stdout + res.stderr).strip().splitlines()[-1:] or [""]
+            raise MergeRefused(
+                f"{name} failed on the branch (exit {res.returncode}): {tail[0]}"
+            )
+
+
+def _check_mergeable(cfg: Config, number: int, sleep: Callable[[float], None]) -> None:
+    for attempt in range(5):
+        res = _gh(
+            cfg, "pr", "view", str(number), "--json", "mergeable,mergeStateStatus"
+        )
+        if res.returncode != 0:
+            raise MergeRefused(f"cannot read the pull request: {_first_line(res)}")
+        try:
+            state = json.loads(res.stdout).get("mergeable")
+        except (ValueError, AttributeError):
+            raise MergeRefused(
+                "cannot read the pull request's mergeable state"
+            ) from None
+        if state == "MERGEABLE":
+            return
+        if state == "CONFLICTING":
+            raise MergeRefused("the pull request has conflicts with the default branch")
+        sleep(2.0)  # UNKNOWN: GitHub is still computing it
+    raise MergeRefused("GitHub could not tell whether the pull request is mergeable")
+
+
+def _ci_expected(wt: Path) -> bool:
+    flows = wt / ".github" / "workflows"
+    if not flows.is_dir():
+        return False
+    for path in [*flows.glob("*.yml"), *flows.glob("*.yaml")]:
+        if PULL_REQUEST_RE.search(path.read_text(encoding="utf-8", errors="replace")):
+            return True
+    return False
+
+
+def _read_checks(cfg: Config, number: int) -> list[dict]:
+    res = _gh(cfg, "pr", "checks", str(number), "--json", "name,bucket")
+    text = res.stdout.strip()
+    if text:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if isinstance(data, list):
+            return data
+    if "no checks reported" in res.stderr:
+        return []
+    raise MergeRefused(f"cannot read the CI status: {_first_line(res)}")
+
+
+def _wait_for_ci(
+    cfg: Config,
+    number: int,
+    sleep: Callable[[float], None],
+    now: Callable[[], float],
+) -> None:
+    start = now()
+    appear_deadline = start + int(cfg.loop["ci_appear_timeout"])
+    finish_deadline = start + int(cfg.loop["ci_timeout"])
+    seen: set[str] = set()
+    settled = False
+    while True:
+        checks = _read_checks(cfg, number)
+        if not checks:
+            if now() >= appear_deadline:
+                raise MergeRefused("CI did not start (no check was registered in time)")
+            sleep(CI_POLL)
+            continue
+        names = {c["name"] for c in checks}
+        failed = [c["name"] for c in checks if c["bucket"] in ("fail", "cancel")]
+        if failed:
+            raise MergeRefused(f"CI failed: {', '.join(sorted(failed))}")
+        pending = [c for c in checks if c["bucket"] == "pending"]
+        if pending:
+            settled = False
+        elif settled and names == seen:
+            return
+        elif not settled:
+            settled = True
+            seen = names
+            sleep(CI_SETTLE)  # a second workflow may still register
+            continue
+        else:  # new checks showed up while settling and they are done: look once more
+            seen = names
+            sleep(CI_SETTLE)
+            continue
+        if now() >= finish_deadline:
+            raise MergeRefused("CI did not finish in time")
+        sleep(CI_POLL)
+
+
+def merge(
+    cfg: Config,
+    item_id: str,
+    run_id: str | None,
+    sleep: Callable[[float], None] = time.sleep,
+    now: Callable[[], float] = time.time,
+) -> str:
+    """Merge the pull request of `item_id` if every condition holds; return its URL."""
+    pr = _find_pr(cfg, item_id)
+    branch = pr["headRefName"]
+    try:
+        solo_publish.git(cfg.root, "fetch", "origin")
+        sha = (
+            solo_publish.git(cfg.root, "rev-parse", f"origin/{branch}")
+            .stdout.decode()
+            .strip()
+        )
+        wt = solo_publish.prepare_worktree(cfg, sha, f"merge-{int(now())}")
+    except SoloError as exc:
+        raise MergeRefused(str(exc)) from exc
+    try:
+        _check_item(cfg, wt, item_id)
+        _check_commands(cfg, wt)
+        _check_mergeable(cfg, int(pr["number"]), sleep)
+        if _ci_expected(wt):
+            _wait_for_ci(cfg, int(pr["number"]), sleep, now)
+    finally:
+        solo_publish.cleanup(cfg, wt)
+    method = str(cfg.loop.get("merge_method", "squash"))
+    res = _gh(
+        cfg,
+        "pr",
+        "merge",
+        str(pr["number"]),
+        f"--{method}",
+        "--delete-branch",
+        "--match-head-commit",
+        sha,
+    )
+    if res.returncode != 0:
+        raise MergeRefused(f"the merge was not accepted: {_first_line(res)}")
+    try:
+        run = solo_loop.load_run(cfg, run_id)
+    except SoloError:
+        run = None  # merge used outside a loop run
+    if run is not None:
+        run.merged.append(item_id)
+        run.processed += 1
+        run.consecutive_failures = 0
+        solo_loop.save_run(cfg, run)
+    return str(pr["url"])
