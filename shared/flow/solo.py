@@ -15,6 +15,7 @@ from pathlib import Path
 
 import solo_gitids
 import solo_items
+import solo_lint
 from solo_config import Config, SoloError, find_root, load_config
 
 VERSION = 1
@@ -48,10 +49,10 @@ STATUSES = tuple(LIST_ORDER)
 PRIORITIES = ("P1", "P2", "P3")
 
 
-def _load() -> tuple[Config, list[solo_items.Item]]:
+def _load(warn: bool = True) -> tuple[Config, list[solo_items.Item]]:
     cfg = _config()
     items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
-    for it in items:
+    for it in items if warn else []:
         for p in it.problems:
             sys.stderr.write(f"solo: warning: {it.path.name}:{p.line}: {p.message}\n")
     return cfg, items
@@ -136,6 +137,19 @@ def cmd_pending(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_lint(args: argparse.Namespace) -> int:
+    root = find_root(Path.cwd())
+    if solo_lint.config_lint(root):
+        problems = solo_lint.config_lint(root)
+    else:
+        cfg, items = _load(warn=False)
+        problems = solo_lint.lint(root, cfg, items)
+    for line in problems:
+        print(line)
+    return 1 if problems else 0
+
+
+COMMANDS["lint"] = cmd_lint
 COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -160,6 +174,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="mark an acceptance criterion")
     p.add_argument("id")
     p.add_argument("number", type=int)
+    sub.add_parser("lint", help="check the items and the config")
     sub.add_parser("pending", help="unchecked (manual) criteria of done items")
     sub.add_parser("stats", help="count items per status and priority")
     return parser

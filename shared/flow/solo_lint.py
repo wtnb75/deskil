@@ -1,1 +1,124 @@
-"""solo_lint: filled in by later tasks."""
+"""solo_lint: format checks for backlog items and the config."""
+
+from __future__ import annotations
+
+import datetime
+import re
+from pathlib import Path
+
+from solo_config import CONFIG_PATH, Config, config_problems
+from solo_items import (
+    ACCEPTANCE_HEADING,
+    PRIORITY_VALUES,
+    STATUS_VALUES,
+    Item,
+    criteria,
+)
+
+
+def config_lint(root: Path) -> list[str]:
+    return [f"{CONFIG_PATH.as_posix()}: {m}" for m in config_problems(root)]
+
+
+def _cycles(graph: dict[str, list[str]]) -> list[list[str]]:
+    """Each dependency cycle once, as the list of its members."""
+    found: list[list[str]] = []
+    seen_sets: set[frozenset[str]] = set()
+    done: set[str] = set()
+
+    def visit(node: str, path: list[str]) -> None:
+        if node in path:
+            cycle = path[path.index(node) :]
+            key = frozenset(cycle)
+            if key not in seen_sets:
+                seen_sets.add(key)
+                found.append(cycle)
+            return
+        if node in done:
+            return
+        for nxt in graph.get(node, []):
+            if nxt in graph:
+                visit(nxt, [*path, node])
+        done.add(node)
+
+    for start in graph:
+        visit(start, [])
+    return found
+
+
+def _lint_item(item: Item, rel: str, ids: set[str]) -> list[str]:
+    out: list[str] = []
+
+    def add(line: int, msg: str) -> None:
+        out.append(f"{rel}:{line}: {msg}")
+
+    def at(key: str) -> int:
+        return item.meta_lines.get(key, 1)
+
+    for p in item.problems:
+        add(p.line, p.message)
+    if item.problems and not item.meta:
+        return out
+    title = item.meta.get("title")
+    if not isinstance(title, str) or not title.strip():
+        add(at("title"), "title must be a non-empty string")
+    status = item.status
+    if status not in STATUS_VALUES:
+        add(at("status"), f"status must be one of {', '.join(STATUS_VALUES)}")
+    if "priority" in item.meta and item.priority not in PRIORITY_VALUES:
+        add(at("priority"), f"priority must be one of {', '.join(PRIORITY_VALUES)}")
+    if status in ("todo", "ready") and "priority" not in item.meta:
+        add(1, f"priority is required for {status} items")
+    for key in ("created", "closed"):
+        if key in item.meta and not isinstance(item.meta[key], datetime.date):
+            add(at(key), f"{key} must be a date (YYYY-MM-DD)")
+    if status in ("todo", "ready") and "closed" in item.meta:
+        add(at("closed"), f"closed must not be set on a {status} item")
+    if status in ("done", "dropped") and "closed" not in item.meta:
+        add(1, f"closed is required for {status} items")
+    if "depends" in item.meta:
+        deps = item.meta["depends"]
+        if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
+            add(at("depends"), "depends must be an array of item ids")
+        else:
+            for d in deps:
+                if d == item.id:
+                    add(at("depends"), f"{item.id} depends on itself")
+                elif d not in ids:
+                    add(at("depends"), f"dependency {d} does not exist")
+    cs = criteria(item)
+    if status == "ready" and not cs:
+        add(1, f"ready items need at least one checkbox under {ACCEPTANCE_HEADING}")
+    if not cs:
+        for no in range(item.body_start, len(item.lines)):
+            line = item.lines[no]
+            variant = re.match(r"^## accept", line, re.IGNORECASE) or line.startswith(
+                "## 受け入れ"
+            )
+            if variant and line.rstrip() != ACCEPTANCE_HEADING:
+                add(no + 1, f"the heading must be exactly {ACCEPTANCE_HEADING}")
+    return out
+
+
+def lint(root: Path, config: Config, items: list[Item]) -> list[str]:
+    """Problems as `<path>:<line>: <message>`, paths relative to `root`."""
+    out = config_lint(root)
+    ids = {i.id for i in items}
+    name_re = re.compile(rf"^{re.escape(config.id_prefix)}-\d{{3,}}\.md$")
+    if config.backlog_dir.is_dir():
+        for p in sorted(config.backlog_dir.glob(f"{config.id_prefix}-*.md")):
+            if not name_re.match(p.name):
+                rel = p.relative_to(root).as_posix()
+                out.append(f"{rel}: file name must look like {config.id_prefix}-NNN.md")
+    for item in items:
+        out.extend(_lint_item(item, item.path.relative_to(root).as_posix(), ids))
+    by_id = {i.id: i for i in items}
+    graph = {i.id: i.depends for i in items}
+    for cycle in _cycles(graph):
+        first = by_id[cycle[0]]
+        rel = first.path.relative_to(root).as_posix()
+        out.append(
+            f"{rel}:{first.meta_lines.get('depends', 1)}: dependency cycle: "
+            + " -> ".join([*cycle, cycle[0]])
+        )
+    return out
