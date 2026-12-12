@@ -220,3 +220,80 @@ def test_refine_teaches_the_acceptance_format():
     text = flow_path("refine").read_text(encoding="utf-8")
     assert "## Acceptance" in text and "(manual)" in text
     assert "deskil solo set" in text
+
+
+# --- impl ----------------------------------------------------------------------
+
+IMPL = pytest.mark.skipif("impl" not in PRESENT, reason="impl is not written yet")
+IMPL_MIDDLE = [
+    "prepare",
+    "plan",
+    "implement",
+    "verify",
+    "review",
+    "acceptance",
+    "finish",
+    "open_pr",
+    "report",
+]
+
+
+@IMPL
+def test_impl_happy_path(tmp_path):
+    out = path_of("impl", ["found", "clean", "pass", "not_fixed"], tmp_path)
+    assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
+
+
+@IMPL
+def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
+    out = path_of("impl", ["found", "include", "pass", "not_fixed"], tmp_path)
+    assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
+
+
+@IMPL
+def test_impl_can_publish_first(tmp_path):
+    out = path_of(
+        "impl", ["found", "publish_first", "ok", "pass", "not_fixed"], tmp_path
+    )
+    assert out[:4] == ["pick", "check_unpublished", "publish_now", "prepare"]
+    out = path_of("impl", ["found", "publish_first", "failed"], tmp_path)
+    assert out[-1] == "report_stopped" and "prepare" not in out
+
+
+@IMPL
+def test_impl_none_ready(tmp_path):
+    assert path_of("impl", ["none"], tmp_path) == ["pick", "report_none"]
+
+
+@IMPL
+def test_impl_test_failures_end_in_report_fail(tmp_path):
+    out = path_of("impl", ["found", "clean", "fail", "fail", "fail"], tmp_path)
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+    assert "open_pr" not in out
+
+
+@IMPL
+def test_impl_fixing_a_review_finding_verifies_again(tmp_path):
+    out = path_of(
+        "impl", ["found", "clean", "pass", "fixed", "pass", "not_fixed"], tmp_path
+    )
+    assert out.count("verify") == 2 and out[-1] == "report"
+
+
+@IMPL
+def test_impl_never_merges():
+    text = flow_path("impl").read_text(encoding="utf-8")
+    assert "gh pr merge" not in text and "Never merge" in text
+
+
+@IMPL
+def test_impl_uses_the_solo_commands_and_branch_naming():
+    text = flow_path("impl").read_text(encoding="utf-8")
+    for needle in (
+        "deskil solo run",
+        "deskil solo check",
+        "deskil solo set",
+        "solo/<ID>",
+        "rejected",
+    ):
+        assert needle in text, needle
