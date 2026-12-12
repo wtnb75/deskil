@@ -286,6 +286,42 @@ def test_impl_never_merges():
     assert "gh pr merge" not in text and "Never merge" in text
 
 
+TRIAGE = pytest.mark.skipif("triage" not in PRESENT, reason="triage is not written yet")
+
+
+@TRIAGE
+def test_triage_paths(tmp_path):
+    assert path_of("triage", ["found", "approved", "ok"], tmp_path) == [
+        "survey",
+        "propose",
+        "confirm",
+        "apply",
+        "lint",
+        "report",
+    ]
+    assert path_of("triage", ["none"], tmp_path) == ["survey", "report_none"]
+
+
+@TRIAGE
+def test_triage_revision_limit_changes_nothing(tmp_path):
+    out = path_of("triage", ["found", "revise", "revise", "revise"], tmp_path)
+    assert out[-1] == "report_unchanged" and "apply" not in out
+
+
+@TRIAGE
+def test_triage_lint_failures_end_in_report_fail(tmp_path):
+    out = path_of(
+        "triage", ["found", "approved", "errors", "errors", "errors"], tmp_path
+    )
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+
+
+@TRIAGE
+def test_triage_removes_processed_files_with_git():
+    text = flow_path("triage").read_text(encoding="utf-8")
+    assert "git rm" in text and "deskil solo next-id" in text and "rejected" in text
+
+
 @IMPL
 def test_impl_uses_the_solo_commands_and_branch_naming():
     text = flow_path("impl").read_text(encoding="utf-8")

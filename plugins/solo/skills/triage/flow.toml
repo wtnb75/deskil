@@ -1,0 +1,92 @@
+schema = 1
+start = "survey"
+
+[notes]
+always = [
+  "The rejected findings are the files `<ID>.md` in the `rejected` directory inside the backlog directory (one file per implemented item). They are not items: `deskil solo list` does not show them.",
+  "Items are created like idea does: get the id from `deskil solo next-id` (a new one for each item), front matter with `status = \"todo\"`, `priority = \"P2\"`, `created` (today) and a `title`, body in the language of the config's `docs.language`.",
+  "Never change or delete anything before the user has approved the proposal.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish` (never run it yourself unless the user asks).",
+]
+
+[states.survey]
+prompt = """List the files in the `rejected` directory inside the backlog directory and read each one.
+If there are none, or they are empty, choose `none`."""
+
+[[states.survey.choices]]
+label = "found"
+when = "At least one rejected finding was read"
+goto = "propose"
+
+[[states.survey.choices]]
+label = "none"
+when = "There is no rejected finding to review"
+goto = "report_none"
+
+[states.propose]
+prompt = """For each finding decide: valid (worth a backlog item: a real problem, with a concrete failure) or invalid (a false positive,
+or a matter of taste). Merge findings that describe the same problem. Write a one-line reason for each decision and the proposed title
+of each new item. Check `deskil solo list --all` so that you do not file something that already exists."""
+goto = "confirm"
+max_visits = 3
+on_exceed = "report_unchanged"
+
+[states.confirm]
+prompt = """Show the proposal as a table (file, finding, decision, reason, new item title).
+Ask the user to approve or correct it, and wait for the answer. Do not change anything yet."""
+
+[[states.confirm.choices]]
+label = "approved"
+when = "The user approved the proposal (any corrections they made are already folded in)"
+goto = "apply"
+
+[[states.confirm.choices]]
+label = "revise"
+when = "The user wants a different proposal"
+goto = "propose"
+
+[states.apply]
+prompt = """Create each approved item as a file with `deskil solo next-id` and Write. Then remove every processed file of the
+`rejected` directory with `git rm` (its history stays in git); if a file is not tracked yet, remove it with `git clean -f <path>`.
+Process a file only if every finding in it was either filed or judged invalid."""
+goto = "lint"
+
+[states.lint]
+prompt = """Run `deskil solo lint`: exit code 0 and no output mean the backlog is clean."""
+
+[[states.lint.choices]]
+label = "ok"
+when = "lint exited 0 and printed nothing"
+goto = "report"
+
+[[states.lint.choices]]
+label = "errors"
+when = "lint printed one or more problems or exited non-zero"
+goto = "fix"
+
+[states.fix]
+prompt = """Read the problems that `deskil solo lint` printed (path:line: message) and fix their causes with Edit.
+Do not change anything else."""
+goto = "lint"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.report]
+prompt = """Report the items that were filed (ID and title), the findings that were dropped, and the files that were removed.
+Say that the change is uncommitted in the working tree: it reaches the default branch only when the user runs
+`deskil solo publish`."""
+end = true
+
+[states.report_none]
+prompt = """Tell the user that there is no rejected finding to review."""
+end = true
+
+[states.report_unchanged]
+prompt = """Report that nothing was changed: the user did not settle on a proposal."""
+end = true
+
+[states.report_fail]
+prompt = """Tell the user that the backlog still fails lint after two fix attempts, and list the remaining problems.
+The changes made so far are uncommitted in the working tree."""
+end = true

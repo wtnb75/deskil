@@ -55,7 +55,7 @@ plugins/<name>/
 |---|---|
 | `deskil` | Skills for writing, reviewing, debugging, optimizing and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-optimize`, `flow-convert`, `flow-export`). |
 | `deskil-dev` | Skills for the backlog workflow, each written as a flow: `add`, `prio`, `decide`, `impl`. |
-| `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Only `init` exists so far. |
+| `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Skills so far: `init`, `idea`, `prio`, `refine`, `impl`, `triage`. |
 | `deskil-panel` | A pane showing where the flow runs of the session are (see [Progress panel](#progress-panel)). |
 | `feature-a` | Sample plugin. Includes `review-loop`, a skill written as a flow. |
 | `feature-b` | Sample plugin that uses the shared script. |
@@ -199,7 +199,21 @@ The file defaults to `docs/BACKLOG.md`, searched upward from the working directo
 language or layout. Run the `init` skill once in a project. It writes `.solo/config.toml` (how to build,
 test and lint; an optional container) and migrates an existing backlog into one file per item under
 `docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
-`## Acceptance`). Only `init` exists so far; the other skills and the loop come in later stages.
+`## Acceptance`). The loop and the wiki skill come in later stages.
+
+Skills (each runs as a flow; install `solo@deskil` and start with `init`):
+
+| Skill | What it does |
+|---|---|
+| `init` | Write `.solo/config.toml` and migrate an existing backlog. |
+| `idea` | Develop an idea or a problem found on a real device into `todo` items (P2). |
+| `prio` | Propose priorities (and merges or drops), apply them after you approve. |
+| `refine` | Compare approaches for todo items and make them `ready` with `## Acceptance` criteria (or drop or defer them). |
+| `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
+| `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
+
+`init`, `idea`, `prio`, `refine` and `triage` leave their changes uncommitted in the working tree. Run
+`deskil solo publish` to carry them to the default branch.
 
 The `deskil solo` command (update `deskil` first; `deskil solo --version` succeeds when it is new enough):
 
@@ -213,7 +227,16 @@ deskil solo check <ID> <number>      # mark an acceptance criterion
 deskil solo pending                  # unchecked (manual) criteria of done items
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)
+deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
 ```
+
+`publish` does not switch your branch or touch other uncommitted work: it builds the change in a temporary
+worktree of `origin/<default branch>` under `.solo/cache/`, pushes `solo/backlog-<time>`, opens a pull request
+and merges it with `loop.merge_method` (`squash` by default). It carries only the backlog directory and
+`.solo/config.toml`; name other files with `--include`. On the default branch it then fast-forwards your tree;
+on another branch the diff stays and it says so. Exit codes: 0 done, 1 failure (the pull request is kept when
+the merge is refused), 3 conflict (another branch changed the same file or id first; nothing is left behind,
+so take a new id with `next-id` and run it again).
 
 ## Development
 
