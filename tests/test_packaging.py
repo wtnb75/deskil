@@ -65,7 +65,8 @@ def test_install_and_run_outside_the_repo(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "name", ["solo", "solo_config", "solo_items", "solo_lint", "solo_gitids"]
+    "name",
+    ["solo", "solo_config", "solo_items", "solo_lint", "solo_gitids", "solo_publish"],
 )
 def test_solo_modules_are_packaged(name):
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
