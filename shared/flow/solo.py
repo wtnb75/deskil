@@ -40,12 +40,79 @@ def cmd_next_id(args: argparse.Namespace) -> int:
 
 COMMANDS["next-id"] = cmd_next_id
 
+LIST_ORDER = {"ready": 0, "todo": 1, "done": 2, "dropped": 3}
+STATUSES = tuple(LIST_ORDER)
+PRIORITIES = ("P1", "P2", "P3")
+
+
+def _load() -> tuple[Config, list[solo_items.Item]]:
+    cfg = _config()
+    items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
+    for it in items:
+        for p in it.problems:
+            sys.stderr.write(f"solo: warning: {it.path.name}:{p.line}: {p.message}\n")
+    return cfg, items
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    _, items = _load()
+    statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
+    rows = []
+    for it in items:
+        if statuses and it.status not in statuses:
+            continue
+        if args.priority and it.priority not in args.priority:
+            continue
+        if args.unblocked and solo_items.blocked_by(items, it):
+            continue
+        if args.depends_on and args.depends_on not in it.depends:
+            continue
+        rows.append(it)
+    rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
+    for it in rows:
+        print(f"{it.id}\t{it.status}\t{it.priority or '-'}\t{it.title}")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    _, items = _load()
+    it = solo_items.find_item(items, args.id)
+    sys.stdout.write(it.path.read_text(encoding="utf-8"))
+    blockers = solo_items.blocked_by(items, it)
+    if blockers:
+        print(f"\nblocked by: {', '.join(blockers)}")
+    return 0
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    _, items = _load()
+    print("status")
+    for s in STATUSES:
+        print(f"{s}\t{sum(1 for i in items if i.status == s)}")
+    print("priority (todo / ready)")
+    open_items = [i for i in items if i.status in ("todo", "ready")]
+    for p in PRIORITIES:
+        print(f"{p}\t{sum(1 for i in open_items if i.priority == p)}")
+    return 0
+
+
+COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
+
 
 def _build_parser(prog: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=prog, description="solo development tools")
     parser.add_argument("--version", action="version", version=f"solo {VERSION}")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     sub.add_parser("next-id", help="print the next free item id")
+    p = sub.add_parser("list", help="list items (todo and ready by default)")
+    p.add_argument("--status", action="append", choices=STATUSES)
+    p.add_argument("--priority", action="append", choices=PRIORITIES)
+    p.add_argument("--unblocked", action="store_true", help="hide blocked items")
+    p.add_argument("--depends-on", metavar="ID", help="items that depend on ID")
+    p.add_argument("--all", action="store_true", help="include done and dropped")
+    p = sub.add_parser("show", help="show one item")
+    p.add_argument("id")
+    sub.add_parser("stats", help="count items per status and priority")
     return parser
 
 

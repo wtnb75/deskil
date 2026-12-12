@@ -7,6 +7,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from solo_config import SoloError
+
 FENCE = "```"
 ACCEPTANCE_HEADING = "## Acceptance"
 CHECKBOX_RE = re.compile(r"^- \[([ xX])\] ?(.*)$")
@@ -153,3 +155,16 @@ def load_items(backlog_dir: Path, id_prefix: str) -> list[Item]:
     paths = [p for p in backlog_dir.iterdir() if p.is_file() and name_re.match(p.name)]
     paths.sort(key=lambda p: int(p.stem.rsplit("-", 1)[1]))
     return [parse_item(p, p.read_text(encoding="utf-8")) for p in paths]
+
+
+def find_item(items: list[Item], item_id: str) -> Item:
+    for item in items:
+        if item.id == item_id:
+            return item
+    raise SoloError(f"unknown item: {item_id}")
+
+
+def blocked_by(items: list[Item], item: Item) -> list[str]:
+    """The dependencies of `item` that are not `done` (a missing item counts as not done)."""
+    by_id = {i.id: i for i in items}
+    return [d for d in item.depends if d not in by_id or by_id[d].status != "done"]

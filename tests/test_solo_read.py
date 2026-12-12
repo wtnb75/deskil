@@ -1,0 +1,100 @@
+"""`solo list`, `solo show` and `solo stats`."""
+
+import solo
+
+
+def item(status="todo", priority="P2", title="t", depends=None, closed=False):
+    lines = ["+++", f'title = "{title}"', f'status = "{status}"']
+    if priority:
+        lines.append(f'priority = "{priority}"')
+    if depends:
+        lines.append("depends = [" + ", ".join(f'"{d}"' for d in depends) + "]")
+    lines.append("created = 2026-12-08")
+    if closed:
+        lines.append("closed = 2026-12-09")
+    lines += ["+++", "", "body", ""]
+    return "\n".join(lines)
+
+
+def make(tmp_path, monkeypatch):
+    (tmp_path / ".solo").mkdir()
+    (tmp_path / ".solo" / "config.toml").write_text("", encoding="utf-8")
+    d = tmp_path / "docs" / "backlog"
+    d.mkdir(parents=True)
+    files = {
+        "B-001": item("ready", "P2", "second ready"),
+        "B-002": item("ready", "P1", "first ready"),
+        "B-003": item("todo", "P3", "a todo"),
+        "B-004": item("done", None, "finished", closed=True),
+        "B-005": item("dropped", None, "dropped one", closed=True),
+        "B-006": item("todo", "P1", "blocked todo", depends=["B-003"]),
+    }
+    for name, text in files.items():
+        (d / f"{name}.md").write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+
+def out_lines(capsys):
+    return capsys.readouterr().out.splitlines()
+
+
+def test_list_default_hides_done_and_orders(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    assert solo.main(["list"]) == 0
+    assert out_lines(capsys) == [
+        "B-002\tready\tP1\tfirst ready",
+        "B-001\tready\tP2\tsecond ready",
+        "B-006\ttodo\tP1\tblocked todo",
+        "B-003\ttodo\tP3\ta todo",
+    ]
+
+
+def test_list_filters(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    assert solo.main(["list", "--status", "todo", "--priority", "P1"]) == 0
+    assert out_lines(capsys) == ["B-006\ttodo\tP1\tblocked todo"]
+    assert solo.main(["list", "--unblocked"]) == 0
+    assert "B-006" not in "".join(out_lines(capsys))
+    assert solo.main(["list", "--depends-on", "B-003"]) == 0
+    assert out_lines(capsys) == ["B-006\ttodo\tP1\tblocked todo"]
+
+
+def test_list_all_includes_done_and_dropped(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    assert solo.main(["list", "--all"]) == 0
+    lines = out_lines(capsys)
+    assert len(lines) == 6
+    assert "B-004\tdone\t-\tfinished" in lines
+
+
+def test_list_empty_backlog_succeeds(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".solo").mkdir()
+    (tmp_path / ".solo" / "config.toml").write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert solo.main(["list"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_show_prints_file_and_blocked_by(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    assert solo.main(["show", "B-006"]) == 0
+    out = capsys.readouterr().out
+    assert 'title = "blocked todo"' in out
+    assert out.rstrip().endswith("blocked by: B-003")
+    assert solo.main(["show", "B-004"]) == 0
+    assert "blocked by" not in capsys.readouterr().out
+
+
+def test_show_unknown_id_fails(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    assert solo.main(["show", "B-099"]) == 1
+    assert "solo: unknown item: B-099" in capsys.readouterr().err
+
+
+def test_stats_counts(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    assert solo.main(["stats"]) == 0
+    out = capsys.readouterr().out
+    assert "ready\t2" in out and "todo\t2" in out
+    assert "done\t1" in out and "dropped\t1" in out
+    assert "P1\t2" in out and "P2\t1" in out and "P3\t1" in out
