@@ -1,0 +1,83 @@
+schema = 1
+start = "survey"
+
+[notes]
+always = [
+  "Change priorities and states only with `deskil solo set <ID> <key> <value>`. `deskil solo --help` lists the commands.",
+  "Never change the backlog before the user has approved the proposal.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish` (never run it yourself unless the user asks).",
+]
+
+[states.survey]
+prompt = """Run `deskil solo list` (todo and ready items; blocked ones are shown by `deskil solo show`, which prints `blocked by`).
+Read an item with `deskil solo show <ID>` only when you need its details to judge its priority."""
+goto = "propose"
+
+[states.propose]
+prompt = """For each item decide P1, P2 or P3 and write a one-line reason.
+- Raise items that other items depend on, and items that fix a problem people already hit.
+- Lower items with a small effect or a large cost.
+- Priorities are relative: do not make everything P1.
+- A blocked item is not lower in priority just because it is blocked.
+Also point out duplicates that could be merged and items that look ready to be dropped (a candidate only: nothing is dropped
+without the user's approval)."""
+goto = "confirm"
+max_visits = 3
+on_exceed = "report_unchanged"
+
+[states.confirm]
+prompt = """Show the proposal as a table (ID, title, current priority, proposed priority, reason),
+listing only the items whose priority would change, then the merge and drop candidates.
+Ask the user to approve or correct it, and wait for the answer. Do not change the backlog yet."""
+
+[[states.confirm.choices]]
+label = "approved"
+when = "The user approved the proposal (any corrections they made are already folded in)"
+goto = "apply"
+
+[[states.confirm.choices]]
+label = "revise"
+when = "The user wants a different proposal"
+goto = "propose"
+
+[states.apply]
+prompt = """For each item whose priority changes, run `deskil solo set <ID> priority <P>`.
+For an approved drop, run `deskil solo set <ID> status dropped` and add the reason to the item's body.
+For an approved merge, add the merged item's information to the item that stays and drop the other one.
+Do not touch items that stay as they are."""
+goto = "lint"
+
+[states.lint]
+prompt = """Run `deskil solo lint`: exit code 0 and no output mean the backlog is clean."""
+
+[[states.lint.choices]]
+label = "ok"
+when = "lint exited 0 and printed nothing"
+goto = "report"
+
+[[states.lint.choices]]
+label = "errors"
+when = "lint printed one or more problems or exited non-zero"
+goto = "fix_prio"
+
+[states.fix_prio]
+prompt = "Read the problems that `deskil solo lint` printed (path:line: message) and fix their causes with Edit or `deskil solo set`."
+goto = "lint"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.report]
+prompt = """Report which items changed (ID: old -> new priority, drops and merges), then show the result of `deskil solo list`.
+Say that the change is uncommitted in the working tree: it reaches the default branch only when the user runs
+`deskil solo publish`."""
+end = true
+
+[states.report_unchanged]
+prompt = """Report that nothing was changed: the user did not settle on a proposal. The backlog is as it was."""
+end = true
+
+[states.report_fail]
+prompt = """Report that the priorities were applied but the backlog still fails lint after two fix attempts.
+List the changes already made and the remaining problems. The change is uncommitted in the working tree."""
+end = true

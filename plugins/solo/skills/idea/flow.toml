@@ -1,0 +1,75 @@
+schema = 1
+start = "discuss"
+
+[notes]
+always = [
+  "Items are files `<backlog_dir>/<ID>.md` with TOML front matter between `+++` lines (one key per line: title, status, priority, depends, created, closed). `deskil solo --help` lists the commands; `deskil solo show <ID>` prints an item.",
+  "Never guess an id: get it from `deskil solo next-id`, and take a new one for each new item (create the file before asking again).",
+  "Body text follows the language set in the config (`docs.language`). Acceptance criteria are not written here: refine does that.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish` (never run it yourself unless the user asks).",
+]
+
+[states.discuss]
+prompt = """Talk the idea through with the user until it is clear what the problem is and what should change.
+A problem found on a real device is reported here too: ask for what was done, what happened and what was expected.
+Decide whether it is one item or several (an idea too big for one change is split into items that can be done one by one,
+with `depends` between them where one cannot start before another)."""
+goto = "check_dup"
+
+[states.check_dup]
+prompt = """Run `deskil solo list --all` and compare the idea with the existing items, including done and dropped ones.
+If a similar item exists, read it with `deskil solo show <ID>`."""
+
+[[states.check_dup.choices]]
+label = "new"
+when = "No existing item covers the idea"
+goto = "write"
+
+[[states.check_dup.choices]]
+label = "duplicate"
+when = "An existing item already covers the idea (it only needs more information)"
+goto = "update_existing"
+
+[states.update_existing]
+prompt = """Add the new information to the existing item with Edit (the background or the summary section).
+Do not change its status or priority here: prio and refine do that."""
+goto = "lint"
+
+[states.write]
+prompt = """For each new item, run `deskil solo next-id` and create the file `<ID>.md` in the backlog directory with Write.
+Front matter: `title`, `status = "todo"`, `priority = "P2"`, `created` (today, YYYY-MM-DD), and `depends` only when the item
+cannot start before another item is done. Body: the background (why it matters, or why it is not done now) and what to do,
+and what is still undecided."""
+goto = "lint"
+
+[states.lint]
+prompt = """Run `deskil solo lint`: exit code 0 and no output mean the backlog is clean."""
+
+[[states.lint.choices]]
+label = "ok"
+when = "lint exited 0 and printed nothing"
+goto = "report"
+
+[[states.lint.choices]]
+label = "errors"
+when = "lint printed one or more problems or exited non-zero"
+goto = "fix"
+
+[states.fix]
+prompt = """Read the problems that `deskil solo lint` printed (path:line: message) and fix their causes with Edit.
+Do not change anything else."""
+goto = "lint"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.report]
+prompt = """Tell the user the id and title of each item that was added or updated, and that the backlog passes lint.
+Say that the change is uncommitted in the working tree: the loop and other branches see it only after the user runs
+`deskil solo publish`."""
+end = true
+
+[states.report_fail]
+prompt = """Tell the user that the backlog still fails lint after two fix attempts, and list the remaining problems.
+Do not claim that the items were added cleanly. The change is uncommitted in the working tree."""
+end = true
