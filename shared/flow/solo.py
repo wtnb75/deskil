@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
@@ -16,7 +17,7 @@ from pathlib import Path
 import solo_gitids
 import solo_items
 import solo_lint
-from solo_config import Config, SoloError, find_root, load_config
+from solo_config import COMMAND_NAMES, Config, SoloError, find_root, load_config
 
 VERSION = 1
 
@@ -150,6 +151,37 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 
 COMMANDS["lint"] = cmd_lint
+
+
+def build_argv(cfg: Config, name: str) -> list[str] | None:
+    """The argv that runs build / test / lint as configured, or None when it is not set."""
+    cmd = cfg.commands.get(name)
+    if cmd is None:
+        return None
+    image = cmd.image or cfg.image
+    if image:
+        return [
+            "docker", "run", "--rm", "-v", f"{cfg.root}:/work", "-w", "/work",
+            image, "sh", "-c", cmd.run,
+        ]  # fmt: skip
+    if cfg.prefix:
+        return [*cfg.prefix, "sh", "-c", cmd.run]
+    return ["sh", "-c", cmd.run]
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    cfg = _config()
+    argv = build_argv(cfg, args.name)
+    if argv is None:
+        sys.stderr.write(f"solo: {args.name} is not configured, skipped\n")
+        return 0
+    try:
+        return subprocess.run(argv, cwd=cfg.root, check=False).returncode
+    except OSError as exc:
+        raise SoloError(f"cannot run {argv[0]}: {exc}") from exc
+
+
+COMMANDS["run"] = cmd_run
 COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -174,6 +206,8 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="mark an acceptance criterion")
     p.add_argument("id")
     p.add_argument("number", type=int)
+    p = sub.add_parser("run", help="run the configured build, test or lint command")
+    p.add_argument("name", choices=COMMAND_NAMES)
     sub.add_parser("lint", help="check the items and the config")
     sub.add_parser("pending", help="unchecked (manual) criteria of done items")
     sub.add_parser("stats", help="count items per status and priority")
