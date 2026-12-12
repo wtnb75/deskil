@@ -292,3 +292,51 @@ def test_publish_include_moves_extra_files(repo, fake_gh, monkeypatch, capsys):
     assert "CLAUDE.md" in git(repo.origin, "ls-tree", "--name-only", "main")
     assert solo.main(["publish", "--include", "../x"]) == 1
     assert "outside" in capsys.readouterr().err
+
+
+# --- publish_contents ---
+
+
+def test_publish_contents_ignores_the_working_tree_and_its_head(
+    repo, fake_gh, monkeypatch
+):
+    import datetime
+
+    # The work branch has another version of the file than origin/main: `publish` would
+    # call that a conflict, `publish_contents` writes what it is given on top of origin.
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    (repo.work / "docs/backlog/B-001.md").write_text(ITEM + "mine\n", encoding="utf-8")
+    git(repo.work, "commit", "-qam", "local change")
+    before = (repo.work / "docs/backlog/B-001.md").read_bytes()
+    now = datetime.datetime(2026, 12, 13, 9, 0, 0)
+    result = sp.publish_contents(
+        repo.cfg, {"docs/backlog/B-001.md": b"from origin\r\n"}, "solo: record", now
+    )
+    assert result.pr_url == "https://github.com/o/r/pull/7"
+    assert result.synced is False
+    assert (repo.work / "docs/backlog/B-001.md").read_bytes() == before
+    assert git(repo.work, "branch", "--show-current").strip() == "solo/B-009"
+    shown = subprocess.run(
+        ["git", "show", "main:docs/backlog/B-001.md"],
+        cwd=repo.origin,
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert (
+        shown == b"from origin\r\n"
+    )  # bytes exactly (the fake gh fast-forwarded main)
+    assert worktree_dirs(repo) == []
+
+
+def test_publish_contents_without_gh_fails_cleanly(repo, monkeypatch):
+    import datetime
+
+    monkeypatch.setattr(sp, "_gh_path", lambda: None)
+    with pytest.raises(sc.SoloError, match="gh is not installed"):
+        sp.publish_contents(
+            repo.cfg,
+            {"docs/backlog/B-001.md": b"x"},
+            "t",
+            datetime.datetime(2026, 1, 1),
+        )
+    assert origin_branches(repo) == ["main"]
