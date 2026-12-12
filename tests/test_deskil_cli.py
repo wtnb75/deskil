@@ -75,3 +75,13 @@ def test_flow_cmd_env_wins(good, tmp_path, capsys, monkeypatch):
         == 0
     )
     assert "custom next " in capsys.readouterr().out
+
+
+def test_solo_version(capsys):
+    assert deskil.main(["solo", "--version"]) == 0
+    assert capsys.readouterr().out == "solo 1\n"
+
+
+def test_usage_lists_solo(capsys):
+    assert deskil.main(["--help"]) == 0
+    assert "solo" in capsys.readouterr().out
