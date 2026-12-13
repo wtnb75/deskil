@@ -17,9 +17,11 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+import solo_branch
 import solo_items
 import solo_publish
-from solo_config import CONFIG_PATH, Config, SoloError
+from solo_config import Config, SoloError
+from solo_gh import GhError, open_impl_prs  # noqa: F401  (open_impl_prs is re-exported)
 
 
 @dataclass
@@ -98,36 +100,13 @@ def load_run(cfg: Config, run_id: str | None) -> LoopRun:
         raise SoloError(f"corrupt loop record: {path} ({exc})") from exc
 
 
-def _dirty_paths(cfg: Config) -> list[str]:
-    out = solo_publish.git(
-        cfg.root, "status", "--porcelain=v1", "-z", "--untracked-files=all"
-    ).stdout.decode(errors="replace")
-    paths: list[str] = []
-    entries = out.split("\0")
-    i = 0
-    while i < len(entries):
-        entry = entries[i]
-        i += 1
-        if len(entry) < 4:
-            continue
-        paths.append(entry[3:])
-        if entry[0] in "RC":
-            i += 1  # the original path of a rename follows
-    return paths
-
-
 def start_run(cfg: Config, now: datetime.datetime) -> LoopRun:
     """Create a run record, or refuse to start when the working tree has uncommitted changes."""
     if _bad_max_items(cfg):
         raise SoloError(
             f"loop.max_items must be between 1 and 100 (it is {cfg.loop.get('max_items')})"
         )
-    backlog = cfg.backlog_dir.relative_to(cfg.root).as_posix()
-    dirty = _dirty_paths(cfg)
-    in_backlog = [
-        p for p in dirty if p.startswith(backlog + "/") or p == CONFIG_PATH.as_posix()
-    ]
-    others = [p for p in dirty if p not in in_backlog]
+    in_backlog, others = solo_branch.split_dirty(cfg)
     if in_backlog:
         raise SoloError(
             "the working tree has unpublished backlog changes "
@@ -286,58 +265,6 @@ def read_remaining(now: float) -> Remaining:
 
 
 # --- loop next ---
-
-
-class _GhError(SoloError):
-    """A gh or git call failed: the loop must stop, not carry on blindly."""
-
-
-def _gh_json(cfg: Config, *args: str) -> list[dict]:
-    try:
-        res = subprocess.run(
-            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
-        )
-    except OSError as exc:
-        raise _GhError(f"cannot run gh: {exc}") from exc
-    if res.returncode != 0:
-        first = (res.stderr or res.stdout).strip().splitlines()[:1]
-        raise _GhError(
-            f"gh {' '.join(args[:2])} failed: {first[0] if first else res.returncode}"
-        )
-    try:
-        data = json.loads(res.stdout)
-    except ValueError as exc:
-        raise _GhError(
-            f"gh {' '.join(args[:2])} printed something that is not JSON"
-        ) from exc
-    if not isinstance(data, list):
-        raise _GhError(f"gh {' '.join(args[:2])} did not print a list")
-    return data
-
-
-def open_impl_prs(cfg: Config) -> list[dict]:
-    """Open pull requests of implementations (`solo/<ID>` or `solo/<ID>-N`), as gh lists them.
-
-    Each entry gets an `item` key with the item id. `solo/backlog-*` pull requests are not
-    implementations and are left out.
-    """
-    pattern = re.compile(rf"^solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?$")
-    found = []
-    for pr in _gh_json(
-        cfg,
-        "pr",
-        "list",
-        "--state",
-        "open",
-        "--json",
-        "number,headRefName,isDraft,url",
-        "--limit",
-        "200",
-    ):
-        m = pattern.match(str(pr.get("headRefName", "")))
-        if m:
-            found.append({**pr, "item": m.group(1)})
-    return found
 
 
 def next_item(

@@ -7,9 +7,12 @@ command itself, so no argument can be chosen by (or smuggled in through) the mod
 from __future__ import annotations
 
 import re
+import subprocess
+from pathlib import Path
 
+import solo_gh
 import solo_publish
-from solo_config import Config, SoloError
+from solo_config import CONFIG_PATH, Config, SoloError
 
 
 def item_branch_re(cfg: Config) -> re.Pattern[str]:
@@ -40,3 +43,252 @@ def push_current_branch(cfg: Config) -> str:
     ref = f"refs/heads/{branch}"
     solo_publish.git(cfg.root, "push", "--set-upstream", "origin", f"{ref}:{ref}")
     return branch
+
+
+# --- working tree state ---
+
+
+def dirty_entries(cfg: Config) -> list[tuple[str, str]]:
+    """`(symbol, path)` of every changed file (untracked included), without `.solo/cache/`."""
+    out = solo_publish.git(
+        cfg.root, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+    ).stdout.decode("utf-8", errors="surrogateescape")
+    entries = out.split("\0")
+    result: list[tuple[str, str]] = []
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        xy, path = entry[:2], entry[3:]
+        if xy[0] in "RC":
+            i += 1  # the original path of a rename follows
+        if path.startswith(".solo/cache/"):
+            continue
+        symbol = "?" if xy == "??" else (xy.strip() or " ")[0]
+        result.append((symbol, path))
+    return result
+
+
+def _is_backlog_path(cfg: Config, path: str) -> bool:
+    backlog = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    return path.startswith(backlog + "/") or path == CONFIG_PATH.as_posix()
+
+
+def split_dirty(cfg: Config) -> tuple[list[str], list[str]]:
+    """Changed paths: (backlog directory and config, everything else)."""
+    entries = dirty_entries(cfg)
+    backlog = [p for _, p in entries if _is_backlog_path(cfg, p)]
+    other = [p for _, p in entries if not _is_backlog_path(cfg, p)]
+    return backlog, other
+
+
+def status_lines(cfg: Config) -> list[str]:
+    entries = dirty_entries(cfg)
+    if not entries:
+        return ["clean"]
+    rows = sorted((0 if _is_backlog_path(cfg, p) else 1, p, s) for s, p in entries)
+    return [f"{'backlog' if kind == 0 else 'other'} {s} {p}" for kind, p, s in rows]
+
+
+# --- item ids and branches ---
+
+
+def check_item_id(cfg: Config, item_id: str) -> str:
+    if not re.fullmatch(rf"{re.escape(cfg.id_prefix)}-\d{{3,}}", item_id):
+        raise SoloError(f"not an item id: {item_id!r} (expected {cfg.id_prefix}-NNN)")
+    return item_id
+
+
+def create_branch(cfg: Config, item_id: str) -> str:
+    """Cut `solo/<ID>` (or `solo/<ID>-N` when one exists) from origin's default branch."""
+    check_item_id(cfg, item_id)
+    default = solo_publish.default_branch(cfg.root)
+    solo_publish.git(cfg.root, "fetch", "origin")
+    refs = (
+        solo_publish.git(
+            cfg.root,
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads/solo",
+            "refs/remotes/origin/solo",
+        )
+        .stdout.decode()
+        .split()
+    )
+    pattern = re.compile(rf"^solo/{re.escape(item_id)}(?:-(\d+))?$")
+    taken = [
+        int(m.group(1) or 1)
+        for m in (pattern.match(r.removeprefix("origin/")) for r in refs)
+        if m
+    ]
+    name = f"solo/{item_id}" if not taken else f"solo/{item_id}-{max(taken) + 1}"
+    solo_publish.git(cfg.root, "switch", "-c", name, f"origin/{default}", "--no-track")
+    return name
+
+
+def _read_text(path: Path, what: str, limit: int) -> str:
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SoloError(f"cannot read the {what} file: {exc}") from exc
+    if not text.strip():
+        raise SoloError(f"the {what} file is empty")
+    if len(text) > limit:
+        raise SoloError(
+            f"the {what} file is too long ({len(text)} > {limit} characters)"
+        )
+    return text
+
+
+def _require_item_branch(cfg: Config, item_id: str | None = None) -> tuple[str, str]:
+    """The checked-out branch and the default branch, after checking it may be worked on."""
+    branch = current_branch(cfg)
+    default = solo_publish.default_branch(cfg.root)
+    if branch == default:
+        raise SoloError(f"refusing to work on the default branch ({default})")
+    if not item_branch_re(cfg).match(branch):
+        raise SoloError(
+            f"{branch} is not an item branch (solo/{cfg.id_prefix}-NNN or solo/{cfg.id_prefix}-NNN-N)"
+        )
+    if item_id is not None and not re.fullmatch(
+        rf"solo/{re.escape(item_id)}(?:-\d+)?", branch
+    ):
+        raise SoloError(f"the checked-out branch {branch} is not a branch of {item_id}")
+    return branch, default
+
+
+def squash_commit(cfg: Config, message_file: Path) -> str:
+    """Everything on the item branch (commits and uncommitted changes) as one commit."""
+    _read_text(
+        message_file, "message", 20000
+    )  # refuse an empty or unreadable message early
+    _branch, default = _require_item_branch(cfg)
+    solo_publish.git(cfg.root, "fetch", "origin", check=False)
+    base_ref = f"origin/{default}"
+    base = (
+        solo_publish.git(cfg.root, "merge-base", "HEAD", base_ref)
+        .stdout.decode()
+        .strip()
+    )
+    solo_publish.git(cfg.root, "add", "-A")
+    tree = solo_publish.git(cfg.root, "write-tree").stdout.decode().strip()
+    base_tree = (
+        solo_publish.git(cfg.root, "rev-parse", f"{base}^{{tree}}")
+        .stdout.decode()
+        .strip()
+    )
+    if tree == base_tree:
+        raise SoloError(
+            "nothing to commit: the branch has no changes against " + base_ref
+        )
+    solo_publish.git(cfg.root, "reset", "--soft", base)
+    solo_publish.git(cfg.root, "commit", "-F", str(Path(message_file).resolve()))
+    return solo_publish.git(cfg.root, "rev-parse", "HEAD").stdout.decode().strip()
+
+
+def create_pr(cfg: Config, item_id: str, title_file: Path, body_file: Path) -> str:
+    """Push the item branch and open its pull request. Never merges."""
+    check_item_id(cfg, item_id)
+    title = _read_text(title_file, "title", 1000).strip().splitlines()[0].strip()[:256]
+    body = _read_text(body_file, "body", 60000)
+    branch, default = _require_item_branch(cfg, item_id)
+    solo_publish.git(cfg.root, "fetch", "origin", check=False)
+    ahead = (
+        solo_publish.git(cfg.root, "rev-list", "--count", f"origin/{default}..HEAD")
+        .stdout.decode()
+        .strip()
+    )
+    if ahead == "0":
+        raise SoloError(f"{branch} has no commits beyond origin/{default}")
+    push_current_branch(cfg)
+    try:
+        res = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "create",
+                "--base",
+                default,
+                "--head",
+                branch,
+                "--title",
+                title,
+                "--body",
+                body,
+            ],
+            cwd=cfg.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise SoloError(f"cannot run gh: {exc}") from exc
+    if res.returncode != 0:
+        first = (res.stderr or res.stdout).strip().splitlines()[:1]
+        raise SoloError(f"gh pr create failed: {first[0] if first else res.returncode}")
+    return res.stdout.strip().splitlines()[-1]
+
+
+# --- pull requests of an item ---
+
+
+def list_prs(cfg: Config, item_id: str) -> list[str]:
+    check_item_id(cfg, item_id)
+    return [
+        f"#{p['number']} {'draft' if p.get('isDraft') else 'open'} {p['url']} "
+        + " ".join(str(p.get("title", "")).split())
+        for p in solo_gh.open_impl_prs(cfg)
+        if p["item"] == item_id
+    ]
+
+
+def close_pr(cfg: Config, item_id: str, number: int) -> None:
+    """Close one of the item's open implementation pull requests (the branch is kept)."""
+    check_item_id(cfg, item_id)
+    mine = {
+        int(p["number"]) for p in solo_gh.open_impl_prs(cfg) if p["item"] == item_id
+    }
+    if number not in mine:
+        raise SoloError(f"#{number} is not an open pull request of {item_id}")
+    try:
+        res = subprocess.run(
+            ["gh", "pr", "close", str(number)],
+            cwd=cfg.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise SoloError(f"cannot run gh: {exc}") from exc
+    if res.returncode != 0:
+        first = (res.stderr or res.stdout).strip().splitlines()[:1]
+        raise SoloError(f"gh pr close failed: {first[0] if first else res.returncode}")
+
+
+# --- rejected findings ---
+
+
+def remove_rejected(cfg: Config, ids: list[str]) -> list[str]:
+    """Remove `rejected/<ID>.md` of each id. Nothing else can be removed through this."""
+    rejected = cfg.backlog_dir / "rejected"
+    paths = []
+    for item_id in ids:
+        check_item_id(cfg, item_id)
+        path = rejected / f"{item_id}.md"
+        if path.is_symlink():
+            raise SoloError(f"refusing to remove a symlink: {path.name}")
+        if not path.is_file():
+            raise SoloError(f"no rejected findings file for {item_id}")
+        paths.append(path)
+    for path in paths:
+        rel = path.relative_to(cfg.root).as_posix()
+        tracked = solo_publish.git(
+            cfg.root, "ls-files", "--error-unmatch", "--", rel, check=False
+        )
+        if tracked.returncode == 0:
+            solo_publish.git(cfg.root, "rm", "-q", "--", rel)
+        else:
+            path.unlink()
+    return list(ids)

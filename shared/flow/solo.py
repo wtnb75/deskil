@@ -208,6 +208,58 @@ def cmd_push(args: argparse.Namespace) -> int:
 COMMANDS["push"] = cmd_push
 
 
+def cmd_status(args: argparse.Namespace) -> int:
+    print("\n".join(solo_branch.status_lines(_config())))
+    return 0
+
+
+def cmd_branch(args: argparse.Namespace) -> int:
+    print(f"branch: {solo_branch.create_branch(_config(), args.id)}")
+    return 0
+
+
+def cmd_commit(args: argparse.Namespace) -> int:
+    sha = solo_branch.squash_commit(_config(), Path(args.message_file))
+    print(f"committed: {sha[:7]}")
+    return 0
+
+
+def cmd_pr(args: argparse.Namespace) -> int:
+    url = solo_branch.create_pr(
+        _config(), args.id, Path(args.title_file), Path(args.body_file)
+    )
+    print(url)
+    return 0
+
+
+def cmd_prs(args: argparse.Namespace) -> int:
+    cfg = _config()
+    if args.close is not None:
+        solo_branch.close_pr(cfg, args.id, args.close)
+        print(f"closed: #{args.close}")
+        return 0
+    print("\n".join(solo_branch.list_prs(cfg, args.id)))
+    return 0
+
+
+def cmd_rejected(args: argparse.Namespace) -> int:
+    removed = solo_branch.remove_rejected(_config(), args.ids)
+    print("removed: " + ", ".join(removed))
+    return 0
+
+
+COMMANDS.update(
+    {
+        "status": cmd_status,
+        "branch": cmd_branch,
+        "commit": cmd_commit,
+        "pr": cmd_pr,
+        "prs": cmd_prs,
+        "rejected": cmd_rejected,
+    }
+)
+
+
 def cmd_loop(args: argparse.Namespace) -> int:
     cfg = _config()
     if args.loop_command == "start":
@@ -298,6 +350,24 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--include", action="append", metavar="PATH", help="also carry this file"
     )
     p.add_argument("--title", default="solo: update backlog")
+    sub.add_parser("status", help="changed files: backlog changes and the rest")
+    p = sub.add_parser("branch", help="cut solo/<ID>[-N] from the default branch")
+    p.add_argument("id")
+    p = sub.add_parser("commit", help="squash the item branch into one commit")
+    p.add_argument("--message-file", required=True, metavar="F")
+    p = sub.add_parser("pr", help="push the item branch and open its pull request")
+    p.add_argument("id")
+    p.add_argument("--title-file", required=True, metavar="F")
+    p.add_argument("--body-file", required=True, metavar="F")
+    p = sub.add_parser(
+        "prs", help="list (or --close) the open pull requests of an item"
+    )
+    p.add_argument("id")
+    p.add_argument("--close", type=int, metavar="N")
+    p = sub.add_parser("rejected", help="the rejected review findings")
+    rsub = p.add_subparsers(dest="rejected_command", metavar="<command>", required=True)
+    q = rsub.add_parser("remove", help="remove processed rejected/<ID>.md files")
+    q.add_argument("ids", nargs="+", metavar="ID")
     sub.add_parser(
         "push", help="push the current item branch (solo/<ID>[-N]) to origin"
     )

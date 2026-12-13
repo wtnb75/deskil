@@ -1,0 +1,61 @@
+"""solo_gh: reading pull requests through `gh`."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+
+from solo_config import Config, SoloError
+
+
+class GhError(SoloError):
+    """A gh call failed: callers that must not carry on blindly stop on this."""
+
+
+def gh_json(cfg: Config, *args: str) -> list[dict]:
+    try:
+        res = subprocess.run(
+            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        raise GhError(f"cannot run gh: {exc}") from exc
+    if res.returncode != 0:
+        first = (res.stderr or res.stdout).strip().splitlines()[:1]
+        raise GhError(
+            f"gh {' '.join(args[:2])} failed: {first[0] if first else res.returncode}"
+        )
+    try:
+        data = json.loads(res.stdout)
+    except ValueError as exc:
+        raise GhError(
+            f"gh {' '.join(args[:2])} printed something that is not JSON"
+        ) from exc
+    if not isinstance(data, list):
+        raise GhError(f"gh {' '.join(args[:2])} did not print a list")
+    return data
+
+
+def open_impl_prs(cfg: Config) -> list[dict]:
+    """Open pull requests of implementations (`solo/<ID>` or `solo/<ID>-N`), as gh lists them.
+
+    Each entry gets an `item` key with the item id. `solo/backlog-*` pull requests are not
+    implementations and are left out.
+    """
+    pattern = re.compile(rf"^solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?$")
+    found = []
+    for pr in gh_json(
+        cfg,
+        "pr",
+        "list",
+        "--state",
+        "open",
+        "--json",
+        "number,headRefName,isDraft,url,title",
+        "--limit",
+        "200",
+    ):
+        m = pattern.match(str(pr.get("headRefName", "")))
+        if m:
+            found.append({**pr, "item": m.group(1)})
+    return found
