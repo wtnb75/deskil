@@ -519,9 +519,10 @@ def test_fail_reads_the_reason_from_a_file_and_normalizes_it(repo, fake_gh, tmp_
     fake_gh.on("pr create", stdout="https://github.com/o/r/pull/10")
     run = fresh_run(cfg)
     sl.save_run(cfg, run)
-    reason_file = tmp_path / "reason.txt"
+    reason_file = repo.work / ".solo" / "cache" / "reason.txt"
+    reason_file.parent.mkdir(parents=True, exist_ok=True)
     reason_file.write_text('$(touch pwned) `id` "q"\n\n' + "x" * 900, encoding="utf-8")
-    sl.fail_item(cfg, "B-012", sl.read_reason_file(reason_file), run.id, NOW)
+    sl.fail_item(cfg, "B-012", sl.read_reason_file(cfg, reason_file), run.id, NOW)
     saved = sl.load_run(cfg, run.id).failed[0]["reason"]
     assert saved.startswith('$(touch pwned) `id` "q" xxx')  # kept as text, on one line
     assert "\n" not in saved and len(saved) <= 500
@@ -555,7 +556,9 @@ def test_cli_fail_takes_the_reason_from_a_file(
     cfg = fail_setup(repo, fake_gh, pr="nobranch")
     fake_gh.on("pr create", stdout="https://github.com/o/r/pull/10")
     sl.save_run(cfg, fresh_run(cfg))
-    (tmp_path / "why.txt").write_text("it could not build\n", encoding="utf-8")
+    why = repo.work / ".solo" / "cache" / "why.txt"
+    why.parent.mkdir(parents=True, exist_ok=True)
+    why.write_text("it could not build\n", encoding="utf-8")
     monkeypatch.chdir(repo.work)
     argv = [
         "loop",
@@ -564,7 +567,15 @@ def test_cli_fail_takes_the_reason_from_a_file(
         "--run",
         "r1",
         "--reason-file",
-        str(tmp_path / "why.txt"),
+        str(why),
     ]
     assert solo.main(argv) == 0
     assert "it could not build" in capsys.readouterr().out
+
+
+def test_a_reason_file_outside_the_cache_is_refused(repo, fake_gh, tmp_path):
+    cfg = fail_setup(repo, fake_gh, pr="nobranch")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP SECRET\n", encoding="utf-8")
+    with pytest.raises(sc.SoloError, match=r"inside \.solo/cache"):
+        sl.read_reason_file(cfg, secret)

@@ -144,33 +144,18 @@ def test_readme_documents_loop():
         assert needle in readme, needle
 
 
-def test_init_shows_narrow_loop_permissions():
+def test_init_shows_only_deskil_and_project_permissions():
     text = FLOW.read_text(encoding="utf-8")
     for needle in (
         "Bash(deskil solo:*)",
         "Bash(deskil flow:*)",
-        "Bash(git fetch origin)",
-        "Bash(git switch:*)",
-        "Bash(git commit:*)",
-        "Bash(gh pr create:*)",
+        "Bash(deskil --version)",
     ):
         assert needle in text, needle
-    # wildcards that would let the AI bypass `deskil solo merge` or push to the default branch,
-    # and read commands whose options can write files or run programs
-    for broad in (
-        "Bash(git:*)",
-        "Bash(gh:*)",
-        "Bash(git push:*)",
-        "Bash(git fetch:*)",
-        "Bash(git diff:*)",
-        "Bash(git log:*)",
-        "Bash(git push",
-    ):
-        assert broad not in text, broad
-    assert "gh pr merge" in text
-    assert (
-        "deskil solo push" in text
-    )  # pushing goes through the CLI, which checks the branch
+    # no rule for git or gh at all: the flows do those through `deskil solo`, which checks
+    # the arguments itself (an allow-rule with a wildcard is not a security boundary)
+    assert "Bash(git" not in text and "Bash(gh" not in text
+    assert "gh pr merge" in text and "deskil solo merge" in text
     lowered = text.lower()
     assert "not a security boundary" in lowered
     assert "branch protection" in lowered and "required" in lowered

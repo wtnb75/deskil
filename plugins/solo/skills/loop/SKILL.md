@@ -6,7 +6,7 @@ allowed-tools: Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)
 
 Before anything else, run `deskil --version` and `deskil solo --version`, and stop if either fails. Then check that `.solo/config.toml` exists; if it does not, tell the user to run the `init` skill first and stop. If a command is missing, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` (or `uv tool upgrade deskil` when it is already installed).
 
-This skill runs without anyone to answer: never ask the user anything while it runs. It merges pull requests, so it needs the narrow permissions listed by the `init` skill (specific git and gh subcommands, `deskil solo`, `deskil flow`, and the project's own build, test and lint commands), and it must not be given permission to run `gh pr merge` or to push to the default branch.
+This skill runs without anyone to answer: never ask the user anything while it runs. It merges pull requests, so it needs the permissions listed by the `init` skill (`deskil solo`, `deskil flow`, and the project's own build, test and lint commands), and it must not be given permission to run `gh pr merge`, to push to the default branch, or any git or gh wildcard.
 
 In the steps, `<plugin root>` means `${CLAUDE_PLUGIN_ROOT}` (this plugin's directory). When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file.
 

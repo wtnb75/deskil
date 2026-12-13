@@ -12,7 +12,7 @@ from pathlib import Path
 
 import solo_gh
 import solo_publish
-from solo_config import CONFIG_PATH, Config, SoloError
+from solo_config import CONFIG_PATH, Config, SoloError, read_cache_text
 
 
 def item_branch_re(cfg: Config) -> re.Pattern[str]:
@@ -128,20 +128,6 @@ def create_branch(cfg: Config, item_id: str) -> str:
     return name
 
 
-def _read_text(path: Path, what: str, limit: int) -> str:
-    try:
-        text = Path(path).read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise SoloError(f"cannot read the {what} file: {exc}") from exc
-    if not text.strip():
-        raise SoloError(f"the {what} file is empty")
-    if len(text) > limit:
-        raise SoloError(
-            f"the {what} file is too long ({len(text)} > {limit} characters)"
-        )
-    return text
-
-
 def _require_item_branch(cfg: Config, item_id: str | None = None) -> tuple[str, str]:
     """The checked-out branch and the default branch, after checking it may be worked on."""
     branch = current_branch(cfg)
@@ -161,9 +147,7 @@ def _require_item_branch(cfg: Config, item_id: str | None = None) -> tuple[str, 
 
 def squash_commit(cfg: Config, message_file: Path) -> str:
     """Everything on the item branch (commits and uncommitted changes) as one commit."""
-    _read_text(
-        message_file, "message", 20000
-    )  # refuse an empty or unreadable message early
+    message = read_cache_text(cfg, message_file, "message", 20000)
     _branch, default = _require_item_branch(cfg)
     solo_publish.git(cfg.root, "fetch", "origin", check=False)
     base_ref = f"origin/{default}"
@@ -184,15 +168,21 @@ def squash_commit(cfg: Config, message_file: Path) -> str:
             "nothing to commit: the branch has no changes against " + base_ref
         )
     solo_publish.git(cfg.root, "reset", "--soft", base)
-    solo_publish.git(cfg.root, "commit", "-F", str(Path(message_file).resolve()))
+    # the text that was checked is given on stdin: git does not read the path again
+    solo_publish.git(cfg.root, "commit", "-F", "-", input=message.encode("utf-8"))
     return solo_publish.git(cfg.root, "rev-parse", "HEAD").stdout.decode().strip()
 
 
 def create_pr(cfg: Config, item_id: str, title_file: Path, body_file: Path) -> str:
     """Push the item branch and open its pull request. Never merges."""
     check_item_id(cfg, item_id)
-    title = _read_text(title_file, "title", 1000).strip().splitlines()[0].strip()[:256]
-    body = _read_text(body_file, "body", 60000)
+    title = (
+        read_cache_text(cfg, title_file, "title", 1000)
+        .strip()
+        .splitlines()[0]
+        .strip()[:256]
+    )
+    body = read_cache_text(cfg, body_file, "body", 60000)
     branch, default = _require_item_branch(cfg, item_id)
     solo_publish.git(cfg.root, "fetch", "origin", check=False)
     ahead = (
@@ -273,6 +263,16 @@ def close_pr(cfg: Config, item_id: str, number: int) -> None:
 def remove_rejected(cfg: Config, ids: list[str]) -> list[str]:
     """Remove `rejected/<ID>.md` of each id. Nothing else can be removed through this."""
     rejected = cfg.backlog_dir / "rejected"
+    root = cfg.root.resolve()
+    walked = root
+    for part in rejected.relative_to(
+        cfg.root
+    ).parts:  # no directory on the way may be a link
+        walked = walked / part
+        if walked.is_symlink():
+            raise SoloError(
+                f"refusing to remove through a symlink: {walked.relative_to(root)}"
+            )
     paths = []
     for item_id in ids:
         check_item_id(cfg, item_id)

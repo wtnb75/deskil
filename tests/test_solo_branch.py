@@ -139,10 +139,16 @@ def test_branch_refuses_bad_ids(repo, bad):
 # --- commit ---
 
 
-def write_message(tmp_path, text="B-012: add it\n\nBody line.\n"):
-    path = tmp_path / "msg.txt"
+def cache_file(root, name, text):
+    """A file where the CLI accepts texts from: inside .solo/cache/ of the project."""
+    path = root / ".solo" / "cache" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def write_message(root, text="B-012: add it\n\nBody line.\n"):
+    return cache_file(root, "msg.txt", text)
 
 
 def test_commit_squashes_commits_and_uncommitted_changes_into_one(repo, tmp_path):
@@ -152,7 +158,7 @@ def test_commit_squashes_commits_and_uncommitted_changes_into_one(repo, tmp_path
     git(repo.work, "commit", "-qm", "second")
     (repo.work / "src/third.py").write_text("w = 4\n", encoding="utf-8")  # untracked
     (repo.work / "src/x.py").write_text("x = 9\n", encoding="utf-8")  # modified
-    sha = sb.squash_commit(repo.cfg, write_message(tmp_path))
+    sha = sb.squash_commit(repo.cfg, write_message(repo.work))
     assert git(repo.work, "rev-list", "--count", "origin/main..HEAD").strip() == "1"
     assert git(repo.work, "status", "--porcelain").strip() == ""
     files = git(repo.work, "show", "--name-only", "--format=", "HEAD").split()
@@ -169,20 +175,20 @@ def test_commit_refuses_branches_that_are_not_item_branches(repo, tmp_path, name
     if name != "main":
         work_branch(repo, name)
     with pytest.raises(sc.SoloError, match="not an item branch|default branch"):
-        sb.squash_commit(repo.cfg, write_message(tmp_path))
+        sb.squash_commit(repo.cfg, write_message(repo.work))
 
 
 def test_commit_refuses_when_there_is_nothing_to_commit(repo, tmp_path):
     work_branch(repo, commit=False)
     with pytest.raises(sc.SoloError, match="nothing to commit"):
-        sb.squash_commit(repo.cfg, write_message(tmp_path))
+        sb.squash_commit(repo.cfg, write_message(repo.work))
 
 
 def test_commit_refuses_an_empty_message_and_changes_nothing(repo, tmp_path):
     work_branch(repo)
     before = head_sha(repo.work)
     with pytest.raises(sc.SoloError, match="empty"):
-        sb.squash_commit(repo.cfg, write_message(tmp_path, "  \n"))
+        sb.squash_commit(repo.cfg, write_message(repo.work, "  \n"))
     assert head_sha(repo.work) == before
 
 
@@ -193,10 +199,10 @@ def test_pr_pushes_and_creates_the_pull_request_without_merging(
     repo, fake_gh, tmp_path
 ):
     work_branch(repo)
-    title = tmp_path / "title.txt"
-    title.write_text("B-012: add it\nsecond line is ignored\n", encoding="utf-8")
-    body = tmp_path / "body.md"
-    body.write_text("What\n\n$(touch pwned) `x`\n", encoding="utf-8")
+    title = cache_file(
+        repo.work, "title.txt", "B-012: add it\nsecond line is ignored\n"
+    )
+    body = cache_file(repo.work, "body.md", "What\n\n$(touch pwned) `x`\n")
     url = sb.create_pr(repo.cfg, "B-012", title, body)
     assert url == "https://github.com/o/r/pull/7"
     assert origin_has(repo, "solo/B-012")
@@ -212,7 +218,7 @@ def test_pr_pushes_and_creates_the_pull_request_without_merging(
 
 def test_pr_refuses_another_items_branch(repo, fake_gh, tmp_path):
     work_branch(repo)
-    path = write_message(tmp_path)
+    path = write_message(repo.work)
     with pytest.raises(sc.SoloError, match="B-013"):
         sb.create_pr(repo.cfg, "B-013", path, path)
     assert fake_gh.calls() == [] and not origin_has(repo, "solo/B-012")
@@ -220,7 +226,7 @@ def test_pr_refuses_another_items_branch(repo, fake_gh, tmp_path):
 
 def test_pr_refuses_a_branch_without_commits(repo, fake_gh, tmp_path):
     work_branch(repo, commit=False)
-    path = write_message(tmp_path)
+    path = write_message(repo.work)
     with pytest.raises(sc.SoloError, match="no commits"):
         sb.create_pr(repo.cfg, "B-012", path, path)
     assert fake_gh.calls() == []
@@ -229,7 +235,7 @@ def test_pr_refuses_a_branch_without_commits(repo, fake_gh, tmp_path):
 def test_pr_reports_a_gh_failure(repo, fake_gh, tmp_path):
     work_branch(repo)
     fake_gh.on("pr create", stderr="HTTP 422", rc=1)
-    path = write_message(tmp_path)
+    path = write_message(repo.work)
     with pytest.raises(sc.SoloError, match="gh pr create failed"):
         sb.create_pr(repo.cfg, "B-012", path, path)
 
@@ -362,7 +368,7 @@ def test_cli_new_commands(repo, fake_gh, monkeypatch, capsys, tmp_path):
     assert solo.main(["branch", "B-012"]) == 0
     assert capsys.readouterr().out.strip() == "branch: solo/B-012"
     (repo.work / "src/new.py").write_text("y = 1\n", encoding="utf-8")
-    msg = write_message(tmp_path)
+    msg = write_message(repo.work)
     assert solo.main(["commit", "--message-file", str(msg)]) == 0
     assert capsys.readouterr().out.startswith("committed: ")
     assert (
@@ -381,3 +387,79 @@ def test_cli_new_commands(repo, fake_gh, monkeypatch, capsys, tmp_path):
     (repo.work / "docs/backlog/rejected/B-020.md").write_text("x\n", encoding="utf-8")
     assert solo.main(["rejected", "remove", "B-020"]) == 0
     assert solo.main(["rejected", "remove", "../x"]) == 1
+
+
+# --- the files given to the CLI must come from .solo/cache/ ---
+
+
+def test_text_files_outside_the_cache_are_refused(repo, fake_gh, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP SECRET\n", encoding="utf-8")
+    work_branch(repo)
+    with pytest.raises(sc.SoloError, match=r"inside \.solo/cache"):
+        sb.squash_commit(repo.cfg, secret)
+    with pytest.raises(sc.SoloError, match=r"inside \.solo/cache"):
+        sb.create_pr(repo.cfg, "B-012", secret, secret)
+    assert fake_gh.calls() == []
+    assert not origin_has(repo, "solo/B-012")
+
+
+def test_a_path_that_climbs_out_of_the_cache_is_refused(repo, tmp_path):
+    secret = repo.work / "src" / "x.py"
+    work_branch(repo)
+    climbing = repo.work / ".solo" / "cache" / ".." / ".." / "src" / "x.py"
+    (repo.work / ".solo" / "cache").mkdir(parents=True, exist_ok=True)
+    assert secret.exists()
+    with pytest.raises(sc.SoloError, match=r"inside \.solo/cache"):
+        sb.squash_commit(repo.cfg, climbing)
+
+
+def test_a_symlink_in_the_cache_is_refused(repo, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP SECRET\n", encoding="utf-8")
+    cache = repo.work / ".solo" / "cache"
+    cache.mkdir(parents=True)
+    (cache / "msg.txt").symlink_to(secret)
+    work_branch(repo)
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sb.squash_commit(repo.cfg, cache / "msg.txt")
+
+
+def test_a_symlinked_cache_directory_is_refused(repo, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "msg.txt").write_text("B-012: x\n", encoding="utf-8")
+    (repo.work / ".solo" / "cache").symlink_to(elsewhere, target_is_directory=True)
+    work_branch(repo)
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sb.squash_commit(repo.cfg, repo.work / ".solo" / "cache" / "msg.txt")
+
+
+def test_the_commit_message_is_the_text_that_was_checked(repo):
+    work_branch(repo)
+    msg = write_message(repo.work, "B-012: checked text\n")
+    sb.squash_commit(repo.cfg, msg)
+    assert git(repo.work, "log", "-1", "--format=%s").strip() == "B-012: checked text"
+
+
+def test_rejected_remove_refuses_a_symlinked_rejected_directory(repo, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "B-020.md").write_text("keep me\n", encoding="utf-8")
+    (repo.work / "docs/backlog/rejected").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sb.remove_rejected(repo.cfg, ["B-020"])
+    assert (outside / "B-020.md").read_text(encoding="utf-8") == "keep me\n"
+
+
+def test_rejected_remove_refuses_a_symlinked_backlog_directory(repo, tmp_path):
+    outside = tmp_path / "outside"
+    (outside / "rejected").mkdir(parents=True)
+    (outside / "rejected" / "B-020.md").write_text("keep me\n", encoding="utf-8")
+    import shutil
+
+    shutil.rmtree(repo.work / "docs/backlog")
+    (repo.work / "docs/backlog").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sb.remove_rejected(repo.cfg, ["B-020"])
+    assert (outside / "rejected" / "B-020.md").is_file()

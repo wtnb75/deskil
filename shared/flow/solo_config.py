@@ -180,3 +180,43 @@ def build_argv(cfg: Config, name: str) -> list[str] | None:
     if cfg.prefix:
         return [*cfg.prefix, "sh", "-c", cmd.run]
     return ["sh", "-c", cmd.run]
+
+
+CACHE_DIR = Path(".solo") / "cache"
+
+
+def read_cache_text(cfg: Config, path: Path, what: str, limit: int) -> str:
+    """Text for the CLI from a file under `.solo/cache/` of the project, and nowhere else.
+
+    The AI names the file; so that a file it names cannot be one that holds secrets (the text
+    ends up in a pull request, a commit message or a record), the path must resolve inside
+    the cache directory, and neither the file nor the cache directory may be a symlink.
+    """
+    root = cfg.root.resolve()
+    for part in (root / ".solo", root / CACHE_DIR):
+        if part.is_symlink():
+            raise SoloError(
+                f"refusing to read through a symlink: {part.relative_to(root)}"
+            )
+    given = Path(path)
+    absolute = given if given.is_absolute() else Path.cwd() / given
+    if absolute.is_symlink():
+        raise SoloError(f"refusing to read a symlink: {given}")
+    cache = (root / CACHE_DIR).resolve()
+    try:
+        absolute.resolve().relative_to(cache)
+    except ValueError:
+        raise SoloError(
+            f"the {what} file must be inside .solo/cache/ of the project (write it there): {given}"
+        ) from None
+    try:
+        text = absolute.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SoloError(f"cannot read the {what} file: {exc}") from exc
+    if not text.strip():
+        raise SoloError(f"the {what} file is empty")
+    if len(text) > limit:
+        raise SoloError(
+            f"the {what} file is too long ({len(text)} > {limit} characters)"
+        )
+    return text

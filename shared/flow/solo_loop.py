@@ -20,7 +20,7 @@ from pathlib import Path
 import solo_branch
 import solo_items
 import solo_publish
-from solo_config import Config, SoloError
+from solo_config import Config, SoloError, read_cache_text
 from solo_gh import GhError, open_impl_prs  # noqa: F401  (open_impl_prs is re-exported)
 
 
@@ -461,11 +461,8 @@ def clean_reason(text: str) -> str:
     return " ".join(text.split())[:REASON_MAX]
 
 
-def read_reason_file(path: Path) -> str:
-    try:
-        return clean_reason(Path(path).read_text(encoding="utf-8", errors="replace"))
-    except OSError as exc:
-        raise SoloError(f"cannot read the reason file: {exc}") from exc
+def read_reason_file(cfg: Config, path: Path) -> str:
+    return clean_reason(read_cache_text(cfg, path, "reason", 20000))
 
 
 def fail_item(

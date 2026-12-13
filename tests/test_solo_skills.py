@@ -368,16 +368,60 @@ def test_triage_lint_failures_end_in_report_fail(tmp_path):
 
 
 @TRIAGE
-def test_triage_removes_processed_files_with_git():
+def test_triage_files_new_items_with_next_id():
     text = flow_path("triage").read_text(encoding="utf-8")
-    assert "git rm" in text and "deskil solo next-id" in text and "rejected" in text
+    assert "deskil solo next-id" in text and "rejected" in text
+
+
+DIRECT_GIT_AND_GH = (
+    "git fetch",
+    "git switch",
+    "git ls-remote",
+    "git reset",
+    "git push",
+    "git merge-base",
+    "git symbolic-ref",
+    "git status",
+    "git clean",
+    "git rm",
+    "gh pr create",
+    "gh pr list",
+    "gh pr close",
+)
+
+
+@pytest.mark.parametrize(
+    "skill", [s for s in ("impl", "refine", "triage") if s in PRESENT]
+)
+def test_flows_use_the_cli_instead_of_git_and_gh_commands(skill):
+    text = flow_path(skill).read_text(encoding="utf-8")
+    for command in DIRECT_GIT_AND_GH:
+        assert command not in text, (skill, command)
 
 
 @IMPL
-def test_impl_pushes_through_the_cli_not_through_git():
+def test_impl_uses_the_branch_commit_and_pr_commands():
     text = flow_path("impl").read_text(encoding="utf-8")
-    assert "deskil solo push" in text
-    assert "git push" not in text
+    for needle in (
+        "deskil solo status",
+        "deskil solo branch <ID>",
+        "deskil solo commit --message-file",
+        "deskil solo pr <ID> --title-file",
+        "Write tool",
+    ):
+        assert needle in text, needle
+
+
+@pytest.mark.skipif("refine" not in PRESENT, reason="refine is not written yet")
+def test_refine_lists_and_closes_prs_through_the_cli():
+    text = flow_path("refine").read_text(encoding="utf-8")
+    assert "deskil solo prs <ID>" in text and "--close" in text
+
+
+@TRIAGE
+def test_triage_removes_rejected_files_through_the_cli():
+    text = flow_path("triage").read_text(encoding="utf-8")
+    assert "deskil solo rejected remove" in text
 
 
 @IMPL

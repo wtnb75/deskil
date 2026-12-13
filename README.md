@@ -229,7 +229,13 @@ deskil solo pending                  # unchecked (manual) criteria of done items
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
+deskil solo status                   # changed files: `backlog ...` lines and `other ...` lines, or `clean`
+deskil solo branch <ID>              # cut solo/<ID> (or solo/<ID>-N) from origin's default branch
+deskil solo commit --message-file F  # everything on the item branch as one commit
+deskil solo pr <ID> --title-file F --body-file F   # push the item branch and open its pull request (never merges)
 deskil solo push                     # push the checked-out solo/<ID> branch (checks the name, never forces)
+deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
+deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
 deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
 deskil solo loop start | next | fail <ID> --reason T | report   # the loop's run record and decisions
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
@@ -271,7 +277,10 @@ the working tree has uncommitted changes. The run record is kept outside the wor
 
 The usage limit comes from the status line input. Set the status line command to `deskil solo statusline -- <your current command>`
 (it saves `rate_limits` and passes the input and output through). Without it the loop warns and ignores the limit.
-Run the loop with the permissions that `init` lists; it merges pull requests in your repository.
+The flows do their git and gh work through `deskil solo` (which checks the arguments itself), so the permissions that `init` lists
+are only `deskil solo:*`, `deskil flow:*`, your build, test and lint commands and `Agent`: no rule for `git` or `gh`, and none
+for `gh pr merge`. Allow-rules are not a security boundary, so set branch protection on the default branch (no direct pushes, no force
+pushes; do not require reviews). The loop merges pull requests in your repository.
 
 ## Development
 
