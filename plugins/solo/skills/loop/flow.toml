@@ -62,7 +62,9 @@ goto = "fail"
 
 [states.merge]
 prompt = """Run `deskil solo merge <ID> --run <record id>`. It checks every condition (marked acceptance criteria, build, test and lint on the branch,
-CI, mergeability) and merges only if all hold. Exit code 0 prints `merged: <url>`; exit code 1 prints `refused: <reason>` as its first line."""
+CI, mergeability) and merges only if all hold. Exit code 0 prints `merged: <url>`; exit code 1 prints `refused: <reason>` as its first line.
+The command waits for CI, so it can take several minutes. Run it with the maximum timeout that the tool you run it with allows (the default
+timeout is too short). If it still moves to the background, wait for its completion notice and use that result. Do not start it a second time."""
 max_visits = 100
 on_exceed = "finish"
 
