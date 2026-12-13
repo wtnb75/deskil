@@ -115,13 +115,29 @@ def cmd_show(args: argparse.Namespace) -> int:
 
 def cmd_stats(args: argparse.Namespace) -> int:
     _, items = _load()
-    print("status")
-    for s in STATUSES:
-        print(f"{s}\t{sum(1 for i in items if i.status == s)}")
-    print("priority (todo / ready)")
-    open_items = [i for i in items if i.status in ("todo", "ready")]
-    for p in PRIORITIES:
-        print(f"{p}\t{sum(1 for i in open_items if i.priority == p)}")
+    rows = (*PRIORITIES, "-")
+    counts = {p: dict.fromkeys(STATUSES, 0) for p in rows}
+    for it in items:
+        if it.status in STATUSES:
+            counts[it.priority if it.priority in PRIORITIES else "-"][it.status] += 1
+    width = len("priority")
+    print(
+        f"{'priority':<{width}}"
+        + "".join(f"{s:>8}" for s in STATUSES)
+        + f"{'total':>7}"
+    )
+    for p, row in counts.items():
+        print(
+            f"{p:<{width}}"
+            + "".join(f"{row[s]:>8}" for s in STATUSES)
+            + f"{sum(row.values()):>7}"
+        )
+    totals = [sum(r[s] for r in counts.values()) for s in STATUSES]
+    print(
+        f"{'total':<{width}}"
+        + "".join(f"{n:>8}" for n in totals)
+        + f"{sum(totals):>7}"
+    )
     _print_pending_note(items, args)
     return 0
 

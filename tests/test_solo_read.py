@@ -94,10 +94,15 @@ def test_show_unknown_id_fails(tmp_path, monkeypatch, capsys):
 def test_stats_counts(tmp_path, monkeypatch, capsys):
     make(tmp_path, monkeypatch)
     assert solo.main(["stats"]) == 0
-    out = capsys.readouterr().out
-    assert "ready\t2" in out and "todo\t2" in out
-    assert "done\t1" in out and "dropped\t1" in out
-    assert "P1\t2" in out and "P2\t1" in out and "P3\t1" in out
+    rows = [line.split() for line in out_lines(capsys)]
+    assert rows == [
+        ["priority", "ready", "todo", "done", "dropped", "total"],
+        ["P1", "1", "1", "0", "0", "2"],
+        ["P2", "1", "0", "0", "0", "1"],
+        ["P3", "0", "1", "0", "0", "1"],
+        ["-", "0", "0", "1", "1", "2"],
+        ["total", "2", "2", "1", "1", "6"],
+    ]
 
 
 NOTE = "unchecked (manual) criteria: 2 (see deskil solo pending)"
