@@ -48,7 +48,7 @@ goto = "propose"
 
 [states.apply]
 prompt = """Create each approved item as a file with `deskil solo next-id` and Write. Then remove every processed file of the
-`rejected` directory with `git rm` (its history stays in git); if a file is not tracked yet, remove it with `git clean -f <path>`.
+`rejected` directory with `deskil solo rejected remove <ID>...` (its history stays in git; it removes only files of that directory).
 Process a file only if every finding in it was either filed or judged invalid."""
 goto = "lint"
 

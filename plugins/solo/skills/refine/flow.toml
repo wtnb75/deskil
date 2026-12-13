@@ -29,8 +29,8 @@ goto = "report_none"
 [states.investigate]
 prompt = """For each chosen item run `deskil solo show <ID>` and read it, then look at the code it touches.
 If the item has a record of a failed implementation attempt, read it first: it says what went wrong.
-If an old pull request for the item is still open (check with `gh pr list --search <ID>`), ask the user whether to close it,
-and close it only after a yes."""
+If an old pull request for the item is still open (run `deskil solo prs <ID>`: one line per open pull request), ask the user whether
+to close it, and close it only after a yes, with `deskil solo prs <ID> --close <number>`."""
 goto = "options"
 
 [states.options]

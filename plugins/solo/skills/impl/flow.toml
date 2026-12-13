@@ -37,7 +37,7 @@ goto = "report_none"
 
 [states.check_unpublished]
 prompt = """In `loop` mode choose `clean` at once: the loop starts only from a clean tree.
-Otherwise run `git status --short`. Backlog changes that are not on the default branch yet (uncommitted files in the backlog
+Otherwise run `deskil solo status` (it prints `clean`, or one line per changed file: `backlog …` for the backlog directory and the config, `other …` for the rest). Backlog changes that are not on the default branch yet (uncommitted files in the backlog
 directory) would be lost to the new branch or mixed into it. If there are none, choose `clean`.
 If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with
 `deskil solo publish` (`publish_first`), and wait for the answer. Changes outside the backlog are the user's work in progress:
@@ -73,13 +73,11 @@ when = "publish exited non-zero"
 goto = "report_stopped"
 
 [states.prepare]
-prompt = """Run `git fetch origin`, then find the default branch with `git symbolic-ref --short refs/remotes/origin/HEAD`
-(it prints `origin/<default branch>`). If that fails: in interactive mode stop and ask the user which branch to start from;
-in loop mode go on to the next step and choose `insufficient` there with the reason "cannot start: <what failed>".
-Create the work branch from the fetched remote branch, not from the local one:
-`git switch -c solo/<ID> origin/<default branch> --no-track`. If `solo/<ID>` already exists (locally, or on origin: check with
-`git ls-remote --heads origin 'solo/<ID>*'`), use `solo/<ID>-2`, then `-3`, and so on.
-Do not update the local default branch. Changes that you chose to carry (`include`) stay in the working tree through the switch."""
+prompt = """Run `deskil solo branch <ID>`. It fetches origin, cuts the work branch `solo/<ID>` from the default branch of origin (not from
+the local one, without tracking), takes `solo/<ID>-2`, `-3`, ... when `solo/<ID>` already exists, and prints `branch: <name>`.
+Changes that you chose to carry (`include`) stay in the working tree through the switch. If the command fails (for example the default
+branch cannot be found): in interactive mode stop and tell the user; in loop mode go on to the next step and choose `insufficient`
+there with the reason "cannot start: <what failed>"."""
 goto = "plan"
 
 [states.plan]
@@ -156,18 +154,20 @@ goto = "finish"
 
 [states.finish]
 prompt = """Run `deskil solo set <ID> status done`, then `deskil solo lint` (it must print nothing; fix what it reports).
-Make everything on the branch one commit, following the project's commit rules: the implementation, the backlog item,
-`rejected/<ID>.md` if you wrote it, and carried backlog changes. If the branch already has commits of your own, squash them first
-(`git reset --soft $(git merge-base HEAD origin/<default branch>)`, then commit): this is allowed because nothing has been
-pushed yet. Check with `git status --short` that nothing of yours is left uncommitted."""
+Make everything on the branch one commit: write the commit message (the project's commit rules from CLAUDE.md apply) to the file
+`.solo/cache/commit-message.txt` with the Write tool (never as a shell argument), then run
+`deskil solo commit --message-file .solo/cache/commit-message.txt`. It adds everything (the implementation, the backlog item,
+`rejected/<ID>.md` if you wrote it, and carried backlog changes) and squashes the commits of the branch into one, so you need no git
+command for this. Then run `deskil solo status`: it must print `clean`."""
 goto = "open_pr"
 
 [states.open_pr]
-prompt = """Push the branch with `deskil solo push` (it pushes the checked-out `solo/<ID>` branch after checking its name; never push with git directly),
-then create the pull request with `gh pr create`: the title names the item (ID and title); the body has
-the summary of the change, a list of the acceptance conditions you marked with the evidence for each, the list of `(manual)`
-conditions that are still open, and the test results. Write it in the language of the config's `docs.language`.
-Do not merge it. Note the PR number and URL."""
+prompt = """Write the title of the pull request (the item's ID and title, one line) to `.solo/cache/pr-title.txt` and the body to
+`.solo/cache/pr-body.md`, both with the Write tool (never as shell arguments). The body has the summary of the change, a list of the
+acceptance conditions you marked with the evidence for each, the list of `(manual)` conditions that are still open, and the test
+results; write it in the language of the config's `docs.language`.
+Then run `deskil solo pr <ID> --title-file .solo/cache/pr-title.txt --body-file .solo/cache/pr-body.md`. It checks the branch, pushes
+it and opens the pull request, and prints the URL. It never merges. Note the URL."""
 goto = "report"
 
 [states.report]
