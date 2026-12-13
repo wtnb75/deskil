@@ -115,7 +115,11 @@ prompt = """Implement the plan, writing each test first and watching it fail bef
 (if the superpowers:test-driven-development skill is available, use it). Keep the change inside the scope of the item."""
 goto = "verify"
 
+[notes.common]
+run_test = "`deskil solo run test` takes about three minutes, longer than the default tool timeout. Run each of the three commands in the foreground with the maximum timeout (600000 ms). If a command still moves to the background, wait for its completion notice and use that result; do not start it a second time. Never write your own polling loop (`until`, `sleep`, `rg -q` or similar) to wait for it. Never send the final report while a background command is still running."
+
 [states.verify]
+notes = ["run_test"]
 prompt = """Run `deskil solo run build`, `deskil solo run test` and `deskil solo run lint`, one after another.
 A command that is not configured is skipped (exit code 0) and says so. Read the whole result of each."""
 
