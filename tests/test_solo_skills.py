@@ -722,6 +722,71 @@ def test_loop_tells_the_two_kinds_of_run_id_apart():
     assert "record id" in text and "flow run id" in text
 
 
+def loop_notes() -> tuple[dict, list[str], dict[str, str]]:
+    import tomllib
+
+    raw = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))
+    return raw["states"], raw["notes"]["always"], raw["notes"]["common"]
+
+
+def loop_step_notes(step: str) -> list[str]:
+    states, always, common = loop_notes()
+    return always + [common[n] for n in states[step].get("notes", [])]
+
+
+@LOOP
+def test_loop_always_notes_are_short_and_carry_neither_run_id_nor_merge_rules():
+    _, always, _ = loop_notes()
+    text = "\n".join(always)
+    assert "record id" not in text and "--run" not in text
+    assert "deskil solo merge" not in text and "default branch" not in text
+    assert "never ask" in text.lower() and "`cd`" in text
+    assert len(text) < 500
+
+
+@LOOP
+def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_them():
+    states, _, common = loop_notes()
+    assert set(common) == {"run_id", "merge_only"}
+    for name, step in states.items():
+        want = {
+            "next": ["run_id"],
+            "merge": ["run_id", "merge_only"],
+            "fail": ["run_id"],
+            "report": ["run_id"],
+            "implement": ["merge_only"],
+        }.get(name, [])
+        assert step.get("notes", []) == want, name
+
+
+@LOOP
+def test_loop_regrouping_notes_loses_no_sentence():
+    _, always, common = loop_notes()
+    text = "\n".join(always + list(common.values()))
+    for needle in (
+        "Never ask the user anything",
+        "Merge only with `deskil solo merge <ID>`",
+        "never push to the default branch",
+        "never edit code or backlog files yourself",
+        "pass it as `--run <record id>`",
+        "flow run id",
+        "The id of the current item is the one that `deskil solo loop next` printed.",
+        "Do not `cd` in Bash",
+    ):
+        assert needle in text, needle
+
+
+@LOOP
+def test_loop_one_round_shows_fewer_note_characters_than_before_the_regrouping():
+    _, always, common = loop_notes()
+    # before the regrouping every step showed every sentence
+    before = len("".join(always + list(common.values())))
+    after = sum(
+        len("".join(loop_step_notes(s))) for s in ("next", "implement", "merge")
+    )
+    assert after < 3 * before
+
+
 @LOOP
 def test_loop_updates_the_wiki_before_reporting_when_the_settings_say_so(tmp_path):
     out = path_of("loop", ["started", "stop", "yes"], tmp_path)
