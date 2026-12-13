@@ -66,6 +66,17 @@ def _cycles(graph: dict[str, list[str]]) -> list[list[str]]:
     return found
 
 
+def dependency_problems(item_id: str, deps: list[str], ids: set[str]) -> list[str]:
+    """Messages for dependencies on itself or on items that do not exist."""
+    out: list[str] = []
+    for d in deps:
+        if d == item_id:
+            out.append(f"{item_id} depends on itself")
+        elif d not in ids:
+            out.append(f"dependency {d} does not exist")
+    return out
+
+
 def _lint_item(item: Item, rel: str, ids: set[str]) -> list[str]:
     out: list[str] = []
 
@@ -101,11 +112,8 @@ def _lint_item(item: Item, rel: str, ids: set[str]) -> list[str]:
         if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
             add(at("depends"), "depends must be an array of item ids")
         else:
-            for d in deps:
-                if d == item.id:
-                    add(at("depends"), f"{item.id} depends on itself")
-                elif d not in ids:
-                    add(at("depends"), f"dependency {d} does not exist")
+            for msg in dependency_problems(item.id, deps, ids):
+                add(at("depends"), msg)
     cs = criteria(item)
     if status == "ready" and not cs:
         add(1, f"ready items need at least one checkbox under {ACCEPTANCE_HEADING}")
@@ -117,6 +125,20 @@ def _lint_item(item: Item, rel: str, ids: set[str]) -> list[str]:
             )
             if variant and line.rstrip() != ACCEPTANCE_HEADING:
                 add(no + 1, f"the heading must be exactly {ACCEPTANCE_HEADING}")
+    return out
+
+
+def new_depends_problems(item_id: str, deps: list[str], items: list[Item]) -> list[str]:
+    """Problems that setting `deps` as the dependencies of `item_id` would cause.
+
+    Uses the same checks as `lint`: itself, missing items and cycles through the item.
+    """
+    out = dependency_problems(item_id, deps, {i.id for i in items})
+    graph = {i.id: i.depends for i in items}
+    graph[item_id] = deps
+    for cycle in _cycles(graph):
+        if item_id in cycle:
+            out.append("dependency cycle: " + " -> ".join([*cycle, cycle[0]]))
     return out
 
 

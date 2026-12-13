@@ -249,6 +249,30 @@ def set_field(item: Item, key: str, value: str, today: datetime.date) -> str:
     return _put_line(again, "closed", None)
 
 
+def parse_depends_arg(value: str, id_prefix: str) -> list[str]:
+    """The ids of a comma separated `depends` value; anything else is an error."""
+    if value.strip().startswith("["):
+        raise SoloError(
+            "depends takes comma separated ids, not an array: "
+            f"use `{id_prefix}-100,{id_prefix}-101` (or `solo depend <ID> add <DEP>`)"
+        )
+    ids = [v.strip() for v in value.split(",") if v.strip()]
+    pattern = re.compile(rf"^{re.escape(id_prefix)}-\d{{3,}}$")
+    for v in ids:
+        if not pattern.match(v):
+            raise SoloError(f"not an item id ({id_prefix}-NNN): {v}")
+    return list(dict.fromkeys(ids))
+
+
+def set_depends(item: Item, deps: list[str]) -> str:
+    """The file text with `depends` set to `deps`, or removed when it is empty."""
+    if item.problems:
+        p = item.problems[0]
+        raise SoloError(f"{item.path.name}:{p.line}: {p.message}")
+    rendered = "[" + ", ".join(_toml_string(d) for d in deps) + "]" if deps else None
+    return _put_line(item, "depends", rendered)
+
+
 def check_criterion(item: Item, number: int) -> str:
     """The file text with the `number`-th acceptance checkbox marked."""
     cs = criteria(item)

@@ -164,3 +164,82 @@ def test_cli_write_keeps_the_file_mode(project):
     project.chmod(0o644)
     assert solo.main(["set", "B-001", "priority", "P1"]) == 0
     assert project.stat().st_mode & 0o777 == 0o644
+
+
+# --- depends (B-118) ---
+
+
+@pytest.fixture
+def deps_project(project):
+    d = project.parent
+    for n in ("002", "003"):
+        (d / f"B-{n}.md").write_text(BASE, encoding="utf-8")
+    return d
+
+
+def _deps(d, n="001"):
+    return si.parse_item(d / f"B-{n}.md", (d / f"B-{n}.md").read_text("utf-8")).depends
+
+
+def test_depend_add_keeps_existing_and_does_not_duplicate(deps_project):
+    d = deps_project
+    assert solo.main(["depend", "B-001", "add", "B-002"]) == 0
+    assert solo.main(["depend", "B-001", "add", "B-003"]) == 0
+    assert solo.main(["depend", "B-001", "add", "B-002"]) == 0
+    assert _deps(d) == ["B-002", "B-003"]
+
+
+def test_depend_remove_drops_the_key_when_empty(deps_project):
+    d = deps_project
+    solo.main(["set", "B-001", "depends", "B-002,B-003"])
+    assert solo.main(["depend", "B-001", "remove", "B-002"]) == 0
+    assert _deps(d) == ["B-003"]
+    assert solo.main(["depend", "B-001", "remove", "B-003"]) == 0
+    assert "depends" not in (d / "B-001.md").read_text("utf-8")
+    assert solo.main(["depend", "B-001", "remove", "B-003"]) == 1
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["depend", "B-001", "add", "B-099"],
+        ["depend", "B-001", "add", "B-001"],
+        ["depend", "B-001", "add", "[B-002]"],
+        ["depend", "B-001", "add", "x"],
+        ["set", "B-001", "depends", "B-099"],
+        ["set", "B-001", "depends", "B-001"],
+        ["set", "B-001", "depends", '["B-002"]'],
+        ["set", "B-001", "depends", "B-002,nope"],
+    ],
+)
+def test_bad_depends_write_nothing(deps_project, argv, capsys):
+    before = (deps_project / "B-001.md").read_bytes()
+    assert solo.main(argv) == 1
+    assert (deps_project / "B-001.md").read_bytes() == before
+    assert capsys.readouterr().err
+
+
+def test_cycles_are_refused_and_nothing_is_written(deps_project, capsys):
+    d = deps_project
+    assert solo.main(["depend", "B-002", "add", "B-001"]) == 0
+    before = (d / "B-001.md").read_bytes()
+    assert solo.main(["depend", "B-001", "add", "B-002"]) == 1
+    assert solo.main(["set", "B-001", "depends", "B-002"]) == 1
+    assert (d / "B-001.md").read_bytes() == before
+    assert "cycle" in capsys.readouterr().err
+
+
+def test_write_checks_reuse_the_lint_functions(monkeypatch, deps_project):
+    seen = []
+    real = solo.solo_lint.new_depends_problems
+    monkeypatch.setattr(
+        solo.solo_lint, "new_depends_problems", lambda *a: seen.append(a) or real(*a)
+    )
+    solo.main(["depend", "B-001", "add", "B-002"])
+    assert seen
+
+
+def test_set_help_explains_depends(capsys):
+    assert solo.main(["set", "--help"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "B-100,B-101" in out and "solo depend" in out
