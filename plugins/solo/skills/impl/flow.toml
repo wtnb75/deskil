@@ -163,7 +163,8 @@ pushed yet. Check with `git status --short` that nothing of yours is left uncomm
 goto = "open_pr"
 
 [states.open_pr]
-prompt = """Push the branch and create the pull request with `gh pr create`: the title names the item (ID and title); the body has
+prompt = """Push the branch with `deskil solo push` (it pushes the checked-out `solo/<ID>` branch after checking its name; never push with git directly),
+then create the pull request with `gh pr create`: the title names the item (ID and title); the body has
 the summary of the change, a list of the acceptance conditions you marked with the evidence for each, the list of `(manual)`
 conditions that are still open, and the test results. Write it in the language of the config's `docs.language`.
 Do not merge it. Note the PR number and URL."""

@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import solo_branch
 import solo_gitids
 import solo_items
 import solo_lint
@@ -199,6 +200,14 @@ def cmd_publish(args: argparse.Namespace) -> int:
 COMMANDS["publish"] = cmd_publish
 
 
+def cmd_push(args: argparse.Namespace) -> int:
+    print(f"pushed: {solo_branch.push_current_branch(_config())}")
+    return 0
+
+
+COMMANDS["push"] = cmd_push
+
+
 def cmd_loop(args: argparse.Namespace) -> int:
     cfg = _config()
     if args.loop_command == "start":
@@ -289,6 +298,9 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--include", action="append", metavar="PATH", help="also carry this file"
     )
     p.add_argument("--title", default="solo: update backlog")
+    sub.add_parser(
+        "push", help="push the current item branch (solo/<ID>[-N]) to origin"
+    )
     p = sub.add_parser("loop", help="the unattended implement-and-merge loop")
     lsub = p.add_subparsers(
         dest="loop_command", metavar="<loop command>", required=True

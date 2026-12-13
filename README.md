@@ -229,6 +229,7 @@ deskil solo pending                  # unchecked (manual) criteria of done items
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
+deskil solo push                     # push the checked-out solo/<ID> branch (checks the name, never forces)
 deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
 deskil solo loop start | next | fail <ID> --reason T | report   # the loop's run record and decisions
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input

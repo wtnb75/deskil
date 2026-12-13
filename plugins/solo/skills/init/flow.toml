@@ -96,13 +96,14 @@ prompt = """Tell the user what is set up and what is not yet done:
   Show these narrow rules for the user's permission settings (allow list), not wider ones: `Bash(deskil solo:*)`, `Bash(deskil flow:*)`,
   `Bash(deskil --version)`, `Bash(git status:*)`, `Bash(git fetch origin)`, `Bash(git switch:*)`, `Bash(git add:*)`,
   `Bash(git commit:*)`, `Bash(git reset --soft:*)`, `Bash(git symbolic-ref:*)`, `Bash(git ls-remote --heads origin:*)`,
-  `Bash(git merge-base:*)`, `Bash(git push -u origin solo/*)`, `Bash(gh pr create:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
+  `Bash(git merge-base:*)`, `Bash(gh pr create:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
   the commands configured above (for example the project's test and lint commands), and `Agent`.
-  Leave out the `git diff` and `git log` commands (their options can write files), and anything with `gh pr merge`: merging must only
+  Leave out every `git push` rule (the loop pushes with `deskil solo push`, which checks the branch name and never forces),
+  the `git diff` and `git log` commands (their options can write files), and anything with `gh pr merge`: merging must only
   happen through `deskil solo merge`, which checks every condition. Allowing every `gh` or every `git` command would allow merging
   and pushing to the default branch directly.
   Say plainly that these rules are not a security boundary: a rule that ends in a wildcard also matches commands with other arguments
-  (for example a push of `solo/x:main`). So server-side branch protection on the default branch is required for unattended use:
+  (for example `gh pr create` with other arguments). So server-side branch protection on the default branch is required for unattended use:
   no direct pushes and no force pushes (do not require reviews, or the loop's merges will fail). Do not edit any settings file:
   the user decides.
 - The loop reads the usage limit of the account from the status line input. To enable that, the user wraps the status line command

@@ -374,6 +374,13 @@ def test_triage_removes_processed_files_with_git():
 
 
 @IMPL
+def test_impl_pushes_through_the_cli_not_through_git():
+    text = flow_path("impl").read_text(encoding="utf-8")
+    assert "deskil solo push" in text
+    assert "git push" not in text
+
+
+@IMPL
 def test_impl_uses_the_solo_commands_and_branch_naming():
     text = flow_path("impl").read_text(encoding="utf-8")
     for needle in (

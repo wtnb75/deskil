@@ -152,7 +152,6 @@ def test_init_shows_narrow_loop_permissions():
         "Bash(git fetch origin)",
         "Bash(git switch:*)",
         "Bash(git commit:*)",
-        "Bash(git push -u origin solo/*)",
         "Bash(gh pr create:*)",
     ):
         assert needle in text, needle
@@ -165,9 +164,13 @@ def test_init_shows_narrow_loop_permissions():
         "Bash(git fetch:*)",
         "Bash(git diff:*)",
         "Bash(git log:*)",
+        "Bash(git push",
     ):
         assert broad not in text, broad
     assert "gh pr merge" in text
+    assert (
+        "deskil solo push" in text
+    )  # pushing goes through the CLI, which checks the branch
     lowered = text.lower()
     assert "not a security boundary" in lowered
     assert "branch protection" in lowered and "required" in lowered
