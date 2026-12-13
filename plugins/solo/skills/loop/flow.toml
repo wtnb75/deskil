@@ -37,7 +37,7 @@ goto = "implement"
 [[states.next.choices]]
 label = "stop"
 when = "The first line is `stop ...`, or the command failed"
-goto = "report"
+goto = "wiki_check"
 
 [states.implement]
 delegate = "solo:impl-worker"
@@ -88,9 +88,34 @@ goto = "next"
 max_visits = 100
 on_exceed = "report"
 
+[states.wiki_check]
+prompt = """Run `deskil solo wiki enabled`. It prints `yes` when the settings say that the wiki is updated when the loop ends
+(`loop.update_wiki`), otherwise `no`."""
+
+[[states.wiki_check.choices]]
+label = "yes"
+when = "It printed `yes`"
+goto = "update_wiki"
+
+[[states.wiki_check.choices]]
+label = "no"
+when = "It printed `no`, or failed"
+goto = "report"
+
+[states.update_wiki]
+delegate = "solo:wiki-worker"
+prompt = """Bring the wiki up to date with what the loop merged. The subagent starts the wiki flow for it:
+`deskil flow start <plugin root>/skills/wiki/flow.toml --arg mode=loop` (with the real path for `<plugin root>`, given in SKILL.md),
+follows that flow (its own run, with its own flow run id) to its end, and then runs the `next` command of this step. Its report ends with
+`WIKI: pushed`, `WIKI: nothing` or `WIKI: failed <reason>`; keep that line for the report. Whatever it says, the loop goes on to its report:
+a wiki that could not be updated does not undo the merged items."""
+goto = "report"
+max_visits = 1
+on_exceed = "report"
+
 [states.report]
 prompt = """Run `deskil solo loop report --run <record id>` and report its output as it is: the items merged, the items that failed and why,
-why the loop stopped, and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
+why the loop stopped, the `WIKI:` line of the wiki update if there was one, and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
 end = true
 
 [states.report_cannot_start]

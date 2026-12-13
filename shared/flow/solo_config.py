@@ -32,6 +32,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "env": {"image", "prefix"},
     "commands": set(COMMAND_NAMES),
     "loop": set(LOOP_DEFAULTS),
+    "wiki": {"remote"},
 }
 
 
@@ -55,6 +56,7 @@ class Config:
     prefix: list[str] | None = None
     commands: dict[str, Command] = field(default_factory=dict)
     loop: dict[str, object] = field(default_factory=dict)
+    wiki_remote: str = ""
 
 
 def find_root(start: Path) -> Path:
@@ -97,6 +99,9 @@ def _problems(raw: dict) -> list[str]:
             out.append("project.id_prefix must be upper-case letters")
         if not isinstance(project.get("backlog_dir", ""), str):
             out.append("project.backlog_dir must be a string")
+    wiki = raw.get("wiki", {})
+    if isinstance(wiki, dict) and not isinstance(wiki.get("remote", ""), str):
+        out.append("wiki.remote must be a string")
     docs = raw.get("docs", {})
     if isinstance(docs, dict) and not isinstance(docs.get("language", ""), str):
         out.append("docs.language must be a string")
@@ -163,6 +168,7 @@ def load_config(root: Path) -> Config:
         prefix=env.get("prefix"),
         commands=commands,
         loop={**LOOP_DEFAULTS, **raw.get("loop", {})},
+        wiki_remote=raw.get("wiki", {}).get("remote", ""),
     )
 
 
@@ -185,12 +191,32 @@ def build_argv(cfg: Config, name: str) -> list[str] | None:
 CACHE_DIR = Path(".solo") / "cache"
 
 
+SECRET_RES = [
+    re.compile(p)
+    for p in (
+        r"gh[pousr]_[A-Za-z0-9]{20,}",
+        r"github_pat_[A-Za-z0-9_]{20,}",
+        r"AKIA[0-9A-Z]{16}",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"xox[abprs]-[A-Za-z0-9-]{10,}",
+        r"://[^/\s:@]+:[^/\s@]+@",  # credentials in a URL
+    )
+]
+
+
+def has_secret(text: str) -> bool:
+    """Whether the text looks like it holds a token, a private key or a URL with a password."""
+    return any(rx.search(text) for rx in SECRET_RES)
+
+
 def read_cache_text(cfg: Config, path: Path, what: str, limit: int) -> str:
-    """Text for the CLI from a file under `.solo/cache/` of the project, and nowhere else.
+    """Text for the CLI from a file directly in `.solo/cache/` of the project, and nowhere else.
 
     The AI names the file; so that a file it names cannot be one that holds secrets (the text
-    ends up in a pull request, a commit message or a record), the path must resolve inside
-    the cache directory, and neither the file nor the cache directory may be a symlink.
+    ends up in a pull request, a commit message, a wiki or a record), the path must resolve to a
+    file directly inside the cache directory (not in a subdirectory such as the wiki clone with
+    its `.git/config`), neither the file nor the cache directory may be a symlink, and the text
+    must not look like a secret.
     """
     root = cfg.root.resolve()
     for part in (root / ".solo", root / CACHE_DIR):
@@ -203,14 +229,19 @@ def read_cache_text(cfg: Config, path: Path, what: str, limit: int) -> str:
     if absolute.is_symlink():
         raise SoloError(f"refusing to read a symlink: {given}")
     cache = (root / CACHE_DIR).resolve()
+    resolved = absolute.resolve()
     try:
-        absolute.resolve().relative_to(cache)
+        resolved.relative_to(cache)
     except ValueError:
         raise SoloError(
             f"the {what} file must be inside .solo/cache/ of the project (write it there): {given}"
         ) from None
+    if resolved.parent != cache:
+        raise SoloError(
+            f"the {what} file must sit directly in .solo/cache/ (not in a subdirectory): {given}"
+        )
     try:
-        text = absolute.read_bytes().decode("utf-8")
+        text = resolved.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise SoloError(f"cannot read the {what} file: {exc}") from exc
     if not text.strip():
@@ -218,5 +249,9 @@ def read_cache_text(cfg: Config, path: Path, what: str, limit: int) -> str:
     if len(text) > limit:
         raise SoloError(
             f"the {what} file is too long ({len(text)} > {limit} characters)"
+        )
+    if has_secret(text):
+        raise SoloError(
+            f"the {what} file looks like it holds a secret (a token, a private key or a password in a URL)"
         )
     return text

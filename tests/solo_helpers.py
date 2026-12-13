@@ -74,3 +74,29 @@ def push_to_main(
     git(repo.seed, "commit", "-m", message)
     git(repo.seed, "push", "origin", "main")
     git(repo.work, "fetch", "origin")
+
+
+def make_wiki(
+    tmp_path: Path, branch: str = "master", home: str = "Welcome to the wiki!\n"
+) -> SimpleNamespace:
+    """A bare repository that plays the wiki, with one hand-written page (`Home.md`)."""
+    bare = tmp_path / "wiki-remote.git"
+    bare.mkdir()
+    git(bare, "init", "--bare", "-b", branch)
+    seed = tmp_path / "wiki-seed"
+    seed.mkdir()
+    git(seed, "init", "-b", branch)
+    (seed / "Home.md").write_text(home, encoding="utf-8")
+    git(seed, "add", "-A")
+    git(seed, "commit", "-m", "Initial Home page")
+    git(seed, "remote", "add", "origin", str(bare))
+    git(seed, "push", "origin", branch)
+    return SimpleNamespace(bare=bare, seed=seed, branch=branch)
+
+
+def wiki_cfg(repo: SimpleNamespace, remote: Path | str, extra: str = ""):
+    """The project config with `[wiki] remote` pointing at `remote` (written to the work tree)."""
+    (repo.work / ".solo/config.toml").write_text(
+        f'[wiki]\nremote = "{remote}"\n{extra}', encoding="utf-8"
+    )
+    return sc.load_config(repo.work)

@@ -11,7 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "plugins" / "solo" / "skills"
 ENGINE = ROOT / "shared" / "flow" / "flow.py"
-SKILLS = ["idea", "prio", "refine", "impl", "triage", "loop"]
+SKILLS = ["idea", "prio", "refine", "impl", "triage", "loop", "wiki"]
 PRESENT = [s for s in SKILLS if (SKILLS_DIR / s).is_dir()]
 ALLOWED_TOOLS = "Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)"
 
@@ -90,7 +90,9 @@ def test_no_project_specific_tool_commands(skill):
         assert not re.search(r"`(go|pnpm|npm|cargo|golangci-lint|task)\b", text), path
 
 
-@pytest.mark.parametrize("skill", [s for s in PRESENT if s not in ("impl", "loop")])
+@pytest.mark.parametrize(
+    "skill", [s for s in PRESENT if s not in ("impl", "loop", "wiki")]
+)
 def test_backlog_skills_leave_changes_uncommitted_and_point_to_publish(skill):
     text = flow_path(skill).read_text(encoding="utf-8")
     assert "uncommitted" in text and "deskil solo publish" in text
@@ -391,7 +393,7 @@ DIRECT_GIT_AND_GH = (
 
 
 @pytest.mark.parametrize(
-    "skill", [s for s in ("impl", "refine", "triage") if s in PRESENT]
+    "skill", [s for s in ("impl", "refine", "triage", "wiki") if s in PRESENT]
 )
 def test_flows_use_the_cli_instead_of_git_and_gh_commands(skill):
     text = flow_path(skill).read_text(encoding="utf-8")
@@ -445,22 +447,39 @@ AGENT = ROOT / "plugins" / "solo" / "agents" / "impl-worker.md"
 
 @LOOP
 def test_loop_merged_path(tmp_path):
-    out = path_of("loop", ["started", "next", "pr", "merged", "stop"], tmp_path)
-    assert out == ["start", "next", "implement", "merge", "next", "report"]
+    out = path_of("loop", ["started", "next", "pr", "merged", "stop", "no"], tmp_path)
+    assert out == [
+        "start",
+        "next",
+        "implement",
+        "merge",
+        "next",
+        "wiki_check",
+        "report",
+    ]
 
 
 @LOOP
 def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_path):
-    out = path_of("loop", ["started", "next", "failed", "stop"], tmp_path)
-    assert out == ["start", "next", "implement", "fail", "next", "report"]
-    out = path_of("loop", ["started", "next", "pr", "refused", "stop"], tmp_path)
-    assert out == ["start", "next", "implement", "merge", "fail", "next", "report"]
+    out = path_of("loop", ["started", "next", "failed", "stop", "no"], tmp_path)
+    assert out == ["start", "next", "implement", "fail", "next", "wiki_check", "report"]
+    out = path_of("loop", ["started", "next", "pr", "refused", "stop", "no"], tmp_path)
+    assert out == [
+        "start",
+        "next",
+        "implement",
+        "merge",
+        "fail",
+        "next",
+        "wiki_check",
+        "report",
+    ]
 
 
 @LOOP
 def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
-    out = path_of("loop", ["started", "stop"], tmp_path)
-    assert out == ["start", "next", "report"]
+    out = path_of("loop", ["started", "stop", "no"], tmp_path)
+    assert out == ["start", "next", "wiki_check", "report"]
     assert path_of("loop", ["refused"], tmp_path) == ["start", "report_cannot_start"]
 
 
@@ -497,8 +516,11 @@ def test_loop_delegates_each_item_to_the_impl_worker():
     import tomllib
 
     states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
-    assert states["implement"]["delegate"] == "solo:impl-worker"
-    assert [k for k, v in states.items() if v.get("delegate")] == ["implement"]
+    delegating = {k: v["delegate"] for k, v in states.items() if v.get("delegate")}
+    assert delegating == {
+        "implement": "solo:impl-worker",
+        "update_wiki": "solo:wiki-worker",
+    }
 
 
 @LOOP
@@ -550,3 +572,151 @@ def test_loop_tells_the_two_kinds_of_run_id_apart():
     assert "--run <id>" not in text  # ambiguous: the flow also has run ids
     assert "--run <record id>" in text
     assert "record id" in text and "flow run id" in text
+
+
+@LOOP
+def test_loop_updates_the_wiki_before_reporting_when_the_settings_say_so(tmp_path):
+    out = path_of("loop", ["started", "stop", "yes"], tmp_path)
+    assert out == ["start", "next", "wiki_check", "update_wiki", "report"]
+
+
+@LOOP
+def test_loop_delegates_the_wiki_update_to_the_wiki_worker():
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    assert states["update_wiki"]["delegate"] == "solo:wiki-worker"
+    assert (
+        states["update_wiki"]["goto"] == "report"
+    )  # a failed wiki update never stops the report
+    assert "deskil solo wiki enabled" in states["wiki_check"]["prompt"]
+
+
+# --- wiki ----------------------------------------------------------------------
+
+WIKI = pytest.mark.skipif("wiki" not in PRESENT, reason="wiki is not written yet")
+WIKI_AGENT = ROOT / "plugins" / "solo" / "agents" / "wiki-worker.md"
+
+
+@WIKI
+def test_wiki_first_run_path(tmp_path):
+    out = path_of(
+        "wiki", ["ready", "first", "approved", "ok", "approved", "pushed"], tmp_path
+    )
+    assert out == [
+        "sync",
+        "survey",
+        "propose_first",
+        "write",
+        "check",
+        "show_diff",
+        "push",
+        "report",
+    ]
+
+
+@WIKI
+def test_wiki_update_path_skips_the_first_run_proposal(tmp_path):
+    out = path_of("wiki", ["ready", "update", "ok", "approved", "pushed"], tmp_path)
+    assert out == ["sync", "survey", "write", "check", "show_diff", "push", "report"]
+
+
+@WIKI
+def test_wiki_nothing_to_do_and_missing_wiki(tmp_path):
+    assert path_of("wiki", ["ready", "nothing"], tmp_path) == [
+        "sync",
+        "survey",
+        "report_nothing",
+    ]
+    assert path_of("wiki", ["missing"], tmp_path) == ["sync", "report_missing"]
+
+
+@WIKI
+def test_wiki_proposal_revisions_are_bounded(tmp_path):
+    out = path_of("wiki", ["ready", "first", "revise", "revise", "revise"], tmp_path)
+    assert out[-1] == "report_unchanged" and "write" not in out
+
+
+@WIKI
+def test_wiki_refused_pages_get_two_fixes_then_fail(tmp_path):
+    out = path_of("wiki", ["ready", "update", "errors", "errors", "errors"], tmp_path)
+    assert out[-1] == "report_fail" and out.count("fix") == 2 and "push" not in out
+
+
+@WIKI
+def test_wiki_not_approved_means_nothing_is_pushed(tmp_path):
+    out = path_of("wiki", ["ready", "update", "ok", "rejected"], tmp_path)
+    assert out[-1] == "report_unchanged" and "push" not in out
+
+
+@WIKI
+def test_wiki_push_failure_is_reported(tmp_path):
+    out = path_of("wiki", ["ready", "update", "ok", "approved", "failed"], tmp_path)
+    assert out[-1] == "report_fail"
+
+
+@WIKI
+def test_wiki_flow_uses_only_the_cli_and_the_write_tool():
+    text = flow_path("wiki").read_text(encoding="utf-8")
+    for needle in (
+        "deskil solo wiki sync",
+        "deskil solo wiki changed",
+        "deskil solo wiki pages",
+        "deskil solo wiki adopt",
+        "deskil solo wiki commit --message-file .solo/cache/wiki-message.txt",
+        "deskil solo wiki diff",
+        "deskil solo wiki push",
+        "Write tool",
+        "<!-- solo:managed -->",
+        "wiki:Page-Name",
+    ):
+        assert needle in text, needle
+    assert "${" not in text
+
+
+@WIKI
+def test_wiki_loop_mode_never_asks_pushes_and_leaves_the_first_run_to_a_person():
+    text = flow_path("wiki").read_text(encoding="utf-8")
+    assert "{{arg.mode}}" in text and "never ask" in text.lower()
+    for line in ("WIKI: pushed", "WIKI: nothing", "WIKI: failed"):
+        assert line in text, line
+    assert "never take `first`" in text
+
+
+@WIKI
+def test_wiki_start_arguments_reach_the_prompts(tmp_path):
+    res = run_flow(
+        "start",
+        flow_path("wiki"),
+        "--state-dir",
+        tmp_path / "runs",
+        "--arg",
+        "mode=loop",
+        cwd=tmp_path,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "Mode: loop." in res.stdout and "{{arg." not in res.stdout
+
+
+@WIKI
+def test_wiki_explains_what_a_missing_wiki_needs():
+    text = flow_path("wiki").read_text(encoding="utf-8")
+    assert "first page" in text and "Pro, Team or Enterprise" in text
+
+
+@WIKI
+def test_wiki_worker_agent_file():
+    lines = WIKI_AGENT.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "---"
+    end = lines.index("---", 1)
+    fm = dict(line.split(": ", 1) for line in lines[1:end])
+    assert fm["name"] == "wiki-worker" and fm["description"] and fm["tools"]
+    body = "\n".join(lines[end + 1 :])
+    assert "${" not in body
+    for needle in (
+        "--arg mode=loop",
+        "WIKI: pushed",
+        "WIKI: failed <reason>",
+        "never ask",
+    ):
+        assert needle in body or needle in body.lower(), needle

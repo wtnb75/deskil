@@ -21,7 +21,9 @@ goto = "propose_config"
 [states.propose_config]
 prompt = """Show the user a proposed `.solo/config.toml`: the project table (id prefix, backlog directory), the docs table (language),
 the env table only when commands must run in a container, the commands table with build / test / lint (leave out what the project does not have),
-and the defaults for the loop table. Explain where each command came from. Ask for confirmation and wait for the answer."""
+and the defaults for the loop table. Ask whether the wiki should be updated when the loop ends (the setting for updating the wiki, in the loop table, default off:
+the wiki skill writes the pages of the project's GitHub wiki, which is public if the repository is) and mention the optional wiki table
+(a remote address, for a wiki that is not at the origin's address with .wiki.git added). Explain where each command came from. Ask for confirmation and wait for the answer."""
 max_visits = 4
 on_exceed = "report_aborted"
 

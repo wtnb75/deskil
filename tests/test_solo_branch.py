@@ -485,3 +485,26 @@ def test_status_ignores_flow_run_state(repo):
     (repo.work / ".flow/runs").mkdir(parents=True)
     (repo.work / ".flow/runs/r1.json").write_text("{}", encoding="utf-8")
     assert sb.status_lines(repo.cfg) == ["clean"]
+
+
+def test_texts_that_get_published_are_scanned_for_secrets(repo, fake_gh):
+    work_branch(repo)
+    token = "ghp_" + "a" * 36
+    body = cache_file(repo.work, "body.md", f"leaked {token}\n")
+    title = cache_file(repo.work, "title.txt", "B-012: add it\n")
+    with pytest.raises(sc.SoloError, match="secret"):
+        sb.create_pr(repo.cfg, "B-012", title, body)
+    with pytest.raises(sc.SoloError, match="secret"):
+        sb.squash_commit(repo.cfg, body)
+    assert fake_gh.calls() == []
+
+
+def test_cache_files_must_sit_directly_in_the_cache(repo):
+    work_branch(repo)
+    nested = repo.work / ".solo" / "cache" / "wiki" / ".git" / "config"
+    nested.parent.mkdir(parents=True)
+    nested.write_text(
+        "[remote]\n\turl = https://x:y@example.com/o/r\n", encoding="utf-8"
+    )
+    with pytest.raises(sc.SoloError, match=r"directly in \.solo/cache"):
+        sb.squash_commit(repo.cfg, nested)
