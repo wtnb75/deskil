@@ -1,0 +1,370 @@
+"""`solo merge <ID>`: every condition is checked before the pull request is merged."""
+
+import datetime
+import json
+
+import pytest
+import solo
+import solo_config as sc
+import solo_loop as sl
+import solo_merge as sm
+from solo_helpers import git, item_text, make_repo, push_to_main
+
+PR_URL = "https://github.com/o/r/pull/7"
+WORKFLOW = "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n"
+PUSH_ONLY = "name: CI\non:\n  push:\n    branches: [main]\njobs: {}\n"
+
+
+class Clock:
+    """A fake clock: `sleep` moves time forward, so waiting is instant."""
+
+    def __init__(self) -> None:
+        self.t = 1000.0
+        self.slept: list[float] = []
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.t += seconds
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture(autouse=True)
+def _state_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    monkeypatch.setenv("SOLO_CACHE_DIR", str(tmp_path / "cache"))
+
+
+def check(name: str, bucket: str) -> dict:
+    return {"name": name, "bucket": bucket}
+
+
+def setup(
+    tmp_path,
+    fake_gh,
+    *,
+    status="done",
+    mark="x",
+    manual_open=True,
+    workflow=WORKFLOW,
+    pr_workflow="same",
+    workflow_file="ci.yml",
+    pr_files=None,
+    config="",
+    draft=False,
+):
+    """A repo whose origin has `solo/B-012` (a pull request) on top of main.
+
+    `workflow` is on main; `pr_workflow` is what the pull request does to it:
+    "same", "deleted", "changed" or "renamed" (moved out of .github/workflows).
+    `pr_files` are more files the pull request adds (path -> text).
+    """
+    repo = make_repo(tmp_path, config=config)
+    work = repo.work
+    if workflow:
+        push_to_main(repo, {f".github/workflows/{workflow_file}": workflow})
+        git(work, "merge", "-q", "--ff-only", "origin/main")
+    git(work, "switch", "-qc", "solo/B-012")
+    body = f"## Acceptance\n- [{mark}] it works\n"
+    if manual_open:
+        body += "- [ ] (manual) looks right\n"
+    closed = "2026-12-13" if status in ("done", "dropped") else None
+    (work / "docs/backlog/B-012.md").write_text(
+        item_text(status=status, closed=closed, body=body), encoding="utf-8"
+    )
+    if workflow and pr_workflow == "deleted":
+        (work / ".github/workflows" / workflow_file).unlink()
+    elif workflow and pr_workflow == "renamed":
+        git(work, "mv", f".github/workflows/{workflow_file}", "docs/ci.yml.disabled")
+    elif workflow and pr_workflow == "changed":
+        (work / ".github/workflows" / workflow_file).write_text(
+            workflow + "# changed\n", encoding="utf-8"
+        )
+    for rel, text in (pr_files or {}).items():
+        (work / rel).parent.mkdir(parents=True, exist_ok=True)
+        (work / rel).write_text(text, encoding="utf-8")
+    git(work, "add", "-A")
+    git(work, "commit", "-qm", "implement B-012")
+    git(work, "push", "-q", "origin", "solo/B-012")
+    git(work, "switch", "-q", "main")
+    cfg = sc.load_config(work)
+    fake_gh.on(
+        "pr list",
+        stdout=json.dumps(
+            [
+                {
+                    "number": 7,
+                    "headRefName": "solo/B-012",
+                    "isDraft": draft,
+                    "url": PR_URL,
+                }
+            ]
+        ),
+    )
+    fake_gh.on("pr view", stdout=json.dumps({"mergeable": "MERGEABLE"}))
+    fake_gh.on("pr checks", stdout=json.dumps([check("test", "pass")]), replace=True)
+    fake_gh.on("pr merge")
+    return repo, cfg
+
+
+def run_merge(cfg, clock, run_id=None):
+    return sm.merge(cfg, "B-012", run_id, sleep=clock.sleep, now=clock.now)
+
+
+def merge_calls(fake_gh):
+    return [c for c in fake_gh.calls() if c[:2] == ["pr", "merge"]]
+
+
+def no_leftover_worktrees(repo):
+    cache = repo.work / ".solo" / "cache"
+    return not cache.is_dir() or not list(cache.glob("publish-*"))
+
+
+def test_merges_when_everything_passes(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    sha = git(repo.origin, "rev-parse", "refs/heads/solo/B-012").strip()
+    assert run_merge(cfg, clock) == PR_URL
+    assert merge_calls(fake_gh) == [
+        ["pr", "merge", "7", "--squash", "--delete-branch", "--match-head-commit", sha]
+    ]
+    assert no_leftover_worktrees(repo)
+
+
+def test_manual_conditions_are_not_required(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, manual_open=True)
+    assert run_merge(cfg, clock) == PR_URL
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "reason"),
+    [
+        ({"mark": " "}, "acceptance"),
+        ({"status": "ready"}, "not done"),
+    ],
+)
+def test_refuses_an_item_that_is_not_finished(tmp_path, fake_gh, clock, kwargs, reason):
+    repo, cfg = setup(tmp_path, fake_gh, **kwargs)
+    with pytest.raises(sm.MergeRefused, match=reason):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+@pytest.mark.parametrize("name", ["build", "test", "lint"])
+def test_refuses_failing_build_test_or_lint(tmp_path, fake_gh, clock, name):
+    repo, cfg = setup(tmp_path, fake_gh, config=f'[commands]\n{name} = "exit 1"\n')
+    with pytest.raises(sm.MergeRefused, match=name):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_commands_run_on_the_pr_branch_with_the_main_config(tmp_path, fake_gh, clock):
+    # the marker file only exists on the PR branch: the test command must see that tree
+    _repo, cfg = setup(
+        tmp_path, fake_gh, config='[commands]\ntest = "test -f docs/backlog/B-012.md"\n'
+    )
+    assert run_merge(cfg, clock) == PR_URL
+
+
+def test_refuses_unmergeable_pr(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on("pr view", stdout=json.dumps({"mergeable": "CONFLICTING"}), replace=True)
+    with pytest.raises(sm.MergeRefused, match="conflict"):
+        run_merge(cfg, clock)
+
+
+def test_refuses_when_there_is_no_open_pr_and_ignores_drafts(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, draft=True)
+    with pytest.raises(sm.MergeRefused, match="no open pull request"):
+        run_merge(cfg, clock)
+
+
+def test_ci_failure_is_refused(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on("pr checks", stdout=json.dumps([check("test", "fail")]), replace=True)
+    with pytest.raises(sm.MergeRefused, match="CI failed"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+def test_ci_pending_then_pass_waits_then_merges(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
+    )
+    fake_gh.on("pr checks", stdout=json.dumps([check("test", "pass")]))
+    assert run_merge(cfg, clock) == PR_URL
+    assert clock.slept  # it did wait
+
+
+def test_ci_never_appearing_is_refused(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, config="[loop]\nci_appear_timeout = 30\n")
+    fake_gh.on(
+        "pr checks", stderr="no checks reported on the 'x' branch", rc=1, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="CI did not start"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+def test_checks_that_appear_late_are_waited_for(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on(
+        "pr checks", stderr="no checks reported on the 'x' branch", rc=1, replace=True
+    )
+    fake_gh.on("pr checks", stdout=json.dumps([check("test", "pass")]))
+    assert run_merge(cfg, clock) == PR_URL
+
+
+def test_a_late_second_workflow_is_waited_for(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on("pr checks", stdout=json.dumps([check("test", "pass")]), replace=True)
+    both = [check("test", "pass"), check("lint", "pending")]
+    fake_gh.on("pr checks", stdout=json.dumps(both), rc=8)
+    done = [check("test", "pass"), check("lint", "fail")]
+    fake_gh.on("pr checks", stdout=json.dumps(done), rc=1)
+    with pytest.raises(sm.MergeRefused, match="CI failed.*lint"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+def test_ci_timeout_is_refused(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, config="[loop]\nci_timeout = 60\n")
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="CI did not finish"):
+        run_merge(cfg, clock)
+
+
+@pytest.mark.parametrize("workflow", [None, PUSH_ONLY])
+def test_no_pull_request_workflow_skips_ci(tmp_path, fake_gh, clock, workflow):
+    _repo, cfg = setup(tmp_path, fake_gh, workflow=workflow)
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "fail")]), rc=1, replace=True
+    )
+    assert run_merge(cfg, clock) == PR_URL
+    assert not any(c[:3] == ["pr", "checks", "7"] for c in fake_gh.calls())
+
+
+def test_head_moved_after_verification_is_not_merged(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on(
+        "pr merge",
+        stderr="Head branch was modified (match-head-commit)",
+        rc=1,
+        replace=True,
+    )
+    with pytest.raises(sm.MergeRefused, match="merge"):
+        run_merge(cfg, clock)
+
+
+def test_success_updates_the_run_record(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    run.consecutive_failures = 2
+    sl.save_run(cfg, run)
+    run_merge(cfg, clock, run.id)
+    after = sl.load_run(cfg, run.id)
+    assert after.merged == ["B-012"] and after.processed == 1
+    assert after.consecutive_failures == 0
+
+
+def test_refusal_leaves_the_run_record_alone(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, mark=" ")
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    with pytest.raises(sm.MergeRefused):
+        run_merge(cfg, clock, run.id)
+    assert sl.load_run(cfg, run.id).processed == 0
+
+
+def test_cli_exit_codes(tmp_path, fake_gh, monkeypatch, capsys):
+    repo, _cfg = setup(tmp_path, fake_gh)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["merge", "B-012"]) == 0
+    assert PR_URL in capsys.readouterr().out
+    fake_gh.on("pr view", stdout=json.dumps({"mergeable": "CONFLICTING"}), replace=True)
+    assert solo.main(["merge", "B-012"]) == 1
+    assert capsys.readouterr().out.splitlines()[0].startswith("refused: ")
+
+
+# --- the pull request cannot choose its own CI ---
+
+
+def test_ci_expectation_comes_from_the_default_branch(tmp_path, fake_gh, clock):
+    # The pull request deletes the workflow: CI is still expected, from main's version.
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        pr_workflow="deleted",
+        config="[loop]\nallow_workflow_changes = true\n",
+    )
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "fail")]), rc=1, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="CI failed"):
+        run_merge(cfg, clock)
+
+
+@pytest.mark.parametrize("pr_workflow", ["deleted", "changed", "renamed"])
+def test_refuses_a_pr_that_changes_workflows(tmp_path, fake_gh, clock, pr_workflow):
+    repo, cfg = setup(tmp_path, fake_gh, pr_workflow=pr_workflow)
+    with pytest.raises(sm.MergeRefused, match="workflow"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_workflow_changes_can_be_allowed_by_the_owner(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        pr_workflow="changed",
+        config="[loop]\nallow_workflow_changes = true\n",
+    )
+    assert run_merge(cfg, clock) == PR_URL
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/\u00e9t\u00e9.yml",  # git would quote a name like this
+        ".github/workflows/new.yml",
+        ".github/actions/setup/action.yml",  # a local action runs inside the workflows
+    ],
+)
+def test_refuses_added_workflow_files_whatever_their_name(
+    tmp_path, fake_gh, clock, path
+):
+    repo, cfg = setup(tmp_path, fake_gh, pr_files={path: "name: x\n"})
+    with pytest.raises(sm.MergeRefused, match="workflow"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_a_workflow_with_an_unusual_name_still_makes_ci_expected(
+    tmp_path, fake_gh, clock
+):
+    _repo, cfg = setup(tmp_path, fake_gh, workflow_file="\u00e9t\u00e9.yml")
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "fail")]), rc=1, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="CI failed"):
+        run_merge(cfg, clock)
+
+
+def test_a_refusal_is_recorded_in_the_run_for_loop_fail(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, mark=" ")
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    with pytest.raises(sm.MergeRefused):
+        run_merge(cfg, clock, run.id)
+    recorded = sl.load_run(cfg, run.id).refusals["B-012"]
+    assert recorded.startswith("refused: ") and "acceptance" in recorded

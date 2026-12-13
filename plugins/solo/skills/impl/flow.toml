@@ -1,8 +1,15 @@
 schema = 1
 start = "pick"
 
+[args.mode]
+default = "interactive"
+
+[args.item]
+default = ""
+
 [notes]
 always = [
+  "Mode: {{arg.mode}}. In `loop` mode nobody can answer: never ask the user anything, never wait for an answer, and never stop to ask. Where this flow says to ask, decide the way it says for loop mode, and if you cannot go on, report the failure with the line `FAILED: <reason>`.",
   "This skill ends at an open pull request. Never merge it, never push to the default branch, never force-push.",
   "Change an item's state and marks only with `deskil solo set` and `deskil solo check`. Build, test and lint run only through `deskil solo run <build|test|lint>`: it applies the project's configuration (a command that is not configured is skipped).",
   "Never change the scope of the item: follow its decision and its acceptance criteria. If they are not enough to implement it, say so and stop instead of guessing.",
@@ -11,7 +18,10 @@ always = [
 ]
 
 [states.pick]
-prompt = """If the user named an item, use it. Otherwise run `deskil solo list --status ready --unblocked` and take the first one
+prompt = """Mode: {{arg.mode}}. Item argument: `{{arg.item}}`.
+In `loop` mode the item is `{{arg.item}}` (the loop checked that it is ready): choose `found` at once. Its current text is read
+later, on the work branch. Never ask anything in loop mode.
+In `interactive` mode: if the user named an item, use it. Otherwise run `deskil solo list --status ready --unblocked` and take the first one
 (highest priority). Run `deskil solo show <ID>` and read its decision and its `## Acceptance` section: they are what to implement
 and how it is judged. The item must be ready and not blocked."""
 
@@ -26,7 +36,8 @@ when = "No ready and unblocked item exists, or the named item cannot be implemen
 goto = "report_none"
 
 [states.check_unpublished]
-prompt = """Run `git status --short`. Backlog changes that are not on the default branch yet (uncommitted files in the backlog
+prompt = """In `loop` mode choose `clean` at once: the loop starts only from a clean tree.
+Otherwise run `git status --short`. Backlog changes that are not on the default branch yet (uncommitted files in the backlog
 directory) would be lost to the new branch or mixed into it. If there are none, choose `clean`.
 If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with
 `deskil solo publish` (`publish_first`), and wait for the answer. Changes outside the backlog are the user's work in progress:
@@ -48,7 +59,7 @@ when = "There are uncommitted backlog changes and the user wants to publish them
 goto = "publish_now"
 
 [states.publish_now]
-prompt = """Run `deskil solo publish`. It carries the backlog changes to the default branch through a pull request that it merges itself,
+prompt = """(Only in interactive mode.) Run `deskil solo publish`. It carries the backlog changes to the default branch through a pull request that it merges itself,
 and prints the result. Exit code 3 means a conflict (the same id was added elsewhere): report it as failed."""
 
 [[states.publish_now.choices]]
@@ -63,7 +74,8 @@ goto = "report_stopped"
 
 [states.prepare]
 prompt = """Run `git fetch origin`, then find the default branch with `git symbolic-ref --short refs/remotes/origin/HEAD`
-(it prints `origin/<default branch>`). If that fails, stop and ask the user which branch to start from.
+(it prints `origin/<default branch>`). If that fails: in interactive mode stop and ask the user which branch to start from;
+in loop mode go on to the next step and choose `insufficient` there with the reason "cannot start: <what failed>".
 Create the work branch from the fetched remote branch, not from the local one:
 `git switch -c solo/<ID> origin/<default branch> --no-track`. If `solo/<ID>` already exists (locally, or on origin: check with
 `git ls-remote --heads origin 'solo/<ID>*'`), use `solo/<ID>-2`, then `-3`, and so on.
@@ -71,10 +83,24 @@ Do not update the local default branch. Changes that you chose to carry (`includ
 goto = "plan"
 
 [states.plan]
-prompt = """Turn the decision into a plan. Count the files the change touches, leaving out tests and documents:
+prompt = """Now that you are on the work branch, run `deskil solo show {{arg.item}}` (in interactive mode: `deskil solo show <ID>`)
+and read the item again: this is its current version, with its decision and its `## Acceptance` section.
+If the decision or the acceptance criteria are not enough to implement the item (or an earlier step failed in loop mode),
+the specification is insufficient: in interactive mode ask the user, wait for the answer, and go on with `ok` once it is clear;
+in loop mode never ask, choose `insufficient` and give the reason.
+Otherwise turn the decision into a plan. Count the files the change touches, leaving out tests and documents:
 2 or fewer needs only a short list in your reply; 3 or more gets a plan file in the project's usual place for plans
 (if the superpowers:writing-plans skill is available, use it). Do not widen the scope beyond the item."""
+
+[[states.plan.choices]]
+label = "ok"
+when = "The specification is enough and the plan is ready"
 goto = "implement"
+
+[[states.plan.choices]]
+label = "insufficient"
+when = "In loop mode only: the decision or the acceptance criteria are not enough to implement the item, or the work could not start"
+goto = "report_insufficient"
 
 [states.implement]
 prompt = """Implement the plan, writing each test first and watching it fail before the code
@@ -137,7 +163,8 @@ pushed yet. Check with `git status --short` that nothing of yours is left uncomm
 goto = "open_pr"
 
 [states.open_pr]
-prompt = """Push the branch and create the pull request with `gh pr create`: the title names the item (ID and title); the body has
+prompt = """Push the branch with `deskil solo push` (it pushes the checked-out `solo/<ID>` branch after checking its name; never push with git directly),
+then create the pull request with `gh pr create`: the title names the item (ID and title); the body has
 the summary of the change, a list of the acceptance conditions you marked with the evidence for each, the list of `(manual)`
 conditions that are still open, and the test results. Write it in the language of the config's `docs.language`.
 Do not merge it. Note the PR number and URL."""
@@ -146,20 +173,30 @@ goto = "report"
 [states.report]
 prompt = """Report the PR URL, what was implemented, the evidence for the marked conditions, and the `(manual)` conditions
 that are still open. Say clearly that the pull request is not merged, and that you stay on the work branch so that follow-up
-fixes can be committed to it."""
+fixes can be committed to it.
+In `loop` mode the last line of your reply is exactly `PR: <url>` (the pull request's URL) and nothing follows it."""
 end = true
 
 [states.report_none]
 prompt = """Tell the user that no item can be implemented now and why (nothing is ready, every ready item is blocked,
-or the named item is not ready). If a todo item could be made ready, suggest the refine skill."""
+or the named item is not ready). If a todo item could be made ready, suggest the refine skill.
+In `loop` mode the last line of your reply is exactly `FAILED: <reason>`."""
 end = true
 
 [states.report_stopped]
 prompt = """Tell the user that publishing the backlog changes failed, with the message `deskil solo publish` printed
-(exit code 3 is a conflict: another branch already added the same id). Nothing was implemented."""
+(exit code 3 is a conflict: another branch already added the same id). Nothing was implemented.
+In `loop` mode the last line of your reply is exactly `FAILED: <reason>`."""
 end = true
 
 [states.report_fail]
 prompt = """Tell the user that build, test or lint still fails after two fix attempts. Report the failing output,
-the branch name and the state of the work. Do not open a pull request and do not mark the item done."""
+the branch name and the state of the work. Do not open a pull request and do not mark the item done.
+In `loop` mode the last line of your reply is exactly `FAILED: <reason>` (one line, no line breaks in the reason)."""
+end = true
+
+[states.report_insufficient]
+prompt = """Tell what is missing: the decision or the acceptance criteria of the item are not enough to implement it, or the work
+could not start. Do not implement anything, do not open a pull request and do not mark the item done.
+In `loop` mode the last line of your reply is exactly `FAILED: <reason>` (one line, no line breaks in the reason)."""
 end = true

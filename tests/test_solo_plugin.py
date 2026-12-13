@@ -126,3 +126,64 @@ def test_readme_documents_publish_and_all_skills():
     for skill in ("init", "idea", "prio", "refine", "impl", "triage"):
         assert f"`{skill}`" in readme
     assert "Only `init` exists so far" not in readme
+
+
+def test_readme_documents_loop():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for needle in (
+        "`loop`",
+        "deskil solo statusline",
+        "deskil solo merge",
+        "deskil solo loop",
+        "ci_timeout",
+        "ci_appear_timeout",
+        "allow_workflow_changes",
+        "self-reported",
+        "branch protection",
+    ):
+        assert needle in readme, needle
+
+
+def test_init_shows_narrow_loop_permissions():
+    text = FLOW.read_text(encoding="utf-8")
+    for needle in (
+        "Bash(deskil solo:*)",
+        "Bash(deskil flow:*)",
+        "Bash(git fetch origin)",
+        "Bash(git switch:*)",
+        "Bash(git commit:*)",
+        "Bash(gh pr create:*)",
+    ):
+        assert needle in text, needle
+    # wildcards that would let the AI bypass `deskil solo merge` or push to the default branch,
+    # and read commands whose options can write files or run programs
+    for broad in (
+        "Bash(git:*)",
+        "Bash(gh:*)",
+        "Bash(git push:*)",
+        "Bash(git fetch:*)",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+        "Bash(git push",
+    ):
+        assert broad not in text, broad
+    assert "gh pr merge" in text
+    assert (
+        "deskil solo push" in text
+    )  # pushing goes through the CLI, which checks the branch
+    lowered = text.lower()
+    assert "not a security boundary" in lowered
+    assert "branch protection" in lowered and "required" in lowered
+    assert "do not edit any settings file" in lowered
+
+
+def test_loop_ideas_are_in_the_backlog():
+    backlog = ROOT / "docs" / "backlog"
+    titles = [
+        p.read_text(encoding="utf-8")
+        for p in backlog.glob("B-*.md")
+        if "solo:" in p.read_text(encoding="utf-8").split("+++")[1]
+    ]
+    joined = "\n".join(titles)
+    assert "rateLimits" in joined or "利用枠" in joined
+    assert "--required" in joined or "必須チェック" in joined

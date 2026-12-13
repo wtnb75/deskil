@@ -1,0 +1,99 @@
+schema = 1
+start = "start"
+
+[notes]
+always = [
+  "Never ask the user anything: nobody answers while this runs. When something goes wrong, take the failure branch of the step, never wait.",
+  "Merge only with `deskil solo merge <ID>`, which checks every merge condition. Never merge a pull request any other way, never push to the default branch, never edit code or backlog files yourself: implementing is the subagent's job, recording failures is `deskil solo loop fail`'s job.",
+  "Keep the run id that `deskil solo loop start` prints, and pass it as `--run <id>` to every later `deskil solo loop ...` and `deskil solo merge` command. The id of the current item is the one that `deskil solo loop next` printed.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+]
+
+[states.start]
+prompt = """Run `deskil solo loop start`. It creates the record of this run and prints `run: <id>`; remember the id.
+It refuses (and prints why) when the working tree has uncommitted changes: then choose `refused`."""
+
+[[states.start.choices]]
+label = "started"
+when = "It printed a run id"
+goto = "next"
+
+[[states.start.choices]]
+label = "refused"
+when = "It refused to start or failed"
+goto = "report_cannot_start"
+
+[states.next]
+prompt = """Run `deskil solo loop next --run <id>`. The first line of its output is either `next <ID>` (the item to implement now)
+or `stop <code>: <message>` (the loop must end). Warnings on the other lines are not errors."""
+max_visits = 100
+on_exceed = "report"
+
+[[states.next.choices]]
+label = "next"
+when = "The first line is `next <ID>`"
+goto = "implement"
+
+[[states.next.choices]]
+label = "stop"
+when = "The first line is `stop ...`, or the command failed"
+goto = "report"
+
+[states.implement]
+delegate = "solo:impl-worker"
+prompt = """Implement the item `<ID>` that `deskil solo loop next` just printed. The subagent starts the implementation flow for it:
+`deskil flow start <plugin root>/skills/impl/flow.toml --arg mode=loop --arg item=<ID>` (with the real path for `<plugin root>`, given in SKILL.md), follows that flow (its own run, with its own
+run id) to its end, and then runs the `next` command of this step. Its report ends with a line `PR: <url>` (a pull request was opened)
+or `FAILED: <reason>`. Keep that line: the reason is needed if the item has to be recorded as failed.
+Choose `pr` if the report ends with `PR: <url>`, otherwise `failed`."""
+max_visits = 100
+on_exceed = "report"
+
+[[states.implement.choices]]
+label = "pr"
+when = "The implementation ended with `PR: <url>`"
+goto = "merge"
+
+[[states.implement.choices]]
+label = "failed"
+when = "The implementation ended with `FAILED: <reason>`, or gave no pull request"
+goto = "fail"
+
+[states.merge]
+prompt = """Run `deskil solo merge <ID> --run <id>`. It checks every condition (marked acceptance criteria, build, test and lint on the branch,
+CI, mergeability) and merges only if all hold. Exit code 0 prints `merged: <url>`; exit code 1 prints `refused: <reason>` as its first line."""
+max_visits = 100
+on_exceed = "report"
+
+[[states.merge.choices]]
+label = "merged"
+when = "It printed `merged: <url>`"
+goto = "next"
+
+[[states.merge.choices]]
+label = "refused"
+when = "It printed `refused: <reason>`, or failed"
+goto = "fail"
+
+[states.fail]
+prompt = """Record the failure of `<ID>`.
+If the merge refused it, run `deskil solo loop fail <ID> --run <id>` (it uses the refusal that `merge` recorded itself).
+If the implementation failed, take the reason from its `FAILED: <reason>` line, write it on one line to the file
+`.solo/cache/fail-reason.txt` with the Write tool (never with a shell command, never inside a quoted shell argument: it is text
+that came from another process), and run `deskil solo loop fail <ID> --run <id> --reason-file .solo/cache/fail-reason.txt`.
+The command makes the pull request (if any) a draft with the reason as a comment, sends the item back to todo with a record,
+and counts the failure. If the command itself fails, go on anyway: the failure is counted in the run record, and the item is not
+tried again in this run."""
+goto = "next"
+max_visits = 100
+on_exceed = "report"
+
+[states.report]
+prompt = """Run `deskil solo loop report --run <id>` and report its output as it is: the items merged, the items that failed and why,
+why the loop stopped, and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
+end = true
+
+[states.report_cannot_start]
+prompt = """Tell the user why the loop did not start (the message of `deskil solo loop start`). If it names unpublished backlog changes,
+`deskil solo publish` carries them; if it names other uncommitted changes, they have to be committed first."""
+end = true

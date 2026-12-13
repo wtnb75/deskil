@@ -12,14 +12,25 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
+import solo_branch
 import solo_gitids
 import solo_items
 import solo_lint
+import solo_loop
+import solo_merge
 import solo_publish
-from solo_config import COMMAND_NAMES, Config, SoloError, find_root, load_config
+from solo_config import (
+    COMMAND_NAMES,
+    Config,
+    SoloError,
+    build_argv,
+    find_root,
+    load_config,
+)
 
 VERSION = 1
 
@@ -156,22 +167,6 @@ def cmd_lint(args: argparse.Namespace) -> int:
 COMMANDS["lint"] = cmd_lint
 
 
-def build_argv(cfg: Config, name: str) -> list[str] | None:
-    """The argv that runs build / test / lint as configured, or None when it is not set."""
-    cmd = cfg.commands.get(name)
-    if cmd is None:
-        return None
-    image = cmd.image or cfg.image
-    if image:
-        return [
-            "docker", "run", "--rm", "-v", f"{cfg.root}:/work", "-w", "/work",
-            image, "sh", "-c", cmd.run,
-        ]  # fmt: skip
-    if cfg.prefix:
-        return [*cfg.prefix, "sh", "-c", cmd.run]
-    return ["sh", "-c", cmd.run]
-
-
 def cmd_run(args: argparse.Namespace) -> int:
     cfg = _config()
     argv = build_argv(cfg, args.name)
@@ -203,6 +198,75 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 
 COMMANDS["publish"] = cmd_publish
+
+
+def cmd_push(args: argparse.Namespace) -> int:
+    print(f"pushed: {solo_branch.push_current_branch(_config())}")
+    return 0
+
+
+COMMANDS["push"] = cmd_push
+
+
+def cmd_loop(args: argparse.Namespace) -> int:
+    cfg = _config()
+    if args.loop_command == "start":
+        run = solo_loop.start_run(cfg, datetime.datetime.now())
+        print(f"run: {run.id}")
+        return 0
+    if args.loop_command == "next":
+        run = solo_loop.load_run(cfg, args.run)
+        item, message = solo_loop.next_item(cfg, run, time.time())
+        print(f"next {item}" if item else f"stop {message}")
+        return 0
+    if args.loop_command == "fail":
+        reason = args.reason
+        if args.reason_file:
+            reason = solo_loop.read_reason_file(Path(args.reason_file))
+        print(
+            solo_loop.fail_item(cfg, args.id, reason, args.run, datetime.datetime.now())
+        )
+        return 0
+    if args.loop_command == "report":
+        print(solo_loop.report(cfg, solo_loop.load_run(cfg, args.run)))
+        return 0
+    raise AssertionError(args.loop_command)
+
+
+COMMANDS["loop"] = cmd_loop
+
+
+def cmd_statusline(args: argparse.Namespace) -> int:
+    """Save the rate limits from the status line input, then run the wrapped command (if any)."""
+    text = sys.stdin.read()
+    solo_loop.save_rate_limits(text, time.time())
+    cmd = [c for c in (args.cmd or [])]
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        return 0
+    try:
+        return subprocess.run(cmd, input=text, text=True, check=False).returncode
+    except OSError as exc:
+        sys.stderr.write(f"solo: cannot run {cmd[0]}: {exc}\n")
+        return 1
+
+
+COMMANDS["statusline"] = cmd_statusline
+
+
+def cmd_merge(args: argparse.Namespace) -> int:
+    cfg = _config()
+    try:
+        url = solo_merge.merge(cfg, args.id, args.run)
+    except solo_merge.MergeRefused as exc:
+        print(exc)  # `refused: <reason>`, first line of the output
+        return 1
+    print(f"merged: {url}")
+    return 0
+
+
+COMMANDS["merge"] = cmd_merge
 COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -234,6 +298,41 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--include", action="append", metavar="PATH", help="also carry this file"
     )
     p.add_argument("--title", default="solo: update backlog")
+    sub.add_parser(
+        "push", help="push the current item branch (solo/<ID>[-N]) to origin"
+    )
+    p = sub.add_parser("loop", help="the unattended implement-and-merge loop")
+    lsub = p.add_subparsers(
+        dest="loop_command", metavar="<loop command>", required=True
+    )
+    lsub.add_parser("start", help="create a run record (refuses on a dirty tree)")
+    q = lsub.add_parser("next", help="print `next <ID>` or `stop <code>: <message>`")
+    q.add_argument("--run", metavar="ID", help="default: the latest run")
+    q = lsub.add_parser(
+        "fail", help="give up on an item: draft PR, back to todo, record"
+    )
+    q.add_argument("id")
+    why = q.add_mutually_exclusive_group()
+    why.add_argument("--reason", help="the reason, as text (not for text from an AI)")
+    why.add_argument(
+        "--reason-file", metavar="PATH", help="read the reason from a file"
+    )
+    q.add_argument("--run", metavar="ID", help="default: the latest run")
+    q = lsub.add_parser("report", help="print what a run did")
+    q.add_argument("--run", metavar="ID", help="default: the latest run")
+    p = sub.add_parser(
+        "statusline", help="save the rate limits from the status line input"
+    )
+    p.add_argument(
+        "cmd", nargs=argparse.REMAINDER, help="-- <command>: the status line to wrap"
+    )
+    p = sub.add_parser(
+        "merge", help="merge an implementation PR if every condition holds"
+    )
+    p.add_argument("id")
+    p.add_argument(
+        "--run", metavar="ID", help="the loop run to update (default: the latest)"
+    )
     p = sub.add_parser("run", help="run the configured build, test or lint command")
     p.add_argument("name", choices=COMMAND_NAMES)
     sub.add_parser("lint", help="check the items and the config")

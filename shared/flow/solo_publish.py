@@ -23,6 +23,9 @@ WORKTREE_PREFIX = "publish-"
 class Change:
     path: str  # relative to the root, with `/` separators
     kind: str  # "add" | "modify" | "delete"
+    data: bytes | None = (
+        None  # the new content, when it is not read from the working tree
+    )
 
 
 def git(
@@ -157,10 +160,13 @@ def apply_changes(cfg: Config, wt: Path, changes: list[Change]) -> None:
         if c.kind == "delete":
             dest.unlink(missing_ok=True)
             continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if c.data is not None:
+            dest.write_bytes(c.data)
+            continue
         src = cfg.root / c.path
         if src.is_symlink():
             raise SoloError(f"refusing to publish a symlink: {c.path}")
-        dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
         shutil.copymode(src, dest)
 
@@ -243,23 +249,17 @@ def _sync_working_tree(cfg: Config, changes: list[Change], default: str) -> bool
     return True
 
 
-def publish(
-    cfg: Config, include: list[str], title: str, now: datetime.datetime
+def _carry(
+    cfg: Config,
+    changes: list[Change],
+    title: str,
+    now: datetime.datetime,
+    default: str,
+    sync: bool,
 ) -> PublishResult:
-    """Carry the allowed working tree changes to the default branch through a merged PR."""
-    if _gh_path() is None:
-        raise SoloError("gh is not installed")
-    changes = collect_changes(cfg, allowed_paths(cfg, include))
-    if not changes:
-        raise SoloError("nothing to publish")
-    default = default_branch(cfg.root)
+    """Commit `changes` on top of origin's default branch in a temporary worktree, push the
+    branch `solo/backlog-<time>`, open a pull request and merge it."""
     base = f"origin/{default}"
-    git(cfg.root, "fetch", "origin")
-    conflicts = find_conflicts(cfg, changes, base)
-    if conflicts:
-        raise PublishConflict(
-            f"conflict: {', '.join(conflicts)} changed on {base} since this checkout"
-        )
     stamp = now.strftime("%Y%m%d-%H%M%S")
     branch = f"solo/backlog-{stamp}"
     wt = prepare_worktree(cfg, base, stamp)
@@ -300,5 +300,44 @@ def publish(
             _gh(cfg.root, "pr", "close", number, "--delete-branch")
             raise PublishConflict(f"conflict: the merge of {url} failed: {reason}")
         raise SoloError(f"merge failed ({reason}); the pull request is kept: {url}")
-    synced = _sync_working_tree(cfg, changes, default)
+    synced = _sync_working_tree(cfg, changes, default) if sync else False
     return PublishResult(url, branch, [c.path for c in changes], synced)
+
+
+def publish(
+    cfg: Config, include: list[str], title: str, now: datetime.datetime
+) -> PublishResult:
+    """Carry the allowed working tree changes to the default branch through a merged PR."""
+    if _gh_path() is None:
+        raise SoloError("gh is not installed")
+    changes = collect_changes(cfg, allowed_paths(cfg, include))
+    if not changes:
+        raise SoloError("nothing to publish")
+    default = default_branch(cfg.root)
+    base = f"origin/{default}"
+    git(cfg.root, "fetch", "origin")
+    conflicts = find_conflicts(cfg, changes, base)
+    if conflicts:
+        raise PublishConflict(
+            f"conflict: {', '.join(conflicts)} changed on {base} since this checkout"
+        )
+    return _carry(cfg, changes, title, now, default, sync=True)
+
+
+def publish_contents(
+    cfg: Config, files: dict[str, bytes], title: str, now: datetime.datetime
+) -> PublishResult:
+    """Carry the given file contents (path -> bytes) to the default branch.
+
+    The working tree is not read, compared or touched: the contents are written on top of
+    `origin/<default branch>`. For a caller that built the new content from origin itself
+    (the loop's failure record, made while the working tree is on a work branch).
+    """
+    if _gh_path() is None:
+        raise SoloError("gh is not installed")
+    if not files:
+        raise SoloError("nothing to publish")
+    default = default_branch(cfg.root)
+    git(cfg.root, "fetch", "origin")
+    changes = [Change(path, "modify", data) for path, data in files.items()]
+    return _carry(cfg, changes, title, now, default, sync=False)

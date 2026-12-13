@@ -1,55 +1,17 @@
 """`solo publish`: collecting changes, a temporary worktree, commit and push."""
 
 import subprocess
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import solo
 import solo_config as sc
 import solo_publish as sp
-
-ITEM = '+++\ntitle = "t"\nstatus = "todo"\npriority = "P2"\ncreated = 2026-12-08\n+++\n'
-
-
-def git(cwd: Path, *args: str) -> str:
-    res = subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
-    )
-    return res.stdout
-
-
-@pytest.fixture(autouse=True)
-def _identity(monkeypatch):
-    for k, v in (("NAME", "t"), ("EMAIL", "t@e")):
-        monkeypatch.setenv(f"GIT_AUTHOR_{k}", v)
-        monkeypatch.setenv(f"GIT_COMMITTER_{k}", v)
+from solo_helpers import ITEM, git, make_repo
 
 
 @pytest.fixture
 def repo(tmp_path):
-    origin = tmp_path / "origin.git"
-    origin.mkdir()
-    git(origin, "init", "--bare", "-b", "main")
-    seed = tmp_path / "seed"
-    seed.mkdir()
-    git(seed, "init", "-b", "main")
-    (seed / "docs/backlog").mkdir(parents=True)
-    (seed / "docs/backlog/B-001.md").write_text(ITEM, encoding="utf-8")
-    (seed / "docs/backlog/B-003.md").write_text(ITEM, encoding="utf-8")
-    (seed / ".solo").mkdir()
-    (seed / ".solo/config.toml").write_text("", encoding="utf-8")
-    (seed / ".gitignore").write_text(".solo/cache/\n", encoding="utf-8")
-    (seed / "src").mkdir()
-    (seed / "src/x.py").write_text("x = 1\n", encoding="utf-8")
-    git(seed, "add", "-A")
-    git(seed, "commit", "-m", "seed")
-    git(seed, "remote", "add", "origin", str(origin))
-    git(seed, "push", "origin", "main")
-    work = tmp_path / "work"
-    git(tmp_path, "clone", str(origin), str(work))
-    cfg = sc.load_config(work)
-    return SimpleNamespace(origin=origin, seed=seed, work=work, cfg=cfg)
+    return make_repo(tmp_path)
 
 
 def test_allowed_paths_default_and_include(repo):
@@ -330,3 +292,51 @@ def test_publish_include_moves_extra_files(repo, fake_gh, monkeypatch, capsys):
     assert "CLAUDE.md" in git(repo.origin, "ls-tree", "--name-only", "main")
     assert solo.main(["publish", "--include", "../x"]) == 1
     assert "outside" in capsys.readouterr().err
+
+
+# --- publish_contents ---
+
+
+def test_publish_contents_ignores_the_working_tree_and_its_head(
+    repo, fake_gh, monkeypatch
+):
+    import datetime
+
+    # The work branch has another version of the file than origin/main: `publish` would
+    # call that a conflict, `publish_contents` writes what it is given on top of origin.
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    (repo.work / "docs/backlog/B-001.md").write_text(ITEM + "mine\n", encoding="utf-8")
+    git(repo.work, "commit", "-qam", "local change")
+    before = (repo.work / "docs/backlog/B-001.md").read_bytes()
+    now = datetime.datetime(2026, 12, 13, 9, 0, 0)
+    result = sp.publish_contents(
+        repo.cfg, {"docs/backlog/B-001.md": b"from origin\r\n"}, "solo: record", now
+    )
+    assert result.pr_url == "https://github.com/o/r/pull/7"
+    assert result.synced is False
+    assert (repo.work / "docs/backlog/B-001.md").read_bytes() == before
+    assert git(repo.work, "branch", "--show-current").strip() == "solo/B-009"
+    shown = subprocess.run(
+        ["git", "show", "main:docs/backlog/B-001.md"],
+        cwd=repo.origin,
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert (
+        shown == b"from origin\r\n"
+    )  # bytes exactly (the fake gh fast-forwarded main)
+    assert worktree_dirs(repo) == []
+
+
+def test_publish_contents_without_gh_fails_cleanly(repo, monkeypatch):
+    import datetime
+
+    monkeypatch.setattr(sp, "_gh_path", lambda: None)
+    with pytest.raises(sc.SoloError, match="gh is not installed"):
+        sp.publish_contents(
+            repo.cfg,
+            {"docs/backlog/B-001.md": b"x"},
+            "t",
+            datetime.datetime(2026, 1, 1),
+        )
+    assert origin_branches(repo) == ["main"]
