@@ -149,18 +149,29 @@ def test_init_shows_narrow_loop_permissions():
     for needle in (
         "Bash(deskil solo:*)",
         "Bash(deskil flow:*)",
-        "Bash(git fetch:*)",
+        "Bash(git fetch origin)",
         "Bash(git switch:*)",
         "Bash(git commit:*)",
         "Bash(git push -u origin solo/*)",
         "Bash(gh pr create:*)",
     ):
         assert needle in text, needle
-    # wildcards that would let the AI bypass `deskil solo merge` or push to the default branch
-    for broad in ("Bash(git:*)", "Bash(gh:*)", "Bash(git push:*)"):
-        assert broad not in text.replace("Do not allow", ""), broad
-    assert "gh pr merge" in text and "branch protection" in text
-    assert "do not edit any settings file" in text.lower()
+    # wildcards that would let the AI bypass `deskil solo merge` or push to the default branch,
+    # and read commands whose options can write files or run programs
+    for broad in (
+        "Bash(git:*)",
+        "Bash(gh:*)",
+        "Bash(git push:*)",
+        "Bash(git fetch:*)",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+    ):
+        assert broad not in text, broad
+    assert "gh pr merge" in text
+    lowered = text.lower()
+    assert "not a security boundary" in lowered
+    assert "branch protection" in lowered and "required" in lowered
+    assert "do not edit any settings file" in lowered
 
 
 def test_loop_ideas_are_in_the_backlog():

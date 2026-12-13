@@ -94,14 +94,17 @@ prompt = """Tell the user what is set up and what is not yet done:
   give the exact command, for example `deskil solo publish --include CLAUDE.md --include .gitignore`.
 - The `loop` skill implements and merges ready items without asking anyone, so it needs permission for the commands it runs.
   Show these narrow rules for the user's permission settings (allow list), not wider ones: `Bash(deskil solo:*)`, `Bash(deskil flow:*)`,
-  `Bash(deskil --version)`, `Bash(git status:*)`, `Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git fetch:*)`, `Bash(git switch:*)`,
-  `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git reset --soft:*)`, `Bash(git symbolic-ref:*)`, `Bash(git ls-remote:*)`,
+  `Bash(deskil --version)`, `Bash(git status:*)`, `Bash(git fetch origin)`, `Bash(git switch:*)`, `Bash(git add:*)`,
+  `Bash(git commit:*)`, `Bash(git reset --soft:*)`, `Bash(git symbolic-ref:*)`, `Bash(git ls-remote --heads origin:*)`,
   `Bash(git merge-base:*)`, `Bash(git push -u origin solo/*)`, `Bash(gh pr create:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
   the commands configured above (for example the project's test and lint commands), and `Agent`.
-  Explain why they are narrow: merging must only happen through `deskil solo merge`, which checks every condition, so `gh pr merge`
-  is not allowed, and neither is a push to the default branch or a force push (allowing every `gh` or every `git` command would allow both).
-  Also recommend branch protection on the default branch on the server (no direct pushes, no force pushes; do not require reviews,
-  or the loop's merges will fail). Do not edit any settings file: the user decides.
+  Leave out the `git diff` and `git log` commands (their options can write files), and anything with `gh pr merge`: merging must only
+  happen through `deskil solo merge`, which checks every condition. Allowing every `gh` or every `git` command would allow merging
+  and pushing to the default branch directly.
+  Say plainly that these rules are not a security boundary: a rule that ends in a wildcard also matches commands with other arguments
+  (for example a push of `solo/x:main`). So server-side branch protection on the default branch is required for unattended use:
+  no direct pushes and no force pushes (do not require reviews, or the loop's merges will fail). Do not edit any settings file:
+  the user decides.
 - The loop reads the usage limit of the account from the status line input. To enable that, the user wraps the status line command
   in `deskil solo statusline -- <the current command>` (or uses just `deskil solo statusline` when there is none); without it the loop
   still runs and warns that the usage limit is unknown. Show the exact `statusLine` setting for their current command.
