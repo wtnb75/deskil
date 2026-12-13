@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 
 import solo_board
@@ -45,8 +45,8 @@ def _config() -> Config:
     return load_config(find_root(Path.cwd()))
 
 
-def cmd_next_id(args: argparse.Namespace) -> int:
-    cfg = _config()
+def _next_id(cfg: Config, taken: Collection[str] = ()) -> str:
+    """The next free id; ids in `taken` count as used (they were tried already)."""
     numbers = {
         int(i.id.rsplit("-", 1)[1])
         for i in solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
@@ -55,11 +55,48 @@ def cmd_next_id(args: argparse.Namespace) -> int:
     for item in solo_items.load_items(rejected, cfg.id_prefix):
         numbers.add(int(item.id.rsplit("-", 1)[1]))
     numbers |= solo_gitids.remote_numbers(cfg.root, cfg.backlog_dir, cfg.id_prefix)
-    print(f"{cfg.id_prefix}-{max(numbers, default=0) + 1:03d}")
+    numbers |= {int(t.rsplit("-", 1)[1]) for t in taken}
+    return f"{cfg.id_prefix}-{max(numbers, default=0) + 1:03d}"
+
+
+def cmd_next_id(args: argparse.Namespace) -> int:
+    print(_next_id(_config()))
     return 0
 
 
 COMMANDS["next-id"] = cmd_next_id
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    cfg = _config()
+    deps = (
+        solo_items.parse_depends_arg(args.depends, cfg.id_prefix)
+        if args.depends
+        else []
+    )
+    items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
+    cfg.backlog_dir.mkdir(parents=True, exist_ok=True)
+    tried: list[str] = []
+    while True:
+        new_id = _next_id(cfg, tried)
+        problems = solo_lint.new_depends_problems(new_id, deps, items)
+        if problems:
+            raise SoloError("; ".join(problems))
+        text = solo_items.new_item_text(
+            args.title, args.priority, deps, datetime.date.today(), cfg.language
+        )
+        try:
+            # "x": never overwrite a file that appeared after the id was chosen
+            with open(cfg.backlog_dir / f"{new_id}.md", "x", encoding="utf-8") as f:
+                f.write(text)
+        except FileExistsError:
+            tried.append(new_id)
+            continue
+        print(new_id)
+        return 0
+
+
+COMMANDS["new"] = cmd_new
 
 LIST_ORDER = {"ready": 0, "todo": 1, "done": 2, "dropped": 3}
 STATUSES = tuple(LIST_ORDER)
@@ -543,6 +580,20 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"solo {VERSION}")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     sub.add_parser("next-id", help="print the next free item id")
+    p = sub.add_parser(
+        "new",
+        help="create an item with the next id and print the id",
+        description=(
+            "Create `<ID>.md` (status todo) with the next free id, never "
+            "overwriting a file, and print the id. The body is a template in the "
+            "language of docs.language; write it afterwards with Edit. "
+            "--depends is checked like `lint` (missing item, cycle); on an error "
+            "no file is created."
+        ),
+    )
+    p.add_argument("--title", required=True)
+    p.add_argument("--priority", choices=PRIORITIES, default="P2")
+    p.add_argument("--depends", metavar="IDS", help="comma separated item ids")
     p = sub.add_parser("list", help="list items (todo and ready by default)")
     p.add_argument("--status", action="append", choices=STATUSES)
     p.add_argument("--priority", action="append", choices=PRIORITIES)

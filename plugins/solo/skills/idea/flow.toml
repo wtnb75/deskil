@@ -4,7 +4,7 @@ start = "discuss"
 [notes]
 always = [
   "Items are files `<backlog_dir>/<ID>.md` with TOML front matter between `+++` lines (one key per line: title, status, priority, depends, created, closed). `deskil solo --help` lists the commands; `deskil solo show <ID>` prints an item.",
-  "Never guess an id: get it from `deskil solo next-id`, and take a new one for each new item (create the file before asking again).",
+  "Never guess an id and never write the front matter by hand: create each item with `deskil solo new`, which takes the next id and creates the file in one step.",
   "Body text follows the language set in the config (`docs.language`). Acceptance criteria are not written here: refine does that.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
   "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch (never run it yourself unless the user asks).",
@@ -37,10 +37,10 @@ Do not change its status or priority here: prio and refine do that."""
 goto = "lint"
 
 [states.write]
-prompt = """For each new item, run `deskil solo next-id` and create the file `<ID>.md` in the backlog directory with Write.
-Front matter: `title`, `status = "todo"`, `priority = "P2"`, `created` (today, YYYY-MM-DD), and `depends` only when the item
-cannot start before another item is done. Body: the background (why it matters, or why it is not done now) and what to do,
-and what is still undecided."""
+prompt = """For each new item, run `deskil solo new --title "<title>"` (it prints the new id and creates `<ID>.md` in the backlog directory
+with `status = "todo"`, `priority = "P2"`, `created` today and a body template; add `--priority` for another priority, and
+`--depends <ID>,<ID>` only when the item cannot start before another item is done). Then fill the body of that file with Edit:
+the background (why it matters, or why it is not done now), what to do, and what is still undecided."""
 goto = "lint"
 
 [states.lint]

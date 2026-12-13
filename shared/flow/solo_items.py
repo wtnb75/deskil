@@ -295,3 +295,27 @@ def pending_manual(items: list[Item]) -> list[tuple[Item, Criterion]]:
         for c in criteria(i)
         if c.manual and not c.checked
     ]
+
+
+NEW_HEADINGS = {
+    "ja": ("## 背景", "## 概要", "## 未決定"),
+    "en": ("## Background", "## Summary", "## Open questions"),
+}
+
+
+def new_item_text(
+    title: str, priority: str, deps: list[str], today: datetime.date, language: str
+) -> str:
+    """The text of a new `todo` item: front matter and a body template."""
+    lines = [
+        "+++",
+        f"title = {_toml_string(title)}",
+        'status = "todo"',
+        f"priority = {_toml_string(priority)}",
+    ]
+    if deps:
+        lines.append("depends = [" + ", ".join(_toml_string(d) for d in deps) + "]")
+    lines += [f"created = {today.isoformat()}", "+++", ""]
+    for heading in NEW_HEADINGS.get(language, NEW_HEADINGS["en"]):
+        lines += [heading, "", ""]
+    return "\n".join(lines[:-1])

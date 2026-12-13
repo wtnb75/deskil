@@ -134,9 +134,10 @@ def test_idea_lint_failures_end_in_report_fail(tmp_path):
 
 
 @pytest.mark.skipif("idea" not in PRESENT, reason="idea is not written yet")
-def test_idea_writes_todo_p2_with_next_id():
+def test_idea_creates_items_with_solo_new():
     text = flow_path("idea").read_text(encoding="utf-8")
-    assert "deskil solo next-id" in text and "P2" in text and "todo" in text
+    assert "deskil solo new" in text and "next-id" not in text
+    assert "create the file before" not in text
 
 
 # --- prio ----------------------------------------------------------------------
@@ -560,9 +561,9 @@ def test_triage_lint_failures_end_in_report_fail(tmp_path):
 
 
 @TRIAGE
-def test_triage_files_new_items_with_next_id():
+def test_triage_files_new_items_with_solo_new():
     text = flow_path("triage").read_text(encoding="utf-8")
-    assert "deskil solo next-id" in text and "rejected" in text
+    assert "deskil solo new" in text and "next-id" not in text and "rejected" in text
 
 
 DIRECT_GIT_AND_GH = (

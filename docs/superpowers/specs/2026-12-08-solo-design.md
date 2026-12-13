@@ -158,7 +158,7 @@ update_wiki = false
 | `merge <ID>` | マージ条件を検査し、満たせばマージする |
 | `statusline [-- <cmd…>]` | status line の入力から利用枠の値を保存する |
 
-`add` はサブコマンドにしない。本文は LLM が書き、`next-id` と `lint` で確かめる。
+`new --title T [--priority P] [--depends IDS]` は、次の ID で項目ファイルを排他的に作り（既存のファイルを上書きしない）、ID を出す。front matter と本文の雛形（`docs.language` の見出し）だけを書き、本文は LLM が Edit で書いて `lint` で確かめる。`depends` の検査は `depend` / `set` と共通である。
 
 `rejected/` は `backlog_dir` の中にあるが項目ではないので、`list`、`lint`、`next-id` は読み飛ばす。
 
