@@ -611,6 +611,19 @@ def test_loop_only_merges_through_the_cli():
 
 
 @LOOP
+def test_loop_merge_step_tells_to_wait_for_ci_with_the_longest_timeout():
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    prompt = " ".join(states["merge"]["prompt"].split()).lower()
+    assert "waits for ci" in prompt
+    assert "several minutes" in prompt
+    assert "maximum timeout" in prompt
+    assert "background" in prompt
+    assert "do not start it a second time" in prompt
+
+
+@LOOP
 def test_loop_never_asks_and_does_not_edit_code_itself():
     text = flow_path("loop").read_text(encoding="utf-8")
     assert "never ask" in text.lower()
