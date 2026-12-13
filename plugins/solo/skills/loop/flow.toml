@@ -41,7 +41,8 @@ goto = "wiki_check"
 
 [states.implement]
 delegate = "solo:impl-worker"
-prompt = """Implement the item `<ID>` that `deskil solo loop next` just printed. The subagent starts the implementation flow for it:
+prompt = """Implement the item `<ID>` that `deskil solo loop next` just printed. The subagent receives the whole text of this step (with the run id in its header
+and the `next` command at its end, unedited), so the subagent itself runs the `next` command at the end. It starts the implementation flow for the item:
 `deskil flow start <plugin root>/skills/impl/flow.toml --arg mode=loop --arg item=<ID>` (with the real path for `<plugin root>`, given in SKILL.md), follows that flow (its own run, with its own
 run id) to its end, and then runs the `next` command of this step. Its report ends with a line `PR: <url>` (a pull request was opened)
 or `FAILED: <reason>`. Keep that line: the reason is needed if the item has to be recorded as failed.
@@ -104,7 +105,8 @@ goto = "finish"
 
 [states.update_wiki]
 delegate = "solo:wiki-worker"
-prompt = """Bring the wiki up to date with what the loop merged. The subagent starts the wiki flow for it:
+prompt = """Bring the wiki up to date with what the loop merged. The subagent receives the whole text of this step (with the run id in its header
+and the `next` command at its end, unedited), so the subagent itself runs the `next` command at the end. It starts the wiki flow for it:
 `deskil flow start <plugin root>/skills/wiki/flow.toml --arg mode=loop` (with the real path for `<plugin root>`, given in SKILL.md),
 follows that flow (its own run, with its own flow run id) to its end, and then runs the `next` command of this step. Its report ends with
 `WIKI: pushed`, `WIKI: nothing` or `WIKI: failed <reason>`; keep that line for the report. Whatever it says, the loop goes on to its report:
