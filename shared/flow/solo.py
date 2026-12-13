@@ -73,6 +73,15 @@ def _load(warn: bool = True) -> tuple[Config, list[solo_items.Item]]:
     return cfg, items
 
 
+def _print_pending_note(items: list[solo_items.Item], args: argparse.Namespace) -> None:
+    """End `list` and `stats` with a hint when `(manual)` criteria are unchecked."""
+    if args.quiet:
+        return
+    count = len(solo_items.pending_manual(items))
+    if count:
+        print(f"unchecked (manual) criteria: {count} (see deskil solo pending)")
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     _, items = _load()
     statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
@@ -90,6 +99,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
     for it in rows:
         print(f"{it.id}\t{it.status}\t{it.priority or '-'}\t{it.title}")
+    _print_pending_note(items, args)
     return 0
 
 
@@ -112,6 +122,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
     open_items = [i for i in items if i.status in ("todo", "ready")]
     for p in PRIORITIES:
         print(f"{p}\t{sum(1 for i in open_items if i.priority == p)}")
+    _print_pending_note(items, args)
     return 0
 
 
@@ -406,6 +417,9 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("--unblocked", action="store_true", help="hide blocked items")
     p.add_argument("--depends-on", metavar="ID", help="items that depend on ID")
     p.add_argument("--all", action="store_true", help="include done and dropped")
+    p.add_argument(
+        "--quiet", action="store_true", help="omit the unchecked (manual) note"
+    )
     p = sub.add_parser("show", help="show one item")
     p.add_argument("id")
     p = sub.add_parser("set", help="set one front matter key of an item")
@@ -520,7 +534,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("name", choices=COMMAND_NAMES)
     sub.add_parser("lint", help="check the items and the config")
     sub.add_parser("pending", help="unchecked (manual) criteria of done items")
-    sub.add_parser("stats", help="count items per status and priority")
+    p = sub.add_parser("stats", help="count items per status and priority")
+    p.add_argument(
+        "--quiet", action="store_true", help="omit the unchecked (manual) note"
+    )
     return parser
 
 

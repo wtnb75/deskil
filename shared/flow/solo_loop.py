@@ -202,7 +202,10 @@ def report(cfg: Config, run: LoopRun) -> str:
         items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
     pending = solo_items.pending_manual(items)
     if pending:
-        lines.append("unchecked (manual) conditions:")
+        lines.append(
+            "unchecked (manual) conditions "
+            "(after trying one: deskil solo check <ID> <n>):"
+        )
         lines += [f"  {i.id} #{c.index}: {c.text}" for i, c in pending]
     return "\n".join(lines)
 

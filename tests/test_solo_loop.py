@@ -178,6 +178,7 @@ def test_report_lists_merged_failed_stop_and_pending_manual(repo):
     assert "B-008: tests did not pass (https://x/pull/9)" in out
     assert "max-items" in out
     assert "B-007 #1: (manual) look" in out
+    assert "deskil solo check <ID> <n>" in out
 
 
 # --- CLI ---
