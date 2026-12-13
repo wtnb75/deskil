@@ -114,6 +114,56 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_browse(args: argparse.Namespace) -> int:
+    """Pick an item title with fzf, then show the item with treemd, less or plain output."""
+    _, items = _load()
+    statuses = set(args.status or ["todo", "ready"])
+    rows = sorted(
+        (i for i in items if i.status in statuses),
+        key=lambda i: (i.priority or "~", i.id),
+    )
+    fzf = shutil.which("fzf")
+    if fzf is None:
+        sys.stderr.write(
+            "solo: browse needs fzf (https://github.com/junegunn/fzf); "
+            "showing `deskil solo list` instead\n"
+        )
+        cmd_list(
+            argparse.Namespace(
+                status=args.status,
+                priority=None,
+                unblocked=False,
+                depends_on=None,
+                all=False,
+                quiet=True,
+            )
+        )
+        return 1
+    lines = "".join(
+        f"{i.id}\t{i.status}\t{i.priority or '-'}\t{i.title}\n" for i in rows
+    )
+    try:
+        picked = subprocess.run(
+            [fzf, "--delimiter", "\t", "--with-nth", "1,3,4", "--prompt", "backlog> "],
+            input=lines,
+            stdout=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise SoloError(f"cannot run fzf: {exc}") from exc
+    choice = picked.stdout.strip().split("\t")[0] if picked.returncode == 0 else ""
+    if not choice:
+        return 0  # cancelled, or no match
+    path = solo_items.find_item(items, choice).path
+    for viewer in ("treemd", "less"):
+        found = shutil.which(viewer)
+        if found:
+            return subprocess.run([found, str(path)], check=False).returncode
+    sys.stdout.write(path.read_text(encoding="utf-8"))
+    return 0
+
+
 def cmd_stats(args: argparse.Namespace) -> int:
     _, items = _load()
     rows = (*PRIORITIES, "-")
@@ -463,7 +513,9 @@ COMMANDS.update(
         "pending": cmd_pending,
     }
 )
-COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
+COMMANDS.update(
+    {"list": cmd_list, "show": cmd_show, "stats": cmd_stats, "browse": cmd_browse}
+)
 
 
 def _build_parser(prog: str) -> argparse.ArgumentParser:
@@ -480,6 +532,16 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument(
         "--quiet", action="store_true", help="omit the unchecked (manual) note"
     )
+    p = sub.add_parser(
+        "browse",
+        help="pick an item title with fzf and read it (treemd, less or plain)",
+        description=(
+            "Pick an item from a list of titles with fzf and show it with treemd "
+            "(or less, or plain output). Todo and ready items by default, ordered "
+            "by priority and id. Without fzf it prints `list` and exits non-zero."
+        ),
+    )
+    p.add_argument("--status", action="append", choices=STATUSES)
     p = sub.add_parser("show", help="show one item")
     p.add_argument("id")
     p = sub.add_parser(
