@@ -204,3 +204,228 @@ def test_cli_sync_missing_wiki_says_where_to_create_it(
     monkeypatch.chdir(repo.work)
     assert solo.main(["wiki", "sync"]) == 0
     assert capsys.readouterr().out.splitlines()[0].startswith("wiki missing ")
+
+
+# --- checking pages, committing, diff, push ---
+
+
+@pytest.fixture
+def ready(repo, tmp_path):
+    """A synced wiki clone with a hand-written Home and a managed Usage-Basics."""
+    wiki = make_wiki(tmp_path)
+    (wiki.seed / "Usage-Basics.md").write_text(
+        f"{MARK}\nold basics\n", encoding="utf-8"
+    )
+    git(wiki.seed, "add", "-A")
+    git(wiki.seed, "commit", "-qm", "managed page")
+    git(wiki.seed, "push", "-q", "origin", "master")
+    cfg = wiki_cfg(repo, wiki.bare)
+    sw.sync(cfg)
+    return type(
+        "Ready", (), {"cfg": cfg, "wiki": wiki, "repo": repo, "dir": sw.wiki_dir(cfg)}
+    )
+
+
+def write_page(ready, name, text):
+    (ready.dir / f"{name}.md").write_text(text, encoding="utf-8")
+
+
+def message(ready, text="docs: update the wiki\n"):
+    path = ready.repo.work / ".solo" / "cache" / "wiki-message.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_commit_rewrites_links_records_the_baseline_and_commits(ready):
+    write_page(
+        ready, "Usage-Basics", f"{MARK}\nsee [the reference](wiki:Reference-Cli)\n"
+    )
+    write_page(ready, "Reference-Cli", f"{MARK}\nback to [basics](wiki:Usage-Basics)\n")
+    sha = sw.commit(ready.cfg, message(ready))
+    assert sha == git(ready.dir, "rev-parse", "--short", "HEAD").strip()[: len(sha)]
+    base = sw.wiki_link_base(ready.cfg)
+    page = (ready.dir / "Usage-Basics.md").read_text(encoding="utf-8")
+    assert f"[the reference]({base}Reference-Cli)" in page and "wiki:" not in page
+    source_head = git(ready.repo.work, "rev-parse", "origin/main").strip()
+    assert (ready.dir / ".solo-baseline").read_text(
+        encoding="utf-8"
+    ).strip() == source_head
+    assert git(ready.dir, "rev-list", "--count", "origin/master..HEAD").strip() == "1"
+    assert git(ready.dir, "status", "--porcelain").strip() == ""
+
+
+def test_links_inside_code_fences_are_left_alone(ready):
+    write_page(ready, "Usage-Basics", f"{MARK}\n```\n[x](wiki:Nowhere)\n```\n")
+    sw.commit(ready.cfg, message(ready))
+    assert "(wiki:Nowhere)" in (ready.dir / "Usage-Basics.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def head_of(ready):
+    return git(ready.dir, "rev-parse", "HEAD").strip()
+
+
+def refused(ready, match):
+    before = head_of(ready)
+    with pytest.raises(sc.SoloError, match=match):
+        sw.commit(ready.cfg, message(ready))
+    assert head_of(ready) == before
+    assert not (ready.dir / ".solo-baseline").exists()
+
+
+def test_refuses_to_change_a_manual_page(ready):
+    write_page(ready, "Home", f"{MARK}\nrewritten\n")
+    refused(ready, "manual page")
+
+
+def test_refuses_to_delete_a_manual_page(ready):
+    (ready.dir / "Home.md").unlink()
+    refused(ready, "manual page")
+
+
+def test_refuses_a_new_page_without_the_mark(ready):
+    write_page(ready, "Usage-New", "no mark here\n")
+    refused(ready, "mark")
+
+
+def test_a_managed_page_must_keep_its_mark(ready):
+    write_page(ready, "Usage-Basics", "the mark is gone\n")
+    refused(ready, "mark")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Foo.md", "Usage-.md", "Usage-x/y.md", "Usage_basics.md", "Home.txt", "Notes.md"],
+)
+def test_refuses_names_outside_the_pattern(ready, name):
+    target = ready.dir / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"{MARK}\nx\n", encoding="utf-8")
+    refused(ready, "not an allowed")
+
+
+def test_refuses_symlinks(ready, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP SECRET\n", encoding="utf-8")
+    (ready.dir / "Usage-Link.md").symlink_to(secret)
+    refused(ready, "symlink")
+
+
+def test_refuses_a_link_to_a_missing_page(ready):
+    write_page(ready, "Usage-Basics", f"{MARK}\n[x](wiki:Reference-Nowhere)\n")
+    refused(ready, "Reference-Nowhere")
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "ghp_" + "a" * 36,
+        "github_pat_" + "A" * 30,
+        "AKIA" + "B" * 16,
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "xoxb-" + "1" * 12,
+    ],
+)
+def test_refuses_text_that_looks_like_a_secret(ready, secret):
+    write_page(ready, "Usage-Basics", f"{MARK}\ntoken: {secret}\n")
+    refused(ready, "secret")
+
+
+def test_commit_with_nothing_changed_fails(ready):
+    with pytest.raises(sc.SoloError, match="nothing to commit"):
+        sw.commit(ready.cfg, message(ready))
+
+
+def test_the_commit_message_must_come_from_the_cache(ready, tmp_path):
+    write_page(ready, "Usage-Basics", f"{MARK}\nnew\n")
+    outside = tmp_path / "msg.txt"
+    outside.write_text("x\n", encoding="utf-8")
+    with pytest.raises(sc.SoloError, match=r"inside \.solo/cache"):
+        sw.commit(ready.cfg, outside)
+
+
+def test_adopt_marks_a_manual_page_and_commits_it(ready):
+    sw.adopt(ready.cfg, "Home")
+    text = (ready.dir / "Home.md").read_text(encoding="utf-8")
+    assert text.startswith(MARK + "\n") and "Welcome to the wiki!" in text
+    assert git(ready.dir, "log", "-1", "--format=%s").strip() == "solo: adopt Home"
+    assert git(ready.dir, "rev-list", "--count", "origin/master..HEAD").strip() == "1"
+    assert ("Home", True) in sw.list_pages(ready.cfg)
+
+
+def test_adopt_refuses_other_names_and_missing_pages(ready):
+    for bad in ("Notes", "../Home", "Usage-Missing", ""):
+        with pytest.raises(sc.SoloError):
+            sw.adopt(ready.cfg, bad)
+
+
+def test_adopt_is_a_noop_for_a_managed_page(ready):
+    before = head_of(ready)
+    sw.adopt(ready.cfg, "Usage-Basics")
+    assert head_of(ready) == before
+
+
+def test_adopt_refuses_when_the_clone_has_other_changes(ready):
+    write_page(ready, "Usage-Basics", f"{MARK}\nedit\n")
+    with pytest.raises(sc.SoloError, match="uncommitted"):
+        sw.adopt(ready.cfg, "Home")
+
+
+def test_diff_shows_the_unpushed_changes_and_truncates(ready):
+    assert "no unpushed changes" in sw.diff_text(ready.cfg)
+    write_page(ready, "Usage-Basics", f"{MARK}\n" + "line\n" * 5000)
+    sw.commit(ready.cfg, message(ready))
+    short = sw.diff_text(ready.cfg, limit=500)
+    assert "Usage-Basics.md" in short and "truncated" in short and len(short) < 1500
+
+
+@pytest.mark.parametrize("branch", ["master", "main"])
+def test_push_goes_to_the_wiki_default_branch(repo, tmp_path, branch):
+    wiki = make_wiki(tmp_path, branch)
+    cfg = wiki_cfg(repo, wiki.bare)
+    sw.sync(cfg)
+    (sw.wiki_dir(cfg) / "Usage-New.md").write_text(f"{MARK}\nhi\n", encoding="utf-8")
+    msg = repo.work / ".solo/cache/m.txt"
+    msg.parent.mkdir(parents=True, exist_ok=True)
+    msg.write_text("add\n", encoding="utf-8")
+    sw.commit(cfg, msg)
+    sw.push(cfg)
+    assert "Usage-New.md" in git(wiki.bare, "ls-tree", "--name-only", branch)
+
+
+def test_push_without_new_commits_fails(ready):
+    with pytest.raises(sc.SoloError, match="nothing to push"):
+        sw.push(ready.cfg)
+
+
+def test_push_never_forces(ready):
+    write_page(ready, "Usage-Basics", f"{MARK}\nmine\n")
+    sw.commit(ready.cfg, message(ready))
+    # somebody else pushed to the wiki in the meantime
+    (ready.wiki.seed / "Usage-Other.md").write_text(
+        f"{MARK}\ntheirs\n", encoding="utf-8"
+    )
+    git(ready.wiki.seed, "add", "-A")
+    git(ready.wiki.seed, "commit", "-qm", "theirs")
+    git(ready.wiki.seed, "push", "-q", "origin", "master")
+    before = git(ready.wiki.bare, "rev-parse", "master")
+    with pytest.raises(sc.SoloError, match="push failed"):
+        sw.push(ready.cfg)
+    assert git(ready.wiki.bare, "rev-parse", "master") == before
+
+
+def test_cli_commit_adopt_diff_push(ready, monkeypatch, capsys):
+    monkeypatch.chdir(ready.repo.work)
+    assert solo.main(["wiki", "adopt", "Home"]) == 0
+    assert capsys.readouterr().out.strip() == "adopted: Home"
+    write_page(ready, "Usage-Basics", f"{MARK}\nnew\n")
+    msg = message(ready)
+    assert solo.main(["wiki", "commit", "--message-file", str(msg)]) == 0
+    assert capsys.readouterr().out.startswith("committed: ")
+    assert solo.main(["wiki", "diff"]) == 0
+    assert "Usage-Basics.md" in capsys.readouterr().out
+    assert solo.main(["wiki", "push"]) == 0
+    assert capsys.readouterr().out.startswith("pushed: ")
+    assert "new" in git(ready.wiki.bare, "show", "master:Usage-Basics.md")

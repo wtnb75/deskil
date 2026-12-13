@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import solo_publish
-from solo_config import CONFIG_PATH, Config, SoloError
+from solo_config import CONFIG_PATH, Config, SoloError, read_cache_text
 
 MARKER = "<!-- solo:managed -->"
 BASELINE_FILE = ".solo-baseline"
@@ -190,3 +190,195 @@ def list_pages(cfg: Config) -> list[tuple[str, bool]]:
         first = path.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
         pages.append((path.stem, first.strip() == MARKER))
     return pages
+
+
+# --- checking, committing, showing and pushing the pages ---
+
+PAGE_RE = re.compile(
+    r"^(Home|Usage-[A-Za-z0-9._-]+|Reference-[A-Za-z0-9._-]+|Internals-[A-Za-z0-9._-]+|_Sidebar)\.md$"
+)
+LINK_RE = re.compile(r"\]\(wiki:([A-Za-z0-9._-]+)\)")
+SECRET_RES = [
+    re.compile(p)
+    for p in (
+        r"gh[pousr]_[A-Za-z0-9]{20,}",
+        r"github_pat_[A-Za-z0-9_]{20,}",
+        r"AKIA[0-9A-Z]{16}",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"xox[abprs]-[A-Za-z0-9-]{10,}",
+    )
+]
+
+
+def _changes(cfg: Config) -> list[tuple[str, str]]:
+    """`(status, path)` of what differs from the last commit in the wiki clone."""
+    out = _wgit(
+        cfg, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+    ).stdout.decode("utf-8", errors="surrogateescape")
+    entries = out.split("\0")
+    changes = []
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        xy, path = entry[:2], entry[3:]
+        if xy[0] in "RC":
+            i += 1
+        changes.append((xy, path))
+    return changes
+
+
+def _is_managed_text(text: str) -> bool:
+    return text.split("\n", 1)[0].strip() == MARKER
+
+
+def _outside_fences(text: str):
+    """`(line_number, line)` of the lines that are not inside a code fence."""
+    fenced = False
+    for no, line in enumerate(text.split("\n")):
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        if not fenced:
+            yield no, line
+
+
+def check_pages(cfg: Config) -> list[str]:
+    """What is wrong with the changes in the wiki clone. Empty: they can be committed."""
+    problems: list[str] = []
+    root = wiki_dir(cfg)
+    existing = {p.stem for p in root.glob("*.md") if p.is_file() and not p.is_symlink()}
+    for xy, path in _changes(cfg):
+        if path == BASELINE_FILE:
+            continue
+        if not PAGE_RE.match(path):
+            problems.append(
+                f"{path}: not an allowed page name (Home, Usage-*, Reference-*, Internals-*, _Sidebar)"
+            )
+            continue
+        target = root / path
+        if target.is_symlink():
+            problems.append(f"{path}: a symlink cannot be a page")
+            continue
+        tracked = "?" not in xy and "A" not in xy[0]
+        if tracked:
+            head = _wgit(cfg, "show", f"HEAD:{path}", check=False).stdout.decode(
+                "utf-8", errors="replace"
+            )
+            if not _is_managed_text(head):
+                problems.append(
+                    f"{path}: a manual page (it has no {MARKER} mark): it is not changed or deleted"
+                )
+                continue
+        if not target.exists():
+            continue  # a managed page that was deleted
+        text = target.read_text(encoding="utf-8", errors="replace")
+        if not _is_managed_text(text):
+            problems.append(f"{path}: the page must start with the mark {MARKER}")
+        if any(rx.search(text) for rx in SECRET_RES):
+            problems.append(
+                f"{path}: the text looks like a secret (a token or a private key)"
+            )
+        for _no, line in _outside_fences(text):
+            for name in LINK_RE.findall(line):
+                if name not in existing:
+                    problems.append(
+                        f"{path}: the link to the page {name} points nowhere"
+                    )
+    return problems
+
+
+def _rewrite_links(text: str, base: str) -> str:
+    out = []
+    fenced = False
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            line = LINK_RE.sub(lambda m: f"]({base}{m.group(1)})", line)
+        out.append(line)
+    return "\n".join(out)
+
+
+def commit(cfg: Config, message_file: Path) -> str:
+    """Commit the checked changes of the wiki clone, recording the source commit they describe."""
+    message = read_cache_text(cfg, message_file, "message", 20000)
+    problems = check_pages(cfg)
+    if problems:
+        raise SoloError("the wiki changes are not accepted: " + "; ".join(problems[:5]))
+    changed = [p for _xy, p in _changes(cfg) if p != BASELINE_FILE]
+    if not changed:
+        raise SoloError("nothing to commit: no page changed")
+    base = wiki_link_base(cfg)
+    for path in changed:
+        target = wiki_dir(cfg) / path
+        if target.is_file():
+            text = target.read_text(encoding="utf-8")
+            target.write_text(_rewrite_links(text, base), encoding="utf-8")
+    default = solo_publish.default_branch(cfg.root)
+    solo_publish.git(cfg.root, "fetch", "origin")
+    head = (
+        solo_publish.git(cfg.root, "rev-parse", f"origin/{default}")
+        .stdout.decode()
+        .strip()
+    )
+    (wiki_dir(cfg) / BASELINE_FILE).write_text(head + "\n", encoding="utf-8")
+    _wgit(cfg, "add", "-A")
+    solo_publish.git(
+        wiki_dir(cfg), "commit", "-q", "-F", "-", input=message.encode("utf-8")
+    )
+    return _wgit(cfg, "rev-parse", "--short", "HEAD").stdout.decode().strip()
+
+
+def adopt(cfg: Config, page: str) -> None:
+    """Make a hand-written page of an allowed name a managed one (commit only, no push).
+
+    Its old text is replaced by the next write; the history stays in the wiki.
+    """
+    if not PAGE_RE.match(f"{page}.md"):
+        raise SoloError(
+            f"{page!r} is not an allowed page name (Home, Usage-*, Reference-*, Internals-*, _Sidebar)"
+        )
+    target = wiki_dir(cfg) / f"{page}.md"
+    if target.is_symlink() or not target.is_file():
+        raise SoloError(f"no page {page} in the wiki")
+    if _wgit(cfg, "status", "--porcelain").stdout.strip():
+        raise SoloError(
+            "the wiki clone has uncommitted changes: commit or discard them first"
+        )
+    text = target.read_text(encoding="utf-8")
+    if _is_managed_text(text):
+        return
+    target.write_text(f"{MARKER}\n{text}", encoding="utf-8")
+    _wgit(cfg, "add", "--", f"{page}.md")
+    _wgit(cfg, "commit", "-q", "-m", f"solo: adopt {page}")
+
+
+def diff_text(cfg: Config, limit: int = 20000) -> str:
+    """What `push` would publish: the commits of the clone that are not on the wiki yet."""
+    branch = _branch(cfg)
+    rng = f"origin/{branch}..HEAD"
+    stat = _wgit(cfg, "diff", "--stat", rng).stdout.decode("utf-8", errors="replace")
+    body = _wgit(cfg, "diff", rng).stdout.decode("utf-8", errors="replace")
+    if not stat.strip() and not body.strip():
+        return "no unpushed changes"
+    text = stat + "\n" + body
+    if len(text) > limit:
+        text = text[:limit] + f"\n... (truncated: {len(text) - limit} more characters)"
+    return text
+
+
+def push(cfg: Config) -> str:
+    """Publish the new commits of the clone to the wiki's default branch (never forced)."""
+    branch = _branch(cfg)
+    ahead = (
+        _wgit(cfg, "rev-list", "--count", f"origin/{branch}..HEAD")
+        .stdout.decode()
+        .strip()
+    )
+    if ahead in ("", "0"):
+        raise SoloError("nothing to push: the wiki is up to date")
+    _wgit(cfg, "push", "origin", f"HEAD:refs/heads/{branch}")
+    return f"{branch} ({ahead} commit(s))"

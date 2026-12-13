@@ -269,6 +269,19 @@ def cmd_wiki(args: argparse.Namespace) -> int:
         for name, managed in solo_wiki.list_pages(cfg):
             print(f"{name}\t{'managed' if managed else 'manual'}")
         return 0
+    if args.wiki_command == "commit":
+        print(f"committed: {solo_wiki.commit(cfg, Path(args.message_file))}")
+        return 0
+    if args.wiki_command == "adopt":
+        solo_wiki.adopt(cfg, args.page)
+        print(f"adopted: {args.page}")
+        return 0
+    if args.wiki_command == "diff":
+        print(solo_wiki.diff_text(cfg))
+        return 0
+    if args.wiki_command == "push":
+        print(f"pushed: {solo_wiki.push(cfg)}")
+        return 0
     if args.wiki_command == "enabled":
         print("yes" if solo_wiki.wiki_enabled(cfg) else "no")
         return 0
@@ -385,6 +398,12 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     wsub.add_parser("sync", help="clone or update the wiki clone")
     wsub.add_parser("changed", help="source files changed since the baseline")
     wsub.add_parser("pages", help="the pages of the wiki and whether solo manages them")
+    q = wsub.add_parser("commit", help="check and commit the changed pages")
+    q.add_argument("--message-file", required=True, metavar="F")
+    q = wsub.add_parser("adopt", help="make a hand-written page a managed one")
+    q.add_argument("page")
+    wsub.add_parser("diff", help="what push would publish")
+    wsub.add_parser("push", help="publish the committed pages (never forced)")
     wsub.add_parser("enabled", help="yes or no: loop.update_wiki")
     sub.add_parser("status", help="changed files: backlog changes and the rest")
     p = sub.add_parser("branch", help="cut solo/<ID>[-N] from the default branch")
