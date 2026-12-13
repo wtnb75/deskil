@@ -23,6 +23,7 @@ import solo_lint
 import solo_loop
 import solo_merge
 import solo_publish
+import solo_security
 import solo_wiki
 from solo_config import (
     COMMAND_NAMES,
@@ -134,9 +135,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
         )
     totals = [sum(r[s] for r in counts.values()) for s in STATUSES]
     print(
-        f"{'total':<{width}}"
-        + "".join(f"{n:>8}" for n in totals)
-        + f"{sum(totals):>7}"
+        f"{'total':<{width}}" + "".join(f"{n:>8}" for n in totals) + f"{sum(totals):>7}"
     )
     _print_pending_note(items, args)
     return 0
@@ -300,6 +299,11 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_security_signals(args: argparse.Namespace) -> int:
+    print("\n".join(solo_security.collect(_config()).report(args.mode)))
+    return 0
+
+
 def cmd_branch(args: argparse.Namespace) -> int:
     print(f"branch: {solo_branch.create_branch(_config(), args.id)}")
     return 0
@@ -379,6 +383,7 @@ COMMANDS.update(
         "wiki": cmd_wiki,
         "status": cmd_status,
         "branch": cmd_branch,
+        "security-signals": cmd_security_signals,
         "commit": cmd_commit,
         "pr": cmd_pr,
         "prs": cmd_prs,
@@ -550,6 +555,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     wsub.add_parser("push", help="publish the committed pages (never forced)")
     wsub.add_parser("enabled", help="yes or no: loop.update_wiki")
     sub.add_parser("status", help="changed files: backlog changes and the rest")
+    p = sub.add_parser(
+        "security-signals",
+        help="signals that decide whether the security review runs (last line: run or skip)",
+    )
+    p.add_argument("--mode", choices=("interactive", "loop"), default="interactive")
     p = sub.add_parser("branch", help="cut solo/<ID>[-N] from the default branch")
     p.add_argument("id")
     p = sub.add_parser("commit", help="squash the item branch into one commit")

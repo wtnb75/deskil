@@ -242,6 +242,7 @@ deskil solo status                   # changed files: `backlog ...` lines and `o
 deskil solo branch <ID>              # cut solo/<ID> (or solo/<ID>-N) from origin's default branch
 deskil solo commit --message-file F  # everything on the item branch as one commit
 deskil solo pr <ID> --title-file F --body-file F   # push the item branch and open its pull request (never merges)
+deskil solo security-signals [--mode loop]   # signals for impl's security review; the last line is run or skip
 deskil solo push                     # push the checked-out solo/<ID> branch (checks the name, never forces)
 deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)

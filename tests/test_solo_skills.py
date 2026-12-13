@@ -271,13 +271,14 @@ IMPL_MIDDLE = [
     "verify",
     "review",
     "simplify",
+    "security_check",
     "acceptance",
     "finish",
     "open_pr",
     "report",
     "done",
 ]
-IMPL_CLEAN = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed"]
+IMPL_CLEAN = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed", "skip"]
 
 
 @IMPL
@@ -290,7 +291,7 @@ def test_impl_happy_path(tmp_path):
 def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
     out = path_of(
         "impl",
-        ["found", "include", "ok", "ok", "pass", "not_fixed", "not_fixed"],
+        ["found", "include", "ok", "ok", "pass", "not_fixed", "not_fixed", "skip"],
         tmp_path,
     )
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
@@ -300,7 +301,17 @@ def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
 def test_impl_can_publish_first(tmp_path):
     out = path_of(
         "impl",
-        ["found", "publish_first", "ok", "ok", "ok", "pass", "not_fixed", "not_fixed"],
+        [
+            "found",
+            "publish_first",
+            "ok",
+            "ok",
+            "ok",
+            "pass",
+            "not_fixed",
+            "not_fixed",
+            "skip",
+        ],
         tmp_path,
     )
     assert out[:4] == ["pick", "check_unpublished", "publish_now", "plan"]
@@ -328,7 +339,7 @@ def test_impl_fixing_a_review_finding_verifies_again(tmp_path):
         "impl",
         [
             "found", "clean", "ok", "ok", "pass",
-            "fixed", "pass", "not_fixed", "not_fixed",
+            "fixed", "pass", "not_fixed", "not_fixed", "skip",
         ],
         tmp_path,
     )  # fmt: skip
@@ -341,7 +352,7 @@ def test_impl_simplify_fix_verifies_again_before_going_on(tmp_path):
         "impl",
         [
             "found", "clean", "ok", "ok", "pass",
-            "not_fixed", "fixed", "pass", "not_fixed", "not_fixed",
+            "not_fixed", "fixed", "pass", "not_fixed", "not_fixed", "skip",
         ],
         tmp_path,
     )  # fmt: skip
@@ -349,6 +360,62 @@ def test_impl_simplify_fix_verifies_again_before_going_on(tmp_path):
     assert out[i : i + 3] == ["simplify", "verify", "review"]
     assert out.count("verify") == 2 and out[-1] == "done"
     assert out.index("acceptance") > out.index("verify", i)
+
+
+@IMPL
+def test_impl_security_review_runs_only_when_signals_say_run(tmp_path):
+    head = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed"]
+    out = path_of("impl", [*head, "run", "not_fixed"], tmp_path)
+    i = out.index("security_check")
+    assert out[i : i + 3] == ["security_check", "security_review", "acceptance"]
+    out = path_of("impl", [*head, "skip"], tmp_path)
+    assert "security_review" not in out and out[-1] == "done"
+
+
+@IMPL
+def test_impl_security_review_fix_verifies_again(tmp_path):
+    head = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed"]
+    out = path_of(
+        "impl",
+        [*head, "run", "fixed", "pass", "not_fixed", "not_fixed", "skip"],
+        tmp_path,
+    )
+    i = out.index("security_review")
+    assert out[i : i + 2] == ["security_review", "verify"]
+    assert out.count("verify") == 2 and out[-1] == "done"
+
+
+@IMPL
+def test_impl_security_review_reentry_is_capped_mechanically(tmp_path):
+    out = path_of(
+        "impl",
+        [
+            "found",
+            "clean",
+            "ok",
+            "ok",
+            *(["pass", "not_fixed", "not_fixed", "run", "fixed"] * 20),
+        ],
+        tmp_path,
+    )
+    assert out.count("security_review") <= 2 and out[-1] == "done"
+
+
+@IMPL
+def test_impl_security_review_prompts():
+    import tomllib
+
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    check = states["security_check"]["prompt"]
+    assert "deskil solo security-signals" in check and "{{arg.mode}}" in check
+    prompt = states["security_review"]["prompt"]
+    assert (
+        "comment" in prompt and "claim" in prompt and "not as a verified fact" in prompt
+    )
+    assert "actual behavior" in prompt and "rejected/<ID>.md" in prompt
+    assert "B-110" in prompt
+    assert states["simplify"]["choices"][1]["goto"] == "security_check"
+    assert states["security_review"]["max_visits"] == 2
 
 
 @IMPL
