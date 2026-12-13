@@ -228,8 +228,8 @@ def test_refine_teaches_the_acceptance_format():
 
 IMPL = pytest.mark.skipif("impl" not in PRESENT, reason="impl is not written yet")
 IMPL_MIDDLE = [
-    "prepare",
     "plan",
+    "prepare",
     "implement",
     "verify",
     "review",
@@ -237,29 +237,34 @@ IMPL_MIDDLE = [
     "finish",
     "open_pr",
     "report",
+    "done",
 ]
 
 
 @IMPL
 def test_impl_happy_path(tmp_path):
-    out = path_of("impl", ["found", "clean", "ok", "pass", "not_fixed"], tmp_path)
+    out = path_of("impl", ["found", "clean", "ok", "ok", "pass", "not_fixed"], tmp_path)
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
 
 
 @IMPL
 def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
-    out = path_of("impl", ["found", "include", "ok", "pass", "not_fixed"], tmp_path)
+    out = path_of(
+        "impl", ["found", "include", "ok", "ok", "pass", "not_fixed"], tmp_path
+    )
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
 
 
 @IMPL
 def test_impl_can_publish_first(tmp_path):
     out = path_of(
-        "impl", ["found", "publish_first", "ok", "ok", "pass", "not_fixed"], tmp_path
+        "impl",
+        ["found", "publish_first", "ok", "ok", "ok", "pass", "not_fixed"],
+        tmp_path,
     )
-    assert out[:4] == ["pick", "check_unpublished", "publish_now", "prepare"]
+    assert out[:4] == ["pick", "check_unpublished", "publish_now", "plan"]
     out = path_of("impl", ["found", "publish_first", "failed"], tmp_path)
-    assert out[-1] == "report_stopped" and "prepare" not in out
+    assert out[-1] == "report_stopped" and "plan" not in out
 
 
 @IMPL
@@ -269,7 +274,9 @@ def test_impl_none_ready(tmp_path):
 
 @IMPL
 def test_impl_test_failures_end_in_report_fail(tmp_path):
-    out = path_of("impl", ["found", "clean", "ok", "fail", "fail", "fail"], tmp_path)
+    out = path_of(
+        "impl", ["found", "clean", "ok", "ok", "fail", "fail", "fail"], tmp_path
+    )
     assert out[-1] == "report_fail" and out.count("fix") == 2
     assert "open_pr" not in out
 
@@ -277,9 +284,11 @@ def test_impl_test_failures_end_in_report_fail(tmp_path):
 @IMPL
 def test_impl_fixing_a_review_finding_verifies_again(tmp_path):
     out = path_of(
-        "impl", ["found", "clean", "ok", "pass", "fixed", "pass", "not_fixed"], tmp_path
+        "impl",
+        ["found", "clean", "ok", "ok", "pass", "fixed", "pass", "not_fixed"],
+        tmp_path,
     )
-    assert out.count("verify") == 2 and out[-1] == "report"
+    assert out.count("verify") == 2 and out[-1] == "done"
 
 
 @IMPL
@@ -287,6 +296,35 @@ def test_impl_insufficient_spec_ends_in_report_insufficient(tmp_path):
     out = path_of("impl", ["found", "clean", "insufficient"], tmp_path)
     assert out[-1] == "report_insufficient"
     assert "implement" not in out and "open_pr" not in out
+    # No work branch is cut before the specification is judged enough.
+    assert "prepare" not in out
+
+
+@IMPL
+def test_impl_plan_comes_before_prepare():
+    import tomllib
+
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    assert [c["goto"] for c in states["plan"]["choices"] if c["label"] == "ok"] == [
+        "prepare"
+    ]
+    assert states["prepare"]["choices"][0]["goto"] == "implement"
+    for sid in ("check_unpublished", "publish_now"):
+        assert "prepare" not in [c["goto"] for c in states[sid]["choices"]]
+
+
+@IMPL
+def test_impl_prepare_failure_ends_in_report_insufficient(tmp_path):
+    out = path_of("impl", ["found", "clean", "ok", "failed"], tmp_path)
+    assert out[-1] == "report_insufficient" and "implement" not in out
+
+
+@IMPL
+def test_impl_report_shows_the_next_command_that_ends_the_flow(tmp_path):
+    out = dry_run("impl", ["found", "clean", "ok", "ok", "pass", "not_fixed"], tmp_path)
+    report = out[out.index("[report] (run: dry-run)") :]
+    assert "After finishing the work, run:" in report.split("[done] (run")[0]
+    assert out.rstrip().endswith("Flow complete.")
 
 
 @IMPL
