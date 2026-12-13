@@ -27,7 +27,7 @@ goto = "report_cannot_start"
 prompt = """Run `deskil solo loop next --run <record id>`. The first line of its output is either `next <ID>` (the item to implement now)
 or `stop <code>: <message>` (the loop must end). Warnings on the other lines are not errors."""
 max_visits = 100
-on_exceed = "report"
+on_exceed = "finish"
 
 [[states.next.choices]]
 label = "next"
@@ -47,7 +47,7 @@ run id) to its end, and then runs the `next` command of this step. Its report en
 or `FAILED: <reason>`. Keep that line: the reason is needed if the item has to be recorded as failed.
 Choose `pr` if the report ends with `PR: <url>`, otherwise `failed`."""
 max_visits = 100
-on_exceed = "report"
+on_exceed = "finish"
 
 [[states.implement.choices]]
 label = "pr"
@@ -63,7 +63,7 @@ goto = "fail"
 prompt = """Run `deskil solo merge <ID> --run <record id>`. It checks every condition (marked acceptance criteria, build, test and lint on the branch,
 CI, mergeability) and merges only if all hold. Exit code 0 prints `merged: <url>`; exit code 1 prints `refused: <reason>` as its first line."""
 max_visits = 100
-on_exceed = "report"
+on_exceed = "finish"
 
 [[states.merge.choices]]
 label = "merged"
@@ -86,7 +86,7 @@ and counts the failure. If the command itself fails, go on anyway: the failure i
 tried again in this run."""
 goto = "next"
 max_visits = 100
-on_exceed = "report"
+on_exceed = "finish"
 
 [states.wiki_check]
 prompt = """Run `deskil solo wiki enabled`. It prints `yes` when the settings say that the wiki is updated when the loop ends
@@ -100,7 +100,7 @@ goto = "update_wiki"
 [[states.wiki_check.choices]]
 label = "no"
 when = "It printed `no`, or failed"
-goto = "report"
+goto = "finish"
 
 [states.update_wiki]
 delegate = "solo:wiki-worker"
@@ -109,13 +109,21 @@ prompt = """Bring the wiki up to date with what the loop merged. The subagent st
 follows that flow (its own run, with its own flow run id) to its end, and then runs the `next` command of this step. Its report ends with
 `WIKI: pushed`, `WIKI: nothing` or `WIKI: failed <reason>`; keep that line for the report. Whatever it says, the loop goes on to its report:
 a wiki that could not be updated does not undo the merged items."""
+goto = "finish"
+max_visits = 1
+on_exceed = "finish"
+
+[states.finish]
+prompt = """Run `deskil solo loop finish`. It leaves the item branch that the last item was implemented on (it detaches at origin's default branch,
+which also works in a worktree) so that a later `deskil solo publish` starts from the current default branch. It changes nothing and prints why when the
+tree has uncommitted changes or the checked-out branch is not an item branch. Whatever it prints, the loop goes on to its report: keep its line for the report."""
 goto = "report"
 max_visits = 1
 on_exceed = "report"
 
 [states.report]
 prompt = """Run `deskil solo loop report --run <record id>` and report its output as it is: the items merged, the items that failed and why,
-why the loop stopped, the `WIKI:` line of the wiki update if there was one, and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
+why the loop stopped, the `WIKI:` line of the wiki update if there was one, the line of `deskil solo loop finish` (if it says `stayed on ...`, tell why: a person has to look at that branch), and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
 end = true
 
 [states.report_cannot_start]

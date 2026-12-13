@@ -194,7 +194,8 @@ def cmd_publish(args: argparse.Namespace) -> int:
         return 3
     print(f"published {len(result.files)} file(s) as {result.pr_url}")
     if not result.synced:
-        print("note: your working tree still shows the published changes")
+        why = f" ({result.sync_note})" if result.sync_note else ""
+        print(f"note: your working tree still shows the published changes{why}")
     return 0
 
 
@@ -323,6 +324,9 @@ def cmd_loop(args: argparse.Namespace) -> int:
     if args.loop_command == "report":
         print(solo_loop.report(cfg, solo_loop.load_run(cfg, args.run)))
         return 0
+    if args.loop_command == "finish":
+        print(solo_loop.finish(cfg))
+        return 0
     raise AssertionError(args.loop_command)
 
 
@@ -445,6 +449,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     q = lsub.add_parser("report", help="print what a run did")
     q.add_argument("--run", metavar="ID", help="default: the latest run")
+    lsub.add_parser(
+        "finish",
+        help="leave the item branch: detach at origin's default branch (clean tree only)",
+    )
     p = sub.add_parser(
         "statusline", help="save the rate limits from the status line input"
     )

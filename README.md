@@ -240,6 +240,7 @@ deskil solo prs <ID> [--close N]     # the open implementation pull requests of 
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
 deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
 deskil solo loop start | next | fail <ID> --reason T | report   # the loop's run record and decisions
+deskil solo loop finish              # leave the item branch: detach at origin's default branch (clean tree only)
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
 deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F | diff | push | enabled   # the project's wiki
 ```
@@ -247,8 +248,10 @@ deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F
 `publish` does not switch your branch or touch other uncommitted work: it builds the change in a temporary
 worktree of `origin/<default branch>` under `.solo/cache/`, pushes `solo/backlog-<time>`, opens a pull request
 and merges it with `loop.merge_method` (`squash` by default). It carries only the backlog directory and
-`.solo/config.toml`; name other files with `--include`. On the default branch it then fast-forwards your tree;
-on another branch the diff stays and it says so. Exit codes: 0 done, 1 failure (the pull request is kept when
+`.solo/config.toml`; name other files with `--include`. It then undoes the published changes in your tree and
+fast-forwards it to `origin/<default branch>`, on any branch whose commits are all on `origin/<default branch>`
+(a worktree's own branch, a branch after its merge, a detached HEAD). A branch with commits that are not there
+keeps the diff, and `publish` says why. Exit codes: 0 done, 1 failure (the pull request is kept when
 the merge is refused), 3 conflict (another branch changed the same file or id first; nothing is left behind,
 so take a new id with `next-id` and run it again).
 
@@ -280,7 +283,9 @@ requires reviews the merge fails and the item is recorded as failed.
 A failed item becomes a draft pull request (if it has changes) with the reason as a comment, goes back to `todo` with a record
 (`## Failure record`) and is published to the default branch; `refine` takes it from there. `loop start` refuses to begin when
 the working tree has uncommitted changes. The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
-`<git common dir>/solo/`).
+`<git common dir>/solo/`). At its end the loop runs `deskil solo loop finish`: with a clean tree on an item branch (`solo/<ID>`),
+it detaches at `origin/<default branch>` (this also works in a worktree, where another checkout holds the default branch), so that
+the next `publish` starts from the current state. The merged item branches are kept.
 
 The usage limit comes from the status line input. Set the status line command to `deskil solo statusline -- <your current command>`
 (it saves `rate_limits` and passes the input and output through). Without it the loop warns and ignores the limit.

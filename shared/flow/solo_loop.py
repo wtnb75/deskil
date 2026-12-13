@@ -158,6 +158,27 @@ def origin_items(cfg: Config) -> list[solo_items.Item]:
     return items
 
 
+def finish(cfg: Config) -> str:
+    """Leave the item branch the loop ended on: detach at `origin/<default branch>`.
+
+    Detaching works where `git switch <default>` does not (a worktree: another checkout holds
+    the default branch). Nothing is changed unless the tree is clean and the checked-out branch
+    is an item branch (`solo/<ID>[-N]`); the branch itself is kept. Returns what happened.
+    """
+    try:
+        branch = solo_branch.current_branch(cfg)
+    except SoloError:
+        return "stayed on a detached HEAD: there is no branch to leave"
+    if not solo_branch.item_branch_re(cfg).match(branch):
+        return f"stayed on {branch}: not an item branch"
+    if solo_branch.dirty_entries(cfg):
+        return f"stayed on {branch}: uncommitted changes (commit or publish them first)"
+    default = solo_publish.default_branch(cfg.root)
+    solo_publish.git(cfg.root, "fetch", "origin")
+    solo_publish.git(cfg.root, "switch", "--detach", f"origin/{default}")
+    return f"detached at origin/{default} (was {branch})"
+
+
 def report(cfg: Config, run: LoopRun) -> str:
     """What the run did: merged and failed items, why it stopped, and the (manual) conditions left."""
     lines = [f"loop run {run.id}: {run.processed} item(s) processed"]
