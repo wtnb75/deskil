@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import solo_board
 import solo_branch
 import solo_gitids
 import solo_items
@@ -161,6 +162,19 @@ def cmd_browse(args: argparse.Namespace) -> int:
         if found:
             return subprocess.run([found, str(path)], check=False).returncode
     sys.stdout.write(path.read_text(encoding="utf-8"))
+    return 0
+
+
+def cmd_board(args: argparse.Namespace) -> int:
+    """Write the backlog as one static HTML page: a lane per status, a card per item."""
+    cfg, items = _load()
+    out = Path(args.out) if args.out else cfg.root / ".solo" / "cache" / "board.html"
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(solo_board.render(items), encoding="utf-8")
+    except OSError as exc:
+        raise SoloError(f"cannot write {out}: {exc.strerror}") from exc
+    print(out)
     return 0
 
 
@@ -514,7 +528,13 @@ COMMANDS.update(
     }
 )
 COMMANDS.update(
-    {"list": cmd_list, "show": cmd_show, "stats": cmd_stats, "browse": cmd_browse}
+    {
+        "list": cmd_list,
+        "show": cmd_show,
+        "stats": cmd_stats,
+        "browse": cmd_browse,
+        "board": cmd_board,
+    }
 )
 
 
@@ -542,6 +562,21 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         ),
     )
     p.add_argument("--status", action="append", choices=STATUSES)
+    p = sub.add_parser(
+        "board",
+        help="write the backlog as an HTML page, one lane per status",
+        description=(
+            "Write one static HTML page with a lane per status (todo, ready, done, "
+            "dropped) and a card per item (id, title, priority). Clicking a card shows "
+            "the item text; blocked items show the blocking ids; done and dropped are "
+            "collapsed. Prints the path it wrote."
+        ),
+    )
+    p.add_argument(
+        "--out",
+        metavar="PATH",
+        help="output file (default: .solo/cache/board.html under the project root)",
+    )
     p = sub.add_parser("show", help="show one item")
     p.add_argument("id")
     p = sub.add_parser(
