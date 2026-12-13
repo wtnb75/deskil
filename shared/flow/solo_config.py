@@ -32,6 +32,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "env": {"image", "prefix"},
     "commands": set(COMMAND_NAMES),
     "loop": set(LOOP_DEFAULTS),
+    "wiki": {"remote"},
 }
 
 
@@ -55,6 +56,7 @@ class Config:
     prefix: list[str] | None = None
     commands: dict[str, Command] = field(default_factory=dict)
     loop: dict[str, object] = field(default_factory=dict)
+    wiki_remote: str = ""
 
 
 def find_root(start: Path) -> Path:
@@ -97,6 +99,9 @@ def _problems(raw: dict) -> list[str]:
             out.append("project.id_prefix must be upper-case letters")
         if not isinstance(project.get("backlog_dir", ""), str):
             out.append("project.backlog_dir must be a string")
+    wiki = raw.get("wiki", {})
+    if isinstance(wiki, dict) and not isinstance(wiki.get("remote", ""), str):
+        out.append("wiki.remote must be a string")
     docs = raw.get("docs", {})
     if isinstance(docs, dict) and not isinstance(docs.get("language", ""), str):
         out.append("docs.language must be a string")
@@ -163,6 +168,7 @@ def load_config(root: Path) -> Config:
         prefix=env.get("prefix"),
         commands=commands,
         loop={**LOOP_DEFAULTS, **raw.get("loop", {})},
+        wiki_remote=raw.get("wiki", {}).get("remote", ""),
     )
 
 

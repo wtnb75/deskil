@@ -23,6 +23,7 @@ import solo_lint
 import solo_loop
 import solo_merge
 import solo_publish
+import solo_wiki
 from solo_config import (
     COMMAND_NAMES,
     Config,
@@ -248,8 +249,35 @@ def cmd_rejected(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_wiki(args: argparse.Namespace) -> int:
+    cfg = _config()
+    if args.wiki_command == "sync":
+        state = solo_wiki.sync(cfg)
+        if state is None:
+            print(f"wiki missing {solo_wiki.wiki_web_url(cfg)}")
+        else:
+            print(
+                f"wiki ready {state.branch} baseline={(state.baseline or 'none')[:7]}"
+            )
+        return 0
+    if args.wiki_command == "changed":
+        state = solo_wiki.sync(cfg)
+        baseline = state.baseline if state else None
+        print("\n".join(solo_wiki.changed_sources(cfg, baseline)))
+        return 0
+    if args.wiki_command == "pages":
+        for name, managed in solo_wiki.list_pages(cfg):
+            print(f"{name}\t{'managed' if managed else 'manual'}")
+        return 0
+    if args.wiki_command == "enabled":
+        print("yes" if solo_wiki.wiki_enabled(cfg) else "no")
+        return 0
+    raise AssertionError(args.wiki_command)
+
+
 COMMANDS.update(
     {
+        "wiki": cmd_wiki,
         "status": cmd_status,
         "branch": cmd_branch,
         "commit": cmd_commit,
@@ -350,6 +378,14 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--include", action="append", metavar="PATH", help="also carry this file"
     )
     p.add_argument("--title", default="solo: update backlog")
+    p = sub.add_parser("wiki", help="keep the project's wiki up to date")
+    wsub = p.add_subparsers(
+        dest="wiki_command", metavar="<wiki command>", required=True
+    )
+    wsub.add_parser("sync", help="clone or update the wiki clone")
+    wsub.add_parser("changed", help="source files changed since the baseline")
+    wsub.add_parser("pages", help="the pages of the wiki and whether solo manages them")
+    wsub.add_parser("enabled", help="yes or no: loop.update_wiki")
     sub.add_parser("status", help="changed files: backlog changes and the rest")
     p = sub.add_parser("branch", help="cut solo/<ID>[-N] from the default branch")
     p.add_argument("id")
