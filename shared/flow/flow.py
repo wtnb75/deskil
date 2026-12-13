@@ -1618,6 +1618,8 @@ class Run:
     # Claude Code session that started the run, and when; both empty for older runs.
     session_id: str = ""
     started_at: str = ""
+    # Marks left with `note`: {"state", "text", "at"}. Read back by `status` and `stalls`.
+    notes: list[dict] = field(default_factory=list)
 
 
 def _run_path(state_dir: Path, run_id: str) -> Path:
@@ -1661,6 +1663,7 @@ def load_run(state_dir: Path, run_id: str) -> Run:
             exceeded=(None if data.get("exceeded") is None else dict(data["exceeded"])),
             session_id=data.get("session_id", ""),
             started_at=data.get("started_at", ""),
+            notes=list(data.get("notes", [])),
         )
     except (ValueError, KeyError, TypeError) as e:
         raise FlowError(f"{path}: run file is corrupt ({e})") from e
@@ -2176,6 +2179,79 @@ def _next_step_locked(
     return out
 
 
+def add_note(run_id: str, text: str, state_dir: Path) -> str:
+    """Append a timestamped mark to a running run (it does not move the run)."""
+    text = text.strip()
+    if not text:
+        raise FlowError("note text must not be empty")
+    if not RUN_ID_RE.match(run_id) or not _run_path(state_dir, run_id).exists():
+        raise _not_found(run_id, state_dir)
+    with _run_lock(state_dir, run_id):
+        run = load_run(state_dir, run_id)
+        if run.status == "ended":
+            raise FlowError(f"run already ended: {run_id}")
+        run.notes.append(
+            {
+                "state": run.current,
+                "text": text,
+                "at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+            }
+        )
+        save_run(state_dir, run)
+    return f"noted in {run_id} at {run.current}\n"
+
+
+def _parse_at(value: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def _stalled_note(run: Run) -> dict | None:
+    """The last note of a running run when no `next` ran after it, else None."""
+    if run.status != "running" or not run.notes:
+        return None
+    note = run.notes[-1]
+    note_at = _parse_at(note.get("at"))
+    last_at = _parse_at(run.history[-1]["at"] if run.history else run.started_at)
+    if note_at is None:
+        return None
+    if last_at is not None and note_at.timestamp() <= last_at.timestamp():
+        return None
+    return note
+
+
+def stalls_text(run_ids: list[str], state_dir: Path, as_json: bool = False) -> str:
+    """Count the runs whose last note has no `next` after it, per state and skill.
+
+    The skill is the text after "calling " in the note (the whole note otherwise).
+    A run that is still busy inside the skill is counted too: only the note and the
+    missing `next` are known, so read the counts together with the run times.
+    """
+    if run_ids:
+        runs = [load_run(state_dir, rid) for rid in run_ids]
+    else:
+        runs = [r for _, r, _ in _scan_runs(state_dir) if r is not None]
+    counts: dict[tuple[str, str], list[str]] = {}
+    for run in runs:
+        note = _stalled_note(run)
+        if note is None:
+            continue
+        text = str(note.get("text", ""))
+        skill = text[len("calling ") :].strip() if text.startswith("calling ") else text
+        counts.setdefault((str(note.get("state", "")), skill), []).append(run.run_id)
+    rows = [
+        {"state": st, "skill": sk, "count": len(ids), "runs": sorted(ids)}
+        for (st, sk), ids in sorted(counts.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    ]
+    if as_json:
+        return json.dumps({"stalls": rows}, ensure_ascii=False, indent=2) + "\n"
+    if not rows:
+        return "no stalled runs\n"
+    return "".join(f"{r['count']}  {r['state']}  {r['skill']}\n" for r in rows)
+
+
 def _compute_run_usage(run: Run) -> dict | None:
     """usage.compute_usage for a run; None when its session log is not found."""
     return usage.compute_usage(
@@ -2555,6 +2631,12 @@ def status_text(run_id: str, state_dir: Path) -> str:
         ]
     else:
         lines.append("History: (none)")
+    if run.notes:
+        lines.append("Notes:")
+        lines += [
+            f"  {n.get('at', '-')} [{n.get('state', '-')}] {n.get('text', '')}"
+            for n in run.notes
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -3499,6 +3581,22 @@ def _build_parser(prog: str = "flow") -> argparse.ArgumentParser:
     p.add_argument("run_id")
 
     p = sub.add_parser(
+        "note",
+        parents=[common],
+        help="append a timestamped mark to a running run (e.g. before calling a skill)",
+    )
+    p.add_argument("run_id")
+    p.add_argument("text")
+
+    p = sub.add_parser(
+        "stalls",
+        parents=[common],
+        help="count runs whose last note has no `next` after it, per state and skill",
+    )
+    p.add_argument("run_ids", nargs="*", metavar="RUN_ID", help="default: every run")
+    p.add_argument("--json", action="store_true", help="output JSON")
+
+    p = sub.add_parser(
         "stats",
         parents=[common],
         help="print per-state visits and on_exceed entries of a run",
@@ -3740,6 +3838,10 @@ def main(
                 args.force,
                 args.approval,
             )
+        elif args.command == "note":
+            out = add_note(args.run_id, args.text, state_dir)
+        elif args.command == "stalls":
+            out = stalls_text(args.run_ids, state_dir, args.json)
         elif args.command == "stats":
             out = stats_json(args.run_id, state_dir)
         elif args.command == "progress":

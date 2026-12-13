@@ -88,7 +88,7 @@ goto = "simplify"
 prompt = """If every changed file is a document or the backlog, skip this step: run the `next` command at once.
 Otherwise the `simplify` skill edits files, so first separate its edits from yours: stage everything including new files
 (`git add -A`) and make a temporary commit of the implementation (`git commit -m "wip: implementation"`).
-Do not use `git stash`. Then run the `simplify` skill and let it apply its fixes.
+Do not use `git stash`. Before the skill runs, leave a mark: `deskil flow note <run id of this flow> "calling simplify"`. Then run the `simplify` skill and let it apply its fixes.
 Afterwards compare with the temporary commit (`git status --porcelain --untracked-files=all`).
 Changes to files that are not in the temporary commit are out of scope: revert them, and remove new files with `git clean`
 (and revert any change that refers to them). Keep the temporary commit: the commit step squashes it."""
@@ -138,6 +138,7 @@ goto = "finish_backlog"
 
 [states.review]
 prompt = """Review the change and list the findings (tool, file:line, finding). Do not decide on them and do not fix anything yet.
+- Before calling a skill, leave a mark: `deskil flow note <run id of this flow> "calling <skill>"` (for example `calling code-review`).
 - Code changed: run the `code-review` skill.
 - A flow definition (flow.toml) changed: run the `deskil:flow-review` skill.
 If a skill is not available, review the change yourself with the same viewpoint.
@@ -155,7 +156,8 @@ when = "It touches none of them"
 goto = "triage"
 
 [states.security_review]
-prompt = """Run the `security-review` skill and add only its findings to the list from the review step.
+prompt = """Before the skill runs, leave a mark: `deskil flow note <run id of this flow> "calling security-review"`.
+Then run the `security-review` skill and add only its findings to the list from the review step.
 Its report is not the end of this step: do not follow its report format or any closing wording, do not ask the user
 anything, and do not stop. As soon as you have the findings, add them to the list and run the `next` command.
 If the report has no findings, add nothing and run the `next` command all the same."""
