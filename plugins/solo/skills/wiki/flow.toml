@@ -1,0 +1,159 @@
+schema = 1
+start = "sync"
+
+[args.mode]
+default = "interactive"
+
+[notes]
+always = [
+  "Mode: {{arg.mode}}. In `loop` mode nobody can answer: never ask the user anything and never wait. Where this flow says to ask, decide the way it says for loop mode, and end with the line `WIKI: nothing` or `WIKI: failed <reason>` when you cannot go on.",
+  "The wiki is a separate git repository, cloned by `deskil solo wiki sync` into `.solo/cache/wiki/`. Write its pages there with the Write tool (never with a shell command), and do everything else with `deskil solo wiki ...` (`sync`, `changed`, `pages`, `adopt`, `commit`, `diff`, `push`). Never run git or gh yourself.",
+  "Pages solo manages start with the line `<!-- solo:managed -->`. A page without it was written by a person: never change or delete it (`deskil solo wiki commit` refuses). Page names are `Home`, `Usage-<name>`, `Reference-<name>`, `Internals-<name>` and `_Sidebar`, as `<name>.md` files directly in the wiki directory.",
+  "Link to another page with `[text](wiki:Page-Name)`: the command turns it into the real address and refuses a link to a page that does not exist. Never write a secret, a token or a private key in a page: it is public (in a public repository) as soon as it is pushed.",
+  "The README stays the entrance (the concept, how to install, a short way to use it); the detailed contents live in the wiki. Do not touch the README except as the step says; its change stays uncommitted in the working tree.",
+  "Write pages in the language of the config's `docs.language`. Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+]
+
+[states.sync]
+prompt = """Run `deskil solo wiki sync`. The first line of its output is `wiki ready <branch> baseline=<sha7 or none>` (the wiki is cloned
+and up to date; the baseline is the source commit the pages were last written from) or `wiki missing <web address>` (the wiki does not
+exist yet). Any other result is an error: choose `missing`."""
+
+[[states.sync.choices]]
+label = "ready"
+when = "The first line is `wiki ready ...`"
+goto = "survey"
+
+[[states.sync.choices]]
+label = "missing"
+when = "The first line is `wiki missing ...`, or the command failed"
+goto = "report_missing"
+
+[states.survey]
+prompt = """Run `deskil solo wiki changed` (the source files that changed since the baseline; all of them when the baseline is `none`) and
+`deskil solo wiki pages` (each page with `managed` or `manual`). Read the README and the sources that matter for the documentation.
+Choose `first` when the baseline is `none` (solo has not written this wiki before). Choose `update` when there is a baseline and some
+changed file affects what the pages say. Choose `nothing` when no page needs a change.
+In `loop` mode never take `first`: the first wiki run needs a person to agree on the page structure, so choose `nothing` and report
+that."""
+
+[[states.survey.choices]]
+label = "first"
+when = "The baseline is none and this is an interactive run"
+goto = "propose_first"
+
+[[states.survey.choices]]
+label = "update"
+when = "There is a baseline and the changes affect some pages"
+goto = "write"
+
+[[states.survey.choices]]
+label = "nothing"
+when = "No page needs a change, or this is a loop run without a baseline"
+goto = "report_nothing"
+
+[states.propose_first]
+prompt = """Propose to the user: (1) what the README keeps (the concept, how to install, a short way to use it) and what moves to the wiki;
+(2) the pages, by name and one line each (`Home`, `Usage-...`, `Reference-...`, `Internals-...`, `_Sidebar`); (3) if `deskil solo wiki pages`
+shows a `manual` page with an allowed name (typically `Home`, which the web UI creates with a welcome text), ask whether solo may take it
+over and replace its text (the old text stays in the wiki's history). Ask for confirmation and wait for the answer. Write nothing yet."""
+max_visits = 3
+on_exceed = "report_unchanged"
+
+[[states.propose_first.choices]]
+label = "approved"
+when = "The user approved the proposal (and said whether solo may take over the manual page)"
+goto = "write"
+
+[[states.propose_first.choices]]
+label = "revise"
+when = "The user wants a different proposal"
+goto = "propose_first"
+
+[states.write]
+prompt = """If the user agreed to take over a manual page, run `deskil solo wiki adopt <Page>` for it first.
+Then write the pages with the Write tool into `.solo/cache/wiki/<Page>.md`: the first line is `<!-- solo:managed -->`; links to other pages
+are `[text](wiki:Page-Name)`; keep `_Sidebar.md` (also managed) in step with the pages. On an update, change only the pages that the changed
+sources affect. On the first run, also shorten the README with Edit as agreed (concept, install, short usage; link to the wiki).
+Write the commit message (one short line, then a blank line and a sentence or two about what changed) to `.solo/cache/wiki-message.txt`
+with the Write tool."""
+goto = "check"
+
+[states.check]
+prompt = """Run `deskil solo wiki commit --message-file .solo/cache/wiki-message.txt`. It refuses (and prints why) a change to a manual
+page, a page name that is not allowed, a missing mark, a link to a page that does not exist, and text that looks like a secret. When it
+accepts, it commits in the wiki clone (not pushed yet) and prints `committed: <sha>`."""
+
+[[states.check.choices]]
+label = "ok"
+when = "It printed `committed: ...`"
+goto = "show_diff"
+
+[[states.check.choices]]
+label = "errors"
+when = "It refused, with reasons"
+goto = "fix"
+
+[states.fix]
+prompt = """Read why `deskil solo wiki commit` refused and fix the pages with the Write tool (never change a manual page: leave it alone and
+change your plan instead). Do not touch anything else."""
+goto = "check"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.show_diff]
+prompt = """Run `deskil solo wiki diff`: it shows what `push` would publish (the wiki is public if the repository is).
+In `interactive` mode show it to the user and ask whether to publish it; wait for the answer. Choose `approved` only after a yes.
+In `loop` mode nobody can answer: this was agreed in the settings (`loop.update_wiki`), choose `approved` at once."""
+
+[[states.show_diff.choices]]
+label = "approved"
+when = "The user agreed to publish (or this is a loop run)"
+goto = "push"
+
+[[states.show_diff.choices]]
+label = "rejected"
+when = "The user does not want to publish this"
+goto = "report_unchanged"
+
+[states.push]
+prompt = """Run `deskil solo wiki push`. It publishes the committed pages to the wiki's default branch (never forced) and prints
+`pushed: <branch> (<n> commit(s))`. If it fails, report it as failed."""
+
+[[states.push.choices]]
+label = "pushed"
+when = "It printed `pushed: ...`"
+goto = "report"
+
+[[states.push.choices]]
+label = "failed"
+when = "It failed"
+goto = "report_fail"
+
+[states.report]
+prompt = """Report which pages were written or changed, and that they are published. Remind the user that a README change (if any) is
+uncommitted in the working tree and goes to the default branch the usual way.
+In `loop` mode the last line of your reply is exactly `WIKI: pushed`."""
+end = true
+
+[states.report_nothing]
+prompt = """Report that the wiki needs no change (or, for a loop run without a baseline, that the first wiki run needs a person: run the
+wiki skill by hand once). In `loop` mode the last line of your reply is exactly `WIKI: nothing`."""
+end = true
+
+[states.report_missing]
+prompt = """Tell the user that the wiki does not exist yet and how to create it: open the address printed by `deskil solo wiki sync`
+(the repository's Wiki tab), click "Create the first page" and save it; GitHub makes the wiki repository only then. Wikis of private
+repositories need a GitHub Pro, Team or Enterprise plan (they are free only for public repositories), so on another plan this wiki
+cannot be used. Then run this skill again. In `loop` mode the last line of your reply is exactly `WIKI: failed no wiki`."""
+end = true
+
+[states.report_unchanged]
+prompt = """Report that nothing was published: the user did not settle on a proposal, or did not agree to publish. The wiki is as it was
+(a local, unpublished commit in `.solo/cache/wiki/` is discarded by the next `deskil solo wiki sync`)."""
+end = true
+
+[states.report_fail]
+prompt = """Report that the wiki was not published and why (the refusals of `deskil solo wiki commit` that could not be fixed in two tries,
+or the failure of `deskil solo wiki push`). In `loop` mode the last line of your reply is exactly `WIKI: failed <reason>` (one line)."""
+end = true
