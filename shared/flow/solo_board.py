@@ -1,7 +1,10 @@
 """solo_board: render the backlog as one static HTML page, one lane per status.
 
 Standard library only. Every value that comes from an item is escaped; the page
-needs no server (the item text is embedded in the cards).
+needs no server (the item text is embedded in the cards). A small script turns
+the escaped markdown text of each card into DOM elements (headings, lists,
+checkboxes, code, emphasis, http(s) links); it never writes markup, so item
+text cannot run as script.
 """
 
 from __future__ import annotations
@@ -31,9 +34,17 @@ box-shadow:0 1px 2px #0003}
 .blocked{font-size:.75rem;color:#a40;margin-left:.3rem}
 .card.is-blocked{border-left:4px solid #c60}
 pre.body{white-space:pre-wrap;word-break:break-word;font-size:.8rem;margin:.5rem 0 0}
+div.body{font-size:.85rem;margin:.5rem 0 0;word-break:break-word}
+div.body h1,div.body h2,div.body h3,div.body h4{font-size:.95rem;margin:.6rem 0 .2rem}
+div.body p{margin:.3rem 0}
+div.body ul,div.body ol{margin:.3rem 0;padding-left:1.3rem}
+div.body li.task{list-style:none;margin-left:-1.1rem}
+div.body code{background:#eef;border-radius:3px;padding:0 .2rem}
+div.body pre{background:#eef;border-radius:3px;padding:.4rem;overflow-x:auto;margin:.3rem 0}
+div.body pre code{background:none;padding:0}
 """
 
-JS = """
+JS = r"""
 function filterPrio(p){
   document.querySelectorAll('.card').forEach(function(c){
     c.hidden = p !== '' && c.dataset.priority !== p;
@@ -41,6 +52,89 @@ function filterPrio(p){
 }
 document.querySelectorAll('.filter button').forEach(function(b){
   b.addEventListener('click', function(){ filterPrio(b.dataset.priority); });
+});
+
+function el(tag, text){
+  var e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function inline(parent, text){
+  var re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[([^\]]+)\]\(([^)\s]+)\))/g;
+  var last = 0, m;
+  while ((m = re.exec(text)) !== null){
+    if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+    if (m[1]) parent.appendChild(el('code', m[1].slice(1, -1)));
+    else if (m[2]) parent.appendChild(el('strong', m[2].slice(2, -2)));
+    else if (/^https?:\/\//i.test(m[5])){
+      var a = el('a', m[4]);
+      a.href = m[5];
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      parent.appendChild(a);
+    } else parent.appendChild(document.createTextNode(m[0]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+function renderMarkdown(src){
+  var root = el('div');
+  root.className = 'body';
+  var lines = src.split('\n'), i = 0, list = null, listTag = '', para = null;
+  function closeBlocks(){ list = null; listTag = ''; para = null; }
+  while (i < lines.length){
+    var line = lines[i], m;
+    if (/^\s*```/.test(line)){
+      closeBlocks();
+      var code = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])){ code.push(lines[i]); i++; }
+      i++;
+      var pre = el('pre');
+      pre.appendChild(el('code', code.join('\n')));
+      root.appendChild(pre);
+      continue;
+    }
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(line))){
+      closeBlocks();
+      var h = el('h' + Math.min(m[1].length + 1, 4));
+      inline(h, m[2]);
+      root.appendChild(h);
+    } else if ((m = /^\s*(?:([-*+])|\d+\.)\s+(.*)$/.exec(line))){
+      var tag = m[1] ? 'ul' : 'ol';
+      if (!list || listTag !== tag){
+        closeBlocks();
+        list = el(tag);
+        listTag = tag;
+        root.appendChild(list);
+      }
+      var li = el('li'), body = m[2], t = /^\[([ xX])\]\s+(.*)$/.exec(body);
+      if (t){
+        var cb = el('input');
+        cb.type = 'checkbox';
+        cb.disabled = true;
+        cb.checked = t[1] !== ' ';
+        li.className = 'task';
+        li.appendChild(cb);
+        li.appendChild(document.createTextNode(' '));
+        body = t[2];
+      }
+      inline(li, body);
+      list.appendChild(li);
+    } else if (/^\s*$/.test(line)){
+      closeBlocks();
+    } else {
+      list = null; listTag = '';
+      if (!para){ para = el('p'); root.appendChild(para); }
+      else para.appendChild(document.createTextNode(' '));
+      inline(para, line);
+    }
+    i++;
+  }
+  return root;
+}
+document.querySelectorAll('pre.body').forEach(function(p){
+  p.replaceWith(renderMarkdown(p.textContent));
 });
 """
 
