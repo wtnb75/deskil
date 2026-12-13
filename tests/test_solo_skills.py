@@ -483,3 +483,11 @@ def test_loop_skill_md_hands_over_the_plugin_root():
     assert "<plugin root>/skills/impl/flow.toml" in flow_path("loop").read_text(
         encoding="utf-8"
     )
+
+
+@LOOP
+def test_loop_fail_step_does_not_put_the_reason_in_a_shell_string():
+    text = flow_path("loop").read_text(encoding="utf-8")
+    assert "--reason-file" in text
+    assert '--reason "' not in text and "--reason '" not in text
+    assert "Write tool" in text

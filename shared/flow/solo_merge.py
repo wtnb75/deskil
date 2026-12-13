@@ -233,7 +233,31 @@ def merge(
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], float] = time.time,
 ) -> str:
-    """Merge the pull request of `item_id` if every condition holds; return its URL."""
+    """Merge the pull request of `item_id` if every condition holds; return its URL.
+
+    A refusal is also written to the run record, so that `loop fail` can use it as the reason
+    without the text passing through the AI (and through a shell).
+    """
+    try:
+        return _merge(cfg, item_id, run_id, sleep, now)
+    except MergeRefused as exc:
+        try:
+            run = solo_loop.load_run(cfg, run_id)
+        except SoloError:
+            run = None  # merge used outside a loop run
+        if run is not None:
+            run.refusals[item_id] = solo_loop.clean_reason(str(exc))
+            solo_loop.save_run(cfg, run)
+        raise
+
+
+def _merge(
+    cfg: Config,
+    item_id: str,
+    run_id: str | None,
+    sleep: Callable[[float], None],
+    now: Callable[[], float],
+) -> str:
     pr = _find_pr(cfg, item_id)
     branch = pr["headRefName"]
     try:

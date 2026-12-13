@@ -359,3 +359,12 @@ def test_a_workflow_with_an_unusual_name_still_makes_ci_expected(
     )
     with pytest.raises(sm.MergeRefused, match="CI failed"):
         run_merge(cfg, clock)
+
+
+def test_a_refusal_is_recorded_in_the_run_for_loop_fail(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, mark=" ")
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    with pytest.raises(sm.MergeRefused):
+        run_merge(cfg, clock, run.id)
+    recorded = sl.load_run(cfg, run.id).refusals["B-012"]
+    assert recorded.startswith("refused: ") and "acceptance" in recorded

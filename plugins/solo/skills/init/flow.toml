@@ -92,9 +92,13 @@ prompt = """Tell the user what is set up and what is not yet done:
   To put them there, the user runs `deskil solo publish`: it opens a pull request for the backlog directory and the config, and merges it.
   Other files that this setup changed (the old backlog file that was removed, CLAUDE.md, .gitignore) are carried only when named:
   give the exact command, for example `deskil solo publish --include CLAUDE.md --include .gitignore`.
-- Later stages of solo add the loop: it will read the rate limit values from the status line input through `deskil solo statusline`,
-  and it needs permissions for the commands it runs (git, gh, and the commands configured above) to run unattended.
-  Show the permission rules that would be needed; do not edit any settings file.
+- The `loop` skill implements and merges ready items without asking anyone, so it needs permission for the commands it runs.
+  Show these rules for the user's permission settings (allow list): `Bash(git:*)`, `Bash(gh:*)`, `Bash(deskil solo:*)`,
+  `Bash(deskil flow:*)`, `Bash(deskil --version)`, the commands configured above (for example the project's test and lint commands),
+  and `Agent`. Do not edit any settings file: the user decides.
+- The loop reads the usage limit of the account from the status line input. To enable that, the user wraps the status line command
+  in `deskil solo statusline -- <the current command>` (or uses just `deskil solo statusline` when there is none); without it the loop
+  still runs and warns that the usage limit is unknown. Show the exact `statusLine` setting for their current command.
 Report what was migrated (counts) or that nothing was."""
 end = true
 

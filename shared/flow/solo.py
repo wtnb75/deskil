@@ -211,10 +211,11 @@ def cmd_loop(args: argparse.Namespace) -> int:
         print(f"next {item}" if item else f"stop {message}")
         return 0
     if args.loop_command == "fail":
+        reason = args.reason
+        if args.reason_file:
+            reason = solo_loop.read_reason_file(Path(args.reason_file))
         print(
-            solo_loop.fail_item(
-                cfg, args.id, args.reason, args.run, datetime.datetime.now()
-            )
+            solo_loop.fail_item(cfg, args.id, reason, args.run, datetime.datetime.now())
         )
         return 0
     if args.loop_command == "report":
@@ -299,7 +300,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "fail", help="give up on an item: draft PR, back to todo, record"
     )
     q.add_argument("id")
-    q.add_argument("--reason", required=True)
+    why = q.add_mutually_exclusive_group()
+    why.add_argument("--reason", help="the reason, as text (not for text from an AI)")
+    why.add_argument(
+        "--reason-file", metavar="PATH", help="read the reason from a file"
+    )
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     q = lsub.add_parser("report", help="print what a run did")
     q.add_argument("--run", metavar="ID", help="default: the latest run")

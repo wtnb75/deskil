@@ -32,6 +32,9 @@ class LoopRun:
     merged: list[str] = field(default_factory=list)
     failed: list[dict] = field(default_factory=list)  # {"id", "reason", "pr"}
     stop: str | None = None
+    refusals: dict[str, str] = field(
+        default_factory=dict
+    )  # item -> why `merge` refused it
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -523,8 +526,27 @@ def _with_failure_record(
     return item.newline.join(lines).encode("utf-8")
 
 
+REASON_MAX = 500
+
+
+def clean_reason(text: str) -> str:
+    """A failure reason as one short line of plain text. It is only ever data: never a command."""
+    return " ".join(text.split())[:REASON_MAX]
+
+
+def read_reason_file(path: Path) -> str:
+    try:
+        return clean_reason(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except OSError as exc:
+        raise SoloError(f"cannot read the reason file: {exc}") from exc
+
+
 def fail_item(
-    cfg: Config, item_id: str, reason: str, run_id: str | None, now: datetime.datetime
+    cfg: Config,
+    item_id: str,
+    reason: str | None,
+    run_id: str | None,
+    now: datetime.datetime,
 ) -> str:
     """Give up on an item: park its work as a draft PR, send it back to `todo` with a record
     of what went wrong (published from origin's version), and count the failure in the run.
@@ -532,6 +554,12 @@ def fail_item(
     The run is updated whatever happens, so a failed item is not tried again in this run.
     """
     run = load_run(cfg, run_id)
+    reason = clean_reason(reason) if reason else run.refusals.get(item_id, "")
+    if not reason:
+        raise SoloError(
+            f"no reason given for {item_id} and `merge` recorded no refusal for it "
+            "(use --reason-file)"
+        )
     default = solo_publish.default_branch(cfg.root)
     solo_publish.git(cfg.root, "fetch", "origin", check=False)
     url, notes = _park_pr(cfg, item_id, reason, default)

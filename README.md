@@ -199,7 +199,7 @@ The file defaults to `docs/BACKLOG.md`, searched upward from the working directo
 language or layout. Run the `init` skill once in a project. It writes `.solo/config.toml` (how to build,
 test and lint; an optional container) and migrates an existing backlog into one file per item under
 `docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
-`## Acceptance`). The loop and the wiki skill come in later stages.
+`## Acceptance`). The wiki skill comes in a later stage.
 
 Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 
@@ -211,6 +211,7 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `refine` | Compare approaches for todo items and make them `ready` with `## Acceptance` criteria (or drop or defer them). |
 | `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
 | `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
+| `loop` | Implement and merge ready items one after another without asking anyone (see [The loop](#the-loop)). |
 
 `init`, `idea`, `prio`, `refine` and `triage` leave their changes uncommitted in the working tree. Run
 `deskil solo publish` to carry them to the default branch.
@@ -228,6 +229,9 @@ deskil solo pending                  # unchecked (manual) criteria of done items
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
+deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
+deskil solo loop start | next | fail <ID> --reason T | report   # the loop's run record and decisions
+deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
 ```
 
 `publish` does not switch your branch or touch other uncommitted work: it builds the change in a temporary
@@ -237,6 +241,36 @@ and merges it with `loop.merge_method` (`squash` by default). It carries only th
 on another branch the diff stays and it says so. Exit codes: 0 done, 1 failure (the pull request is kept when
 the merge is refused), 3 conflict (another branch changed the same file or id first; nothing is left behind,
 so take a new id with `next-id` and run it again).
+
+### The loop
+
+`/solo:loop` takes the ready items one by one, in priority order. For each one it starts the `impl` flow in loop
+mode in a subagent (a separate run per item, so the conversation does not grow), then runs `deskil solo merge`.
+Nobody is asked anything. The loop stops, and reports what it merged and what failed, when:
+
+- no ready item can be implemented (an item with an open `solo/<ID>` pull request, or one already tried in this run, is skipped);
+- `loop.max_items` items were processed (at most 100);
+- `loop.max_open_prs` implementation pull requests are open (earlier leftovers count);
+- `loop.max_consecutive_failures` items failed in a row;
+- the usage limit is low: less than `loop.min_remaining_5h` or `loop.min_remaining_weekly` percent is left, or `gh` or `git` fails.
+
+`deskil solo merge` checks every condition itself and merges only if all hold: every acceptance condition except `(manual)`
+ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's),
+the pull request has no conflicts, and CI passes. CI is waited for when a workflow of the default branch runs on `pull_request`:
+`loop.ci_appear_timeout` seconds (default 120) for the first check to appear, `loop.ci_timeout` seconds (default 1800) to finish.
+A pull request that changes `.github/workflows/` or `.github/actions/` is refused unless `loop.allow_workflow_changes = true`.
+The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance
+conditions are self-reported by the AI: only build, test, lint and CI are verified mechanically. With branch protection that
+requires reviews the merge fails and the item is recorded as failed.
+
+A failed item becomes a draft pull request (if it has changes) with the reason as a comment, goes back to `todo` with a record
+(`## Failure record`) and is published to the default branch; `refine` takes it from there. `loop start` refuses to begin when
+the working tree has uncommitted changes. The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
+`<git common dir>/solo/`).
+
+The usage limit comes from the status line input. Set the status line command to `deskil solo statusline -- <your current command>`
+(it saves `rate_limits` and passes the input and output through). Without it the loop warns and ignores the limit.
+Run the loop with the permissions that `init` lists; it merges pull requests in your repository.
 
 ## Development
 
