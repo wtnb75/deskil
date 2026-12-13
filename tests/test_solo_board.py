@@ -59,3 +59,26 @@ def test_board_out_changes_the_destination(tmp_path, monkeypatch):
 def test_board_is_in_the_help(capsys):
     parser = solo._build_parser("deskil solo")
     assert "board" in parser.format_help()
+
+
+def _board_html(tmp_path, monkeypatch):
+    make(tmp_path, monkeypatch)
+    assert solo.main(["board"]) == 0
+    return (tmp_path / ".solo" / "cache" / "board.html").read_text(encoding="utf-8")
+
+
+def test_board_has_a_markdown_renderer_without_external_scripts(tmp_path, monkeypatch):
+    html = _board_html(tmp_path, monkeypatch)
+    assert "function renderMarkdown" in html
+    assert "createElement" in html and "textContent" in html
+    assert "<script src" not in html
+    assert "http://" not in html.replace("https?:", "")  # no CDN reference
+    assert "https://" not in html
+
+
+def test_board_script_never_uses_inner_html(tmp_path, monkeypatch):
+    html = _board_html(tmp_path, monkeypatch).lower()
+    assert "innerhtml" not in html
+    assert "outerhtml" not in html
+    assert "insertadjacenthtml" not in html
+    assert "document.write" not in html
