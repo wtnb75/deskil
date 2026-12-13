@@ -542,3 +542,11 @@ def test_loop_fail_step_does_not_put_the_reason_in_a_shell_string():
     assert "--reason-file" in text
     assert '--reason "' not in text and "--reason '" not in text
     assert "Write tool" in text
+
+
+@LOOP
+def test_loop_tells_the_two_kinds_of_run_id_apart():
+    text = flow_path("loop").read_text(encoding="utf-8")
+    assert "--run <id>" not in text  # ambiguous: the flow also has run ids
+    assert "--run <record id>" in text
+    assert "record id" in text and "flow run id" in text
