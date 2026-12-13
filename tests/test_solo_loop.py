@@ -579,3 +579,73 @@ def test_a_reason_file_outside_the_cache_is_refused(repo, fake_gh, tmp_path):
     secret.write_text("TOP SECRET\n", encoding="utf-8")
     with pytest.raises(sc.SoloError, match=r"inside \.solo/cache"):
         sl.read_reason_file(cfg, secret)
+
+
+# --- finish: leave the item branch at the end of the loop ---
+
+
+def head_branch(root: Path) -> str:
+    return git(root, "branch", "--show-current").strip()
+
+
+def test_finish_detaches_a_clean_item_branch_at_the_default_branch(repo):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    cfg = sc.load_config(repo.work)
+    message = sl.finish(cfg)
+    assert message.startswith("detached at origin/main")
+    assert head_branch(repo.work) == ""
+    assert git(repo.work, "rev-parse", "HEAD") == git(
+        repo.work, "rev-parse", "origin/main"
+    )
+    assert "solo/B-009" in git(repo.work, "branch", "--list", "solo/B-009")  # kept
+
+
+def test_finish_follows_origin_when_it_has_moved_on(repo):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    push_to_main(repo, {"docs/backlog/B-005.md": item_text()})
+    sl.finish(sc.load_config(repo.work))
+    assert git(repo.work, "rev-parse", "HEAD") == git(repo.seed, "rev-parse", "HEAD")
+
+
+def test_finish_works_where_another_checkout_has_the_default_branch(repo, tmp_path):
+    # `git switch main` fails in a worktree while the main checkout has `main`: detaching works.
+    wt = tmp_path / "wt"
+    git(repo.work, "worktree", "add", "-q", "-b", "solo/B-009", str(wt), "origin/main")
+    assert sl.finish(sc.load_config(wt)).startswith("detached at origin/main")
+    assert head_branch(wt) == ""
+    assert head_branch(repo.work) == "main"
+
+
+def test_finish_leaves_a_dirty_tree_alone(repo):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    (repo.work / "src/x.py").write_text("x = 2\n", encoding="utf-8")
+    message = sl.finish(sc.load_config(repo.work))
+    assert message.startswith("stayed on solo/B-009") and "uncommitted" in message
+    assert head_branch(repo.work) == "solo/B-009"
+    assert (repo.work / "src/x.py").read_text(encoding="utf-8") == "x = 2\n"
+
+
+@pytest.mark.parametrize(
+    "branch", ["main", "worktree-x", "solo/backlog-20261213-090000"]
+)
+def test_finish_only_leaves_item_branches(repo, branch):
+    if branch != "main":
+        git(repo.work, "switch", "-qc", branch)
+    message = sl.finish(sc.load_config(repo.work))
+    assert message.startswith(f"stayed on {branch}") and "not an item branch" in message
+    assert head_branch(repo.work) == branch
+
+
+def test_finish_on_a_detached_head_does_nothing(repo):
+    git(repo.work, "switch", "-q", "--detach")
+    message = sl.finish(sc.load_config(repo.work))
+    assert message.startswith("stayed") and "detached" in message
+
+
+def test_cli_finish_prints_the_message_and_exits_0(repo, monkeypatch, capsys):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "finish"]) == 0
+    assert capsys.readouterr().out.startswith("detached at origin/main")
+    assert solo.main(["loop", "finish"]) == 0  # again: already detached
+    assert capsys.readouterr().out.startswith("stayed")

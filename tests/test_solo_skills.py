@@ -493,6 +493,7 @@ def test_loop_merged_path(tmp_path):
         "merge",
         "next",
         "wiki_check",
+        "finish",
         "report",
     ]
 
@@ -500,7 +501,16 @@ def test_loop_merged_path(tmp_path):
 @LOOP
 def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_path):
     out = path_of("loop", ["started", "next", "failed", "stop", "no"], tmp_path)
-    assert out == ["start", "next", "implement", "fail", "next", "wiki_check", "report"]
+    assert out == [
+        "start",
+        "next",
+        "implement",
+        "fail",
+        "next",
+        "wiki_check",
+        "finish",
+        "report",
+    ]
     out = path_of("loop", ["started", "next", "pr", "refused", "stop", "no"], tmp_path)
     assert out == [
         "start",
@@ -510,6 +520,7 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
         "fail",
         "next",
         "wiki_check",
+        "finish",
         "report",
     ]
 
@@ -517,7 +528,7 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
 @LOOP
 def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
     out = path_of("loop", ["started", "stop", "no"], tmp_path)
-    assert out == ["start", "next", "wiki_check", "report"]
+    assert out == ["start", "next", "wiki_check", "finish", "report"]
     assert path_of("loop", ["refused"], tmp_path) == ["start", "report_cannot_start"]
 
 
@@ -525,7 +536,7 @@ def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
 def test_loop_repetition_is_bounded_by_the_run_wide_visit_limit(tmp_path):
     results = ["started", *["next", "pr", "merged"] * 101]
     out = path_of("loop", results, tmp_path)
-    assert out.count("next") == 100 and out[-1] == "report"
+    assert out.count("next") == 100 and out[-2:] == ["finish", "report"]
 
 
 @LOOP
@@ -537,6 +548,7 @@ def test_loop_only_merges_through_the_cli():
         "deskil solo loop next",
         "deskil solo merge",
         "deskil solo loop fail",
+        "deskil solo loop finish",
         "deskil solo loop report",
     ):
         assert needle in text, needle
@@ -615,7 +627,21 @@ def test_loop_tells_the_two_kinds_of_run_id_apart():
 @LOOP
 def test_loop_updates_the_wiki_before_reporting_when_the_settings_say_so(tmp_path):
     out = path_of("loop", ["started", "stop", "yes"], tmp_path)
-    assert out == ["start", "next", "wiki_check", "update_wiki", "report"]
+    assert out == ["start", "next", "wiki_check", "update_wiki", "finish", "report"]
+
+
+@LOOP
+def test_loop_leaves_the_item_branch_after_the_wiki_and_before_the_report():
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    assert states["finish"]["goto"] == "report"
+    assert "deskil solo loop finish" in states["finish"]["prompt"]
+    assert states["update_wiki"]["goto"] == "finish"
+    assert "finish" in states["report"]["prompt"]
+    # the run-wide limits end in finish too, never straight in the report
+    for name in ("next", "implement", "merge", "fail"):
+        assert states[name]["on_exceed"] == "finish", name
 
 
 @LOOP
@@ -625,8 +651,9 @@ def test_loop_delegates_the_wiki_update_to_the_wiki_worker():
     states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
     assert states["update_wiki"]["delegate"] == "solo:wiki-worker"
     assert (
-        states["update_wiki"]["goto"] == "report"
-    )  # a failed wiki update never stops the report
+        states["update_wiki"]["goto"] == "finish"
+    )  # a failed wiki update never stops the report: finish always goes on to it
+    assert states["finish"]["goto"] == "report"
     assert "deskil solo wiki enabled" in states["wiki_check"]["prompt"]
 
 

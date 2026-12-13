@@ -212,6 +212,7 @@ class PublishResult:
     branch: str
     files: list[str]
     synced: bool  # the working tree was brought up to the merged state
+    sync_note: str = ""  # why it was not, when it was not
 
 
 def _gh_path() -> str | None:
@@ -232,12 +233,23 @@ def _gh_error(res: subprocess.CompletedProcess[str]) -> str:
     return lines[0] if lines else f"exit code {res.returncode}"
 
 
-def _sync_working_tree(cfg: Config, changes: list[Change], default: str) -> bool:
-    """On the default branch: undo the published changes, then fast-forward to origin."""
-    current = _text(git(cfg.root, "branch", "--show-current")).strip()
-    if current != default:
-        return False
+def _sync_working_tree(
+    cfg: Config, changes: list[Change], default: str
+) -> tuple[bool, str]:
+    """Undo the published changes and fast-forward the checked-out commit to origin.
+
+    Only when HEAD is an ancestor of `origin/<default>` (no commit would be lost), whatever the
+    branch is called: a work branch after its merge, a worktree's own branch, a detached HEAD.
+    Returns `(synced, reason)`; `reason` says why the working tree was left alone.
+    """
+    base = f"origin/{default}"
     try:
+        git(cfg.root, "fetch", "origin")
+        ancestor = git(
+            cfg.root, "merge-base", "--is-ancestor", "HEAD", base, check=False
+        )
+        if ancestor.returncode != 0:
+            return False, f"the checked-out commit has commits that are not on {base}"
         for c in changes:
             if c.kind == "add":
                 git(
@@ -253,11 +265,10 @@ def _sync_working_tree(cfg: Config, changes: list[Change], default: str) -> bool
                 (cfg.root / c.path).unlink(missing_ok=True)
             else:
                 git(cfg.root, "checkout", "HEAD", "--", c.path)
-        git(cfg.root, "fetch", "origin")
-        git(cfg.root, "merge", "--ff-only", f"origin/{default}")
-    except SoloError:
-        return False
-    return True
+        git(cfg.root, "merge", "--ff-only", base)
+    except SoloError as exc:
+        return False, str(exc)
+    return True, ""
 
 
 def _carry(
@@ -311,8 +322,8 @@ def _carry(
             _gh(cfg.root, "pr", "close", number, "--delete-branch")
             raise PublishConflict(f"conflict: the merge of {url} failed: {reason}")
         raise SoloError(f"merge failed ({reason}); the pull request is kept: {url}")
-    synced = _sync_working_tree(cfg, changes, default) if sync else False
-    return PublishResult(url, branch, [c.path for c in changes], synced)
+    synced, reason = _sync_working_tree(cfg, changes, default) if sync else (False, "")
+    return PublishResult(url, branch, [c.path for c in changes], synced, reason)
 
 
 def publish(

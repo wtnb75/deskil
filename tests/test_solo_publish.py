@@ -197,16 +197,65 @@ def test_publish_happy_path_on_default_branch(repo, fake_gh, monkeypatch, capsys
     assert worktree_dirs(repo) == []
 
 
-def test_publish_on_another_branch_keeps_the_diff_and_says_so(
+def test_publish_on_a_branch_with_unmerged_commits_keeps_the_diff_and_says_why(
     repo, fake_gh, monkeypatch, capsys
 ):
     monkeypatch.chdir(repo.work)
     git(repo.work, "switch", "-c", "solo/B-009")
+    (repo.work / "src/x.py").write_text("x = 2\n", encoding="utf-8")
+    git(repo.work, "commit", "-qam", "work in progress")  # not on origin/main
     add_local_item(repo)
     assert solo.main(["publish"]) == 0
-    assert "note: your working tree still shows" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "note: your working tree still shows" in out
+    assert "not on origin/main" in out
     assert (repo.work / "docs/backlog/B-002.md").is_file()
     assert git(repo.work, "branch", "--show-current").strip() == "solo/B-009"
+
+
+def test_publish_on_another_branch_without_unmerged_commits_syncs(
+    repo, fake_gh, monkeypatch, capsys
+):
+    # A branch that origin/main contains (a work branch after its merge, a worktree's own
+    # branch): the published changes are undone and the branch moves to origin/main.
+    monkeypatch.chdir(repo.work)
+    git(repo.work, "switch", "-c", "worktree-x")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert "note:" not in capsys.readouterr().out
+    assert git(repo.work, "status", "--porcelain") == ""
+    assert git(repo.work, "branch", "--show-current").strip() == "worktree-x"
+    assert git(repo.work, "rev-parse", "HEAD") == git(
+        repo.work, "rev-parse", "origin/main"
+    )
+    assert git(repo.work, "ls-files", "docs/backlog/B-002.md").strip()
+
+
+def test_publish_twice_in_a_row_from_a_stale_branch_does_not_conflict(repo, fake_gh):
+    import datetime
+
+    git(repo.work, "switch", "-c", "worktree-x")
+    add_local_item(repo, "B-002.md")
+    first = sp.publish(repo.cfg, [], "t", datetime.datetime(2026, 12, 13, 9, 0, 0))
+    assert first.synced
+    # The same file is edited again: the first publish left HEAD at origin/main, so its
+    # copy on origin is not "changed since this checkout".
+    add_local_item(repo, "B-004.md")
+    (repo.work / "docs/backlog/B-002.md").write_text(ITEM + "more\n", encoding="utf-8")
+    second = sp.publish(repo.cfg, [], "t", datetime.datetime(2026, 12, 13, 9, 0, 5))
+    assert second.synced and second.sync_note == ""
+
+
+def test_publish_from_a_branch_behind_origin_syncs_when_nothing_overlaps(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    git(repo.work, "switch", "-c", "worktree-x")
+    push_to_main(repo, "B-005.md", ITEM)  # origin moves on
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert "note:" not in capsys.readouterr().out
+    assert (repo.work / "docs/backlog/B-005.md").is_file()  # brought along
 
 
 def test_publish_uses_configured_merge_method(repo, fake_gh, monkeypatch):
