@@ -3425,7 +3425,25 @@ def _resolve_state_dir(arg: Path | None) -> Path:
     if env:
         # The shell does not expand "~" inside a quoted or dotenv-style value.
         return Path(env).expanduser()
+    solo = _solo_state_dir()
+    if solo is not None:
+        return solo
     return _state_root() / ".flow" / "runs"
+
+
+def _solo_state_dir() -> Path | None:
+    """The solo state dir ($SOLO_STATE_DIR, `[loop] state_dir`, the default place) in a repository with .solo/config.toml.
+
+    None when there is no config (or it cannot be used): the caller keeps `.flow/runs`.
+    """
+    try:
+        import solo_config
+        import solo_loop
+
+        cfg = solo_config.load_config(solo_config.find_root(Path.cwd()))
+        return solo_loop.state_dir(cfg)
+    except Exception:  # noqa: BLE001  (any failure means: no solo config, keep the default)
+        return None
 
 
 def _state_root() -> Path:

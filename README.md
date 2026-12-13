@@ -123,7 +123,8 @@ In a `run` argument, `${DEF_DIR}` is replaced by the directory of the definition
 (for example `"${DEF_DIR}/../../scripts/x.py"`); no other variable is expanded.
 
 Run state is stored in `.flow/runs/` of the git root (of the working directory outside a repository)
-(override with `--state-dir` or `FLOW_STATE_DIR`). `next` locks the run (`flock` on `<run id>.lock`)
+(override with `--state-dir` or `FLOW_STATE_DIR`). In a repository with `.solo/config.toml`, the default is the solo
+state directory instead (`$SOLO_STATE_DIR`, `[loop] state_dir`, or `<git common dir>/solo`). `next` locks the run (`flock` on `<run id>.lock`)
 and fails at once if another process holds it; this works on macOS and Linux only (no locking on Windows). See
 `plugins/feature-a/skills/review-loop/` for a complete example, and
 `docs/superpowers/specs/2026-11-22-flow-engine-design.md` for the design (in Japanese).

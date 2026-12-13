@@ -192,3 +192,42 @@ def test_default_state_dir_is_the_git_root(flow, env, tmp_path, monkeypatch):
     assert flow.main(["start", str(env[0])]) == 0
     assert list((repo / ".flow" / "runs").glob("*.json"))
     assert not (repo / "sub" / ".flow").exists()
+
+
+def _solo_repo(tmp_path, config):
+    repo = tmp_path / "repo"
+    (repo / ".solo").mkdir(parents=True)
+    (repo / ".solo" / "config.toml").write_text(config, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    return repo
+
+
+def test_solo_loop_state_dir_holds_the_flow_records(flow, env, tmp_path, monkeypatch):
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    target = tmp_path / "solo-state"
+    repo = _solo_repo(tmp_path, f'[loop]\nstate_dir = "{target}"\n')
+    monkeypatch.chdir(repo)
+    assert flow.main(["start", str(env[0])]) == 0
+    assert list(target.glob("*.json"))
+    assert not (repo / ".flow").exists()
+
+
+def test_flow_state_dir_wins_over_the_solo_config(flow, env, tmp_path, monkeypatch):
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    repo = _solo_repo(tmp_path, f'[loop]\nstate_dir = "{tmp_path / "solo-state"}"\n')
+    explicit = tmp_path / "explicit"
+    monkeypatch.setenv("FLOW_STATE_DIR", str(explicit))
+    monkeypatch.chdir(repo)
+    assert flow.main(["start", str(env[0])]) == 0
+    assert list(explicit.glob("*.json"))
+    assert not (tmp_path / "solo-state").exists()
+
+
+def test_without_solo_config_records_stay_in_dot_flow(flow, env, tmp_path, monkeypatch):
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    repo = tmp_path / "plain"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    monkeypatch.chdir(repo)
+    assert flow.main(["start", str(env[0])]) == 0
+    assert list((repo / ".flow" / "runs").glob("*.json"))
