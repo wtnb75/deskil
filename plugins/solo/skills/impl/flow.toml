@@ -59,8 +59,8 @@ when = "There are uncommitted backlog changes and the user wants to publish them
 goto = "publish_now"
 
 [states.publish_now]
-prompt = """(Only in interactive mode.) Run `deskil solo publish`. It carries the backlog changes to the default branch through a pull request that it merges itself,
-and prints the result. Exit code 3 means a conflict (the same id was added elsewhere): report it as failed."""
+prompt = """(Only in interactive mode.) Run `deskil solo publish`, which merges the pull request itself and deletes the work branch (not only opens it).
+It carries the backlog changes to the default branch through that pull request, and prints the result. Exit code 3 means a conflict (the same id was added elsewhere): report it as failed."""
 
 [[states.publish_now.choices]]
 label = "ok"

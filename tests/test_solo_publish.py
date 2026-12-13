@@ -185,7 +185,8 @@ def test_publish_happy_path_on_default_branch(repo, fake_gh, monkeypatch, capsys
     monkeypatch.chdir(repo.work)
     add_local_item(repo)
     assert solo.main(["publish"]) == 0
-    assert "https://github.com/o/r/pull/7" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert out.startswith("merged: https://github.com/o/r/pull/7")
     create, merge = fake_gh.calls()
     assert create[:2] == ["pr", "create"]
     assert create[create.index("--base") + 1] == "main"
@@ -307,8 +308,17 @@ def test_publish_protected_merge_keeps_the_pr_and_exits_1(
     add_local_item(repo)
     assert solo.main(["publish"]) == 1
     assert not any(c[:2] == ["pr", "close"] for c in fake_gh.calls())
-    assert "pull/7" in capsys.readouterr().err
+    cap = capsys.readouterr()
+    assert "pull/7" in cap.err
+    assert "merged" not in cap.out + cap.err
     assert any(b.startswith("solo/backlog-") for b in origin_branches(repo))
+
+
+def test_publish_help_says_it_merges_and_deletes_the_branch(capsys):
+    assert solo.main(["publish", "--help"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "merges" in out and "deletes" in out
+    assert "[loop] merge_method" in out
 
 
 def test_publish_without_gh_fails_cleanly(repo, monkeypatch, capsys):

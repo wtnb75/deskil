@@ -98,6 +98,14 @@ def test_backlog_skills_leave_changes_uncommitted_and_point_to_publish(skill):
     assert "uncommitted" in text and "deskil solo publish" in text
 
 
+@pytest.mark.parametrize(
+    "skill", [s for s in PRESENT if s in ("refine", "idea", "prio", "triage", "impl")]
+)
+def test_skills_say_publish_merges(skill):
+    text = " ".join(flow_path(skill).read_text(encoding="utf-8").split())
+    assert re.search(r"deskil solo publish`[^.]*\bmerge[sd]?\b", text), skill
+
+
 # --- idea ----------------------------------------------------------------------
 
 

@@ -6,7 +6,7 @@ always = [
   "Change priorities and states only with `deskil solo set <ID> <key> <value>`. `deskil solo --help` lists the commands.",
   "Never change the backlog before the user has approved the proposal.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
-  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish` (never run it yourself unless the user asks).",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch (never run it yourself unless the user asks).",
 ]
 
 [states.survey]
@@ -70,7 +70,7 @@ on_exceed = "report_fail"
 [states.report]
 prompt = """Report which items changed (ID: old -> new priority, drops and merges), then show the result of `deskil solo list`.
 Say that the change is uncommitted in the working tree: it reaches the default branch only when the user runs
-`deskil solo publish`."""
+`deskil solo publish`, which opens a pull request, merges it and deletes the work branch."""
 end = true
 
 [states.report_unchanged]

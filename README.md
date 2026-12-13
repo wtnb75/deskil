@@ -216,7 +216,7 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `wiki` | Keep the README short and put the detailed documentation in the project's GitHub wiki (see [The wiki](#the-wiki)). |
 
 `init`, `idea`, `prio`, `refine` and `triage` leave their changes uncommitted in the working tree. Run
-`deskil solo publish` to carry them to the default branch.
+`deskil solo publish` to carry them to the default branch (it merges the pull request and deletes its work branch).
 
 The `deskil solo` command (update `deskil` first; `deskil solo --version` succeeds when it is new enough):
 
@@ -247,7 +247,8 @@ deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F
 
 `publish` does not switch your branch or touch other uncommitted work: it builds the change in a temporary
 worktree of `origin/<default branch>` under `.solo/cache/`, pushes `solo/backlog-<time>`, opens a pull request
-and merges it with `loop.merge_method` (`squash` by default). It carries only the backlog directory and
+and merges it with `loop.merge_method` (`squash` by default), then deletes the work branch. On success it prints
+`merged: <url>`; if the merge fails it prints an error with the pull request URL, never `merged`. It carries only the backlog directory and
 `.solo/config.toml`; name other files with `--include`. It then undoes the published changes in your tree and
 fast-forwards it to `origin/<default branch>`, on any branch whose commits are all on `origin/<default branch>`
 (a worktree's own branch, a branch after its merge, a detached HEAD). A branch with commits that are not there
