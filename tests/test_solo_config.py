@@ -68,3 +68,18 @@ def test_image_and_prefix_together_is_an_error(tmp_path):
 def test_bad_config_is_reported(tmp_path, text):
     write_config(tmp_path, text)
     assert sc.config_problems(tmp_path)
+
+
+def test_sensitive_paths_default_is_empty(tmp_path):
+    write_config(tmp_path, "")
+    assert sc.load_config(tmp_path).sensitive_paths == []
+
+
+def test_sensitive_paths_are_read(tmp_path):
+    write_config(tmp_path, '[security]\nsensitive_paths = ["a/", "b/*.py"]\n')
+    assert sc.load_config(tmp_path).sensitive_paths == ["a/", "b/*.py"]
+
+
+def test_sensitive_paths_must_be_a_list_of_strings(tmp_path):
+    write_config(tmp_path, "[security]\nsensitive_paths = [1]\n")
+    assert any("sensitive_paths" in p for p in sc.config_problems(tmp_path))

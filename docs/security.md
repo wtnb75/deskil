@@ -1,0 +1,52 @@
+# 攻撃面のメモ
+
+このリポジトリ（`deskil` の `flow` エンジンと `solo`）のセキュリティ上の前提をまとめる。レビューする人も AI も、ここを共通の前提にする。
+内容は過去の項目（B-038、B-041、B-058 など）の指摘と、`shared/flow/` の実際の検査のコードから拾った最初の版で、足りないところは見つけたときに足す。
+センシティブなパス（変更すると `security-review` の対象にする場所）は `.solo/config.toml` の `[security] sensitive_paths` に置く。
+
+## 入口
+
+外部から値が入る場所。
+
+- CLI の引数: `deskil flow …`、`deskil solo …`（`--arg`、`--include`、`--message-file` など）。AI が組み立てる値を含む。
+- `flow.toml`: 手順、`run` のコマンド、`include` で取り込む部品（`{ file }`）、`--arg` で渡す値の展開。
+- バックログのファイル（`docs/backlog/*.md`）と `.solo/config.toml`: 項目の本文、`## Acceptance`、設定のコマンド。
+- `gh` の出力: pull request、CI のチェック、コメント、リモートの URL。
+- 環境変数: `FLOW_STATE_DIR`、`SOLO_STATE_DIR` など。
+- `.solo/cache/` のファイル: AI が書いて、CLI が commit メッセージや pull request の本文として読む。
+- ステータスラインの入力（`rate_limits`）と、実行の記録（run のファイル）。
+
+## 信頼の境界
+
+- 信頼する: ローカルの利用者（一人開発）、自分の作業ツリーと、デフォルトブランチにコミット済みの内容。
+- 信頼しない: 他人が書いた `flow.toml` と、それが取り込む部品、リポジトリ外を指す symlink、AI が渡す引数やパス、`gh` が返す文字列、pull request の本文やコメント。
+- 実行するのはコミット済みの内容: 部品は、作業ツリーのファイルではなく `ref` のコミット済みのバイト列と比べる。
+- 判断は文字列のまま行わない: パスは、symlink を辿った実体で判定する（字句だけの `normpath` に頼らない）。
+
+## すでにある防御
+
+壊してはいけないもの。
+
+- `include` と symlink の検査（`flow.py`）: 部品の経路上の symlink がリポジトリ外を指すと拒否する。経路上の symlink は、`ref` でコミット済みのものと一致することを確かめる。
+- 書き込みの symlink 拒否: `solo publish` は symlink のファイルを公開せず、symlink を通した書き込みや削除も拒否する（`solo_publish.py`、`solo_branch.py`）。
+- 原子的な書き込み: 実行の記録とバックログは、同じディレクトリの一時ファイルに書いて `os.replace` で置き換える（`write_atomic`）。新しいファイルは `0600` で、既存のパスは上書きしない。
+- `push` の検査: 作業ブランチだけを push し、デフォルトブランチへの push と force push を拒否する（`solo_branch.py` の `push_current_branch`）。
+- `.solo/cache/` の読み込み: ディレクトリの直下のファイルだけ、symlink は拒否、秘密らしい文字列（トークン、秘密鍵、URL のパスワード）を含むと拒否する（`solo_config.py`）。
+- マージ: 検査したコミットに固定する。`.github/workflows` などを変更する pull request は、利用者が許可しない限り拒否する（`solo_merge.py`）。
+- 状態の変更は `deskil solo set` / `check` だけで行い、build・test・lint は設定されたコマンドだけを実行する。
+
+## 守る対象
+
+- 資格情報: `gh` のトークン、`.env`、SSH の鍵、`.solo/cache/` に紛れ込む秘密。
+- デフォルトブランチ: 直接 push や force push、レビューされない変更から守る。
+- ホーム配下と、リポジトリ外のファイル: symlink や `..` を通した読み書きから守る。
+- 実行の記録と、バックログの整合性: 壊れた書き込みや、すり替えから守る。
+
+## 対象外
+
+脅威として扱わないもの。
+
+- ローカルの利用者が自分で行う操作（一人開発で、ローカルの利用者は信頼する）。
+- 作業ツリーやホームを直接書き換えられる攻撃者（すでに利用者と同じ権限を持つ）。
+- `gh` や git そのものの脆弱性、GitHub の側の認可の設定（ブランチ保護は利用者が設定する前提）。
+- 利用者が許可した `run` のコマンドが行うこと。
