@@ -36,7 +36,7 @@ when = "The user wants a different proposal"
 goto = "propose_config"
 
 [states.write_config]
-prompt = """Write the approved settings to `.solo/config.toml`. Add `.solo/cache/` to `.gitignore` (create the file if needed, no duplicate line).
+prompt = """Write the approved settings to `.solo/config.toml`. Add `.solo/cache/` and `.flow/` to `.gitignore` (the texts that the CLI reads, and the state of the flow runs; create the file if needed, no duplicate lines).
 Then run `deskil solo lint` and fix the config until it prints nothing."""
 goto = "find_legacy"
 

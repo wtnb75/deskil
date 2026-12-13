@@ -14,6 +14,9 @@ import solo_gh
 import solo_publish
 from solo_config import CONFIG_PATH, Config, SoloError, read_cache_text
 
+# Directories that the tools write into the project: they never belong in a commit.
+TOOL_STATE_DIRS = (".flow/", ".solo/cache/")
+
 
 def item_branch_re(cfg: Config) -> re.Pattern[str]:
     """`solo/<ID>` or `solo/<ID>-N` for this project's id prefix (not `solo/backlog-*`)."""
@@ -64,7 +67,7 @@ def dirty_entries(cfg: Config) -> list[tuple[str, str]]:
         xy, path = entry[:2], entry[3:]
         if xy[0] in "RC":
             i += 1  # the original path of a rename follows
-        if path.startswith(".solo/cache/"):
+        if path.startswith(TOOL_STATE_DIRS):
             continue
         symbol = "?" if xy == "??" else (xy.strip() or " ")[0]
         result.append((symbol, path))
@@ -157,6 +160,15 @@ def squash_commit(cfg: Config, message_file: Path) -> str:
         .strip()
     )
     solo_publish.git(cfg.root, "add", "-A")
+    # never the tools' own state: `.flow/` (deskil flow runs) and `.solo/cache/` (texts for the CLI)
+    solo_publish.git(
+        cfg.root,
+        "reset",
+        "-q",
+        "--",
+        *(d.rstrip("/") for d in TOOL_STATE_DIRS),
+        check=False,
+    )
     tree = solo_publish.git(cfg.root, "write-tree").stdout.decode().strip()
     base_tree = (
         solo_publish.git(cfg.root, "rev-parse", f"{base}^{{tree}}")

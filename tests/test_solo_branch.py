@@ -463,3 +463,25 @@ def test_rejected_remove_refuses_a_symlinked_backlog_directory(repo, tmp_path):
     with pytest.raises(sc.SoloError, match="symlink"):
         sb.remove_rejected(repo.cfg, ["B-020"])
     assert (outside / "rejected" / "B-020.md").is_file()
+
+
+# --- state files of the tools must never end up in a commit (found in a real run) ---
+
+
+def test_commit_leaves_flow_run_state_and_the_cache_out(repo, tmp_path):
+    work_branch(repo)
+    (repo.work / ".flow/runs").mkdir(parents=True)
+    (repo.work / ".flow/runs/r1.json").write_text("{}", encoding="utf-8")
+    (repo.work / ".solo/cache").mkdir(parents=True, exist_ok=True)
+    (repo.work / ".solo/cache/pr-body.md").write_text("body", encoding="utf-8")
+    (repo.work / ".gitignore").write_text("", encoding="utf-8")  # nothing ignores them
+    sb.squash_commit(repo.cfg, write_message(repo.work))
+    files = git(repo.work, "show", "--name-only", "--format=", "HEAD").split()
+    assert ".flow/runs/r1.json" not in files and ".solo/cache/pr-body.md" not in files
+    assert "src/new.py" in files
+
+
+def test_status_ignores_flow_run_state(repo):
+    (repo.work / ".flow/runs").mkdir(parents=True)
+    (repo.work / ".flow/runs/r1.json").write_text("{}", encoding="utf-8")
+    assert sb.status_lines(repo.cfg) == ["clean"]

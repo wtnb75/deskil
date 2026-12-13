@@ -172,3 +172,8 @@ def test_loop_ideas_are_in_the_backlog():
     joined = "\n".join(titles)
     assert "rateLimits" in joined or "利用枠" in joined
     assert "--required" in joined or "必須チェック" in joined
+
+
+def test_init_ignores_flow_run_state_too():
+    text = FLOW.read_text(encoding="utf-8")
+    assert ".flow/" in text and ".solo/cache/" in text
