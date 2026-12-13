@@ -547,3 +547,33 @@ def test_push_checks_what_the_baseline_file_holds(ready, content):
     commit_directly(ready, {".solo-baseline": content})
     with pytest.raises(sc.SoloError, match="baseline"):
         sw.push(ready.cfg)
+
+
+def test_push_refuses_replace_refs_that_could_hide_a_commit(ready):
+    clean = git(ready.dir, "rev-parse", "HEAD").strip()
+    commit_directly(ready, {"Home.md": "taken over\n"})
+    bad = git(ready.dir, "rev-parse", "HEAD").strip()
+    git(
+        ready.dir, "replace", bad, clean
+    )  # with replacements on, the bad commit looks like the clean one
+    with pytest.raises(sc.SoloError, match="replace"):
+        sw.push(ready.cfg)
+    assert "taken over" not in git(ready.wiki.bare, "show", "master:Home.md")
+
+
+def test_push_refuses_grafts(ready):
+    commit_directly(ready, {"Usage-New.md": f"{MARK}\nok\n"})
+    (ready.dir / ".git" / "info").mkdir(exist_ok=True)
+    (ready.dir / ".git" / "info" / "grafts").write_text("", encoding="utf-8")
+    with pytest.raises(sc.SoloError, match="graft"):
+        sw.push(ready.cfg)
+
+
+def test_the_checks_do_not_use_replacements(ready):
+    # what is read for the checks is the real history, not what `git replace` shows instead
+    commit_directly(ready, {"Home.md": "taken over\n"}, message_="the real commit")
+    bad = git(ready.dir, "rev-parse", "HEAD").strip()
+    clean = git(ready.dir, "rev-parse", "HEAD~1").strip()
+    git(ready.dir, "replace", bad, clean)
+    shown = sw._wgit(ready.cfg, "cat-file", "-p", bad).stdout.decode()
+    assert "the real commit" in shown

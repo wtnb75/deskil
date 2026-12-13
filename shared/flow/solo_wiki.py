@@ -80,8 +80,15 @@ class WikiState:
     baseline: str | None
 
 
-def _wgit(cfg: Config, *args: str, check: bool = True):
-    return solo_publish.git(wiki_dir(cfg), *args, check=check)
+def _wgit(cfg: Config, *args: str, check: bool = True, input: bytes | None = None):
+    # No replacement objects: what the checks read must be the history that `push` sends.
+    return solo_publish.git(
+        wiki_dir(cfg),
+        *args,
+        check=check,
+        input=input,
+        env={"GIT_NO_REPLACE_OBJECTS": "1"},
+    )
 
 
 def _branch(cfg: Config) -> str:
@@ -325,9 +332,7 @@ def commit(cfg: Config, message_file: Path) -> str:
     baseline_file.unlink(missing_ok=True)  # never write through a link
     baseline_file.write_text(head + "\n", encoding="utf-8")
     _wgit(cfg, "add", "-A")
-    solo_publish.git(
-        wiki_dir(cfg), "commit", "-q", "-F", "-", input=message.encode("utf-8")
-    )
+    _wgit(cfg, "commit", "-q", "-F", "-", input=message.encode("utf-8"))
     return _wgit(cfg, "rev-parse", "--short", "HEAD").stdout.decode().strip()
 
 
@@ -393,6 +398,15 @@ def verify_unpushed(cfg: Config) -> None:
     rules `commit` enforces: allowed page names, no symlinks, a managed mark on every page,
     no change to a manual page (except the commit of `adopt`), no secrets in text or messages.
     """
+    git_dir = wiki_dir(cfg) / ".git"
+    if _wgit(cfg, "for-each-ref", "refs/replace/").stdout.strip():
+        raise SoloError(
+            "refusing to push: the wiki clone has replace refs (refs/replace/)"
+        )
+    if (git_dir / "info" / "grafts").exists():
+        raise SoloError(
+            "refusing to push: the wiki clone has grafts (.git/info/grafts)"
+        )
     branch = _branch(cfg)
     rng = f"origin/{branch}..HEAD"
     shas = _wgit(cfg, "rev-list", "--reverse", rng).stdout.decode().split()

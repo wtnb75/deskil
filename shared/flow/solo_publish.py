@@ -29,12 +29,21 @@ class Change:
 
 
 def git(
-    cwd: Path, *args: str, check: bool = True, input: bytes | None = None
+    cwd: Path,
+    *args: str,
+    check: bool = True,
+    input: bytes | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run git. A failure becomes a SoloError carrying the first line of stderr."""
     try:
         res = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, check=False, input=input
+            ["git", *args],
+            cwd=cwd,
+            capture_output=True,
+            check=False,
+            input=input,
+            env={**os.environ, **env} if env else None,
         )
     except OSError as exc:
         raise SoloError(f"cannot run git: {exc}") from exc
