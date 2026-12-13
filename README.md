@@ -230,6 +230,7 @@ deskil solo next-id                  # next free id; also looks at origin branch
 deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all] [--quiet]
 deskil solo show <ID>
 deskil solo browse [--status S]      # pick a title with fzf, read the item with treemd (else less, else plain); todo / ready by default; without fzf it prints `list` and exits non-zero
+deskil solo board [--out PATH]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed
 deskil solo stats [--quiet]
 deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
 deskil solo depend <ID> add|remove <DEP>   # add or remove one dependency; checked like lint (missing item, itself, cycle); `set <ID> depends B-100,B-101` replaces all (comma separated, not an array)
