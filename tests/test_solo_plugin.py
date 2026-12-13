@@ -144,15 +144,22 @@ def test_readme_documents_loop():
         assert needle in readme, needle
 
 
-def test_init_shows_concrete_loop_permissions():
+def test_init_shows_narrow_loop_permissions():
     text = FLOW.read_text(encoding="utf-8")
     for needle in (
-        "Bash(git:*)",
-        "Bash(gh:*)",
         "Bash(deskil solo:*)",
         "Bash(deskil flow:*)",
+        "Bash(git fetch:*)",
+        "Bash(git switch:*)",
+        "Bash(git commit:*)",
+        "Bash(git push -u origin solo/*)",
+        "Bash(gh pr create:*)",
     ):
         assert needle in text, needle
+    # wildcards that would let the AI bypass `deskil solo merge` or push to the default branch
+    for broad in ("Bash(git:*)", "Bash(gh:*)", "Bash(git push:*)"):
+        assert broad not in text.replace("Do not allow", ""), broad
+    assert "gh pr merge" in text and "branch protection" in text
     assert "do not edit any settings file" in text.lower()
 
 

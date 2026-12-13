@@ -93,9 +93,15 @@ prompt = """Tell the user what is set up and what is not yet done:
   Other files that this setup changed (the old backlog file that was removed, CLAUDE.md, .gitignore) are carried only when named:
   give the exact command, for example `deskil solo publish --include CLAUDE.md --include .gitignore`.
 - The `loop` skill implements and merges ready items without asking anyone, so it needs permission for the commands it runs.
-  Show these rules for the user's permission settings (allow list): `Bash(git:*)`, `Bash(gh:*)`, `Bash(deskil solo:*)`,
-  `Bash(deskil flow:*)`, `Bash(deskil --version)`, the commands configured above (for example the project's test and lint commands),
-  and `Agent`. Do not edit any settings file: the user decides.
+  Show these narrow rules for the user's permission settings (allow list), not wider ones: `Bash(deskil solo:*)`, `Bash(deskil flow:*)`,
+  `Bash(deskil --version)`, `Bash(git status:*)`, `Bash(git diff:*)`, `Bash(git log:*)`, `Bash(git fetch:*)`, `Bash(git switch:*)`,
+  `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git reset --soft:*)`, `Bash(git symbolic-ref:*)`, `Bash(git ls-remote:*)`,
+  `Bash(git merge-base:*)`, `Bash(git push -u origin solo/*)`, `Bash(gh pr create:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
+  the commands configured above (for example the project's test and lint commands), and `Agent`.
+  Explain why they are narrow: merging must only happen through `deskil solo merge`, which checks every condition, so `gh pr merge`
+  is not allowed, and neither is a push to the default branch or a force push (allowing every `gh` or every `git` command would allow both).
+  Also recommend branch protection on the default branch on the server (no direct pushes, no force pushes; do not require reviews,
+  or the loop's merges will fail). Do not edit any settings file: the user decides.
 - The loop reads the usage limit of the account from the status line input. To enable that, the user wraps the status line command
   in `deskil solo statusline -- <the current command>` (or uses just `deskil solo statusline` when there is none); without it the loop
   still runs and warns that the usage limit is unknown. Show the exact `statusLine` setting for their current command.
