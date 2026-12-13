@@ -98,3 +98,38 @@ def test_stats_counts(tmp_path, monkeypatch, capsys):
     assert "ready\t2" in out and "todo\t2" in out
     assert "done\t1" in out and "dropped\t1" in out
     assert "P1\t2" in out and "P2\t1" in out and "P3\t1" in out
+
+
+NOTE = "unchecked (manual) criteria: 2 (see deskil solo pending)"
+
+
+def add_manual(tmp_path):
+    body = '+++\ntitle = "m"\nstatus = "done"\ncreated = 2026-12-08\nclosed = 2026-12-09\n+++\n\n## Acceptance\n- [ ] (manual) a\n- [ ] (manual) b\n- [x] (manual) c\n'
+    (tmp_path / "docs" / "backlog" / "B-007.md").write_text(body, encoding="utf-8")
+
+
+def test_list_and_stats_end_with_the_unchecked_manual_note(
+    tmp_path, monkeypatch, capsys
+):
+    make(tmp_path, monkeypatch)
+    add_manual(tmp_path)
+    for cmd in ("list", "stats"):
+        assert solo.main([cmd]) == 0
+        assert out_lines(capsys)[-1] == NOTE
+
+
+def test_list_and_stats_have_no_note_without_unchecked_manual(
+    tmp_path, monkeypatch, capsys
+):
+    make(tmp_path, monkeypatch)
+    for cmd in ("list", "stats"):
+        assert solo.main([cmd]) == 0
+        assert "unchecked" not in capsys.readouterr().out
+
+
+def test_quiet_hides_the_note(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    add_manual(tmp_path)
+    for cmd in ("list", "stats"):
+        assert solo.main([cmd, "--quiet"]) == 0
+        assert "unchecked" not in capsys.readouterr().out

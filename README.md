@@ -227,13 +227,13 @@ The `deskil solo` command (update `deskil` first; `deskil solo --version` succee
 
 ```
 deskil solo next-id                  # next free id; also looks at origin branches
-deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all]
+deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all] [--quiet]
 deskil solo show <ID>
-deskil solo stats
+deskil solo stats [--quiet]
 deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
 deskil solo check <ID> <number>      # mark an acceptance criterion
 deskil solo archive [--older-than DAYS]   # move done / dropped items to <backlog_dir>/archive/ (still read by show, list --all, next-id, depends, lint; `set <ID> status todo` moves one back)
-deskil solo pending                  # unchecked (manual) criteria of done items
+deskil solo pending                  # unchecked (manual) criteria of done items; `list` and `stats` end with a count when there are any (`--quiet` hides it); after trying one on a device, mark it with `check <ID> <n>`
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
