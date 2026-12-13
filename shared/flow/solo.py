@@ -139,9 +139,42 @@ def _write(path: Path, text: str) -> None:
         raise
 
 
-def cmd_set(args: argparse.Namespace) -> int:
-    _, items = _load()
+def _depends_text(
+    it: solo_items.Item, items: list[solo_items.Item], deps: list[str]
+) -> str:
+    """The new file text for `deps`; raises when the lint checks would fail."""
+    problems = solo_lint.new_depends_problems(it.id, deps, items)
+    if problems:
+        raise SoloError("; ".join(problems))
+    return solo_items.set_depends(it, deps)
+
+
+def cmd_depend(args: argparse.Namespace) -> int:
+    cfg, items = _load()
     it = solo_items.find_item(items, args.id)
+    given = solo_items.parse_depends_arg(args.dep, cfg.id_prefix)
+    if len(given) != 1:
+        raise SoloError("depend takes exactly one item id")
+    dep = given[0]
+    if args.action == "add":
+        deps = list(dict.fromkeys([*it.depends, dep]))
+    else:
+        if dep not in it.depends:
+            raise SoloError(f"{it.id} does not depend on {dep}")
+        deps = [d for d in it.depends if d != dep]
+    _write(it.path, _depends_text(it, items, deps))
+    print(f"{it.id}: depends {args.action} {dep}")
+    return 0
+
+
+def cmd_set(args: argparse.Namespace) -> int:
+    cfg, items = _load()
+    it = solo_items.find_item(items, args.id)
+    if args.key == "depends":
+        deps = solo_items.parse_depends_arg(args.value, cfg.id_prefix)
+        _write(it.path, _depends_text(it, items, deps))
+        print(f"{it.id}: {args.key} set")
+        return 0
     text = solo_items.set_field(it, args.key, args.value, datetime.date.today())
     _write(it.path, text)
     if (
@@ -401,7 +434,13 @@ def cmd_merge(args: argparse.Namespace) -> int:
 
 COMMANDS["merge"] = cmd_merge
 COMMANDS.update(
-    {"archive": cmd_archive, "set": cmd_set, "check": cmd_check, "pending": cmd_pending}
+    {
+        "archive": cmd_archive,
+        "set": cmd_set,
+        "depend": cmd_depend,
+        "check": cmd_check,
+        "pending": cmd_pending,
+    }
 )
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
@@ -422,10 +461,31 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     p = sub.add_parser("show", help="show one item")
     p.add_argument("id")
-    p = sub.add_parser("set", help="set one front matter key of an item")
+    p = sub.add_parser(
+        "set",
+        help="set one front matter key of an item",
+        description=(
+            "Set one front matter key of an item. For `depends`, pass comma "
+            "separated ids (for example `B-100,B-101`), not an array; the value "
+            "replaces all dependencies and is checked like `lint` does. To add or "
+            "remove one dependency, use `deskil solo depend <ID> add|remove <DEP>`."
+        ),
+    )
     p.add_argument("id")
     p.add_argument("key")
     p.add_argument("value")
+    p = sub.add_parser(
+        "depend",
+        help="add or remove one dependency of an item",
+        description=(
+            "Add or remove one dependency, keeping the others. The result is "
+            "checked like `lint` does (missing item, itself, cycle); on an error "
+            "nothing is written. Removing the last one removes the `depends` key."
+        ),
+    )
+    p.add_argument("id")
+    p.add_argument("action", choices=("add", "remove"))
+    p.add_argument("dep")
     p = sub.add_parser(
         "archive",
         help="move done and dropped items to <backlog_dir>/archive/",

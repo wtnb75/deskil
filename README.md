@@ -231,6 +231,7 @@ deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--
 deskil solo show <ID>
 deskil solo stats [--quiet]
 deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
+deskil solo depend <ID> add|remove <DEP>   # add or remove one dependency; checked like lint (missing item, itself, cycle); `set <ID> depends B-100,B-101` replaces all (comma separated, not an array)
 deskil solo check <ID> <number>      # mark an acceptance criterion
 deskil solo archive [--older-than DAYS]   # move done / dropped items to <backlog_dir>/archive/ (still read by show, list --all, next-id, depends, lint; `set <ID> status todo` moves one back)
 deskil solo pending                  # unchecked (manual) criteria of done items; `list` and `stats` end with a count when there are any (`--quiet` hides it); after trying one on a device, mark it with `check <ID> <n>`
