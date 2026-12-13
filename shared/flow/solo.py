@@ -192,7 +192,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
     except solo_publish.PublishConflict as exc:
         sys.stderr.write(f"solo: {exc}\n")
         return 3
-    print(f"published {len(result.files)} file(s) as {result.pr_url}")
+    print(f"merged: {result.pr_url} ({len(result.files)} file(s))")
     if not result.synced:
         why = f" ({result.sync_note})" if result.sync_note else ""
         print(f"note: your working tree still shows the published changes{why}")
@@ -389,7 +389,15 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("id")
     p.add_argument("number", type=int)
     p = sub.add_parser(
-        "publish", help="carry backlog changes to the default branch through a PR"
+        "publish",
+        help="carry backlog changes to the default branch through a merged PR",
+        description=(
+            "Carry backlog changes to the default branch. This opens a pull request, "
+            "merges it (the method is `[loop] merge_method` in the config, `squash` by "
+            "default) and deletes the work branch. It does not stop at the pull request. "
+            "On success it prints `merged: <url>`; if the merge fails it prints an error "
+            "with the PR URL instead."
+        ),
     )
     p.add_argument(
         "--include", action="append", metavar="PATH", help="also carry this file"

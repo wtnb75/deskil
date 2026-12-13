@@ -7,7 +7,7 @@ always = [
   "Items are created like idea does: get the id from `deskil solo next-id` (a new one for each item), front matter with `status = \"todo\"`, `priority = \"P2\"`, `created` (today) and a `title`, body in the language of the config's `docs.language`.",
   "Never change or delete anything before the user has approved the proposal.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
-  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish` (never run it yourself unless the user asks).",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch (never run it yourself unless the user asks).",
 ]
 
 [states.survey]
@@ -75,7 +75,7 @@ on_exceed = "report_fail"
 [states.report]
 prompt = """Report the items that were filed (ID and title), the findings that were dropped, and the files that were removed.
 Say that the change is uncommitted in the working tree: it reaches the default branch only when the user runs
-`deskil solo publish`."""
+`deskil solo publish`, which opens a pull request, merges it and deletes the work branch."""
 end = true
 
 [states.report_none]
