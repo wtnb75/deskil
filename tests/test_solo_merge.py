@@ -250,8 +250,73 @@ def test_no_pull_request_workflow_skips_ci(tmp_path, fake_gh, clock, workflow):
     fake_gh.on(
         "pr checks", stdout=json.dumps([check("test", "fail")]), rc=1, replace=True
     )
+    fake_gh.on(
+        "pr checks 7 --required",
+        stderr="no required checks reported on the 'x' branch",
+        rc=1,
+    )
     assert run_merge(cfg, clock) == PR_URL
-    assert not any(c[:3] == ["pr", "checks", "7"] for c in fake_gh.calls())
+    assert ["pr", "checks", "7", "--json", "name,bucket"] not in fake_gh.calls()
+
+
+def required(fake_gh, *checks):
+    fake_gh.on("pr checks 7 --required", stdout=json.dumps(list(checks)), replace=True)
+
+
+def test_required_check_failure_is_refused(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    required(fake_gh, check("test", "fail"))
+    with pytest.raises(sm.MergeRefused, match="CI failed: test"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+def test_optional_check_failure_is_not_refused(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    required(fake_gh, check("test", "pass"))
+    fake_gh.on(
+        "pr checks 7 --json",
+        stdout=json.dumps([check("test", "pass"), check("extra", "fail")]),
+        rc=1,
+        replace=True,
+    )
+    assert run_merge(cfg, clock) == PR_URL
+
+
+def test_require_ci_never_does_not_wait(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, config='[loop]\nrequire_ci = "never"\n')
+    required(fake_gh, check("test", "fail"))
+    assert run_merge(cfg, clock) == PR_URL
+    assert not any(c[:2] == ["pr", "checks"] for c in fake_gh.calls())
+
+
+@pytest.mark.parametrize("workflow", [None, PUSH_ONLY])
+def test_require_ci_always_waits_without_required_checks(
+    tmp_path, fake_gh, clock, workflow
+):
+    _repo, cfg = setup(
+        tmp_path, fake_gh, workflow=workflow, config='[loop]\nrequire_ci = "always"\n'
+    )
+    fake_gh.on(
+        "pr checks 7 --required",
+        stderr="no required checks reported on the 'x' branch",
+        rc=1,
+    )
+    fake_gh.on(
+        "pr checks 7 --json",
+        stdout=json.dumps([check("test", "pending")]),
+        rc=8,
+        replace=True,
+    )
+    fake_gh.on("pr checks 7 --json", stdout=json.dumps([check("test", "fail")]), rc=1)
+    with pytest.raises(sm.MergeRefused, match="CI failed: test"):
+        run_merge(cfg, clock)
+    assert clock.slept  # it waited for the checks to finish
+
+
+def test_require_ci_rejects_an_unknown_value(tmp_path):
+    with pytest.raises(sc.SoloError, match="loop.require_ci"):
+        make_repo(tmp_path, config='[loop]\nrequire_ci = "sometimes"\n')
 
 
 def test_head_moved_after_verification_is_not_merged(tmp_path, fake_gh, clock):

@@ -21,11 +21,16 @@ LOOP_DEFAULTS: dict[str, object] = {
     "state_dir": "",
     "ci_appear_timeout": 120,  # seconds to wait for the first CI check to be registered
     "ci_timeout": 1800,  # seconds to wait for the CI checks to finish
+    # "auto": wait when the pull request has required checks (or a pull_request workflow
+    # exists); "always": wait for the checks even then; "never": do not wait for CI.
+    "require_ci": "auto",
     # A pull request that edits .github/workflows is refused unless the owner allows it.
     "allow_workflow_changes": False,
 }
 
 # section -> allowed keys
+REQUIRE_CI_VALUES = ("auto", "always", "never")
+
 KNOWN_KEYS: dict[str, set[str]] = {
     "project": {"id_prefix", "backlog_dir"},
     "docs": {"language"},
@@ -135,6 +140,9 @@ def _problems(raw: dict) -> list[str]:
         for key, default in LOOP_DEFAULTS.items():
             if key in loop and type(loop[key]) is not type(default):
                 out.append(f"loop.{key} must be {type(default).__name__}")
+        mode = loop.get("require_ci")
+        if type(mode) is str and mode not in REQUIRE_CI_VALUES:
+            out.append(f"loop.require_ci must be one of {', '.join(REQUIRE_CI_VALUES)}")
         items = loop.get("max_items")
         if type(items) is int and not 1 <= items <= 100:
             out.append("loop.max_items must be between 1 and 100")

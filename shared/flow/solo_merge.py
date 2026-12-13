@@ -170,8 +170,12 @@ def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
         )
 
 
-def _read_checks(cfg: Config, number: int) -> list[dict]:
-    res = _gh(cfg, "pr", "checks", str(number), "--json", "name,bucket")
+def _read_checks(cfg: Config, number: int, required: bool = False) -> list[dict]:
+    """The checks of the pull request; with `required`, only those branch protection requires."""
+    args = ["pr", "checks", str(number)]
+    if required:
+        args.append("--required")
+    res = _gh(cfg, *args, "--json", "name,bucket")
     text = res.stdout.strip()
     if text:
         try:
@@ -180,7 +184,8 @@ def _read_checks(cfg: Config, number: int) -> list[dict]:
             data = None
         if isinstance(data, list):
             return data
-    if "no checks reported" in res.stderr:
+    # "no checks reported" or "no required checks reported"
+    if "checks reported" in res.stderr:
         return []
     raise MergeRefused(f"cannot read the CI status: {_first_line(res)}")
 
@@ -190,6 +195,7 @@ def _wait_for_ci(
     number: int,
     sleep: Callable[[float], None],
     now: Callable[[], float],
+    required: bool = False,
 ) -> None:
     start = now()
     appear_deadline = start + int(cfg.loop["ci_appear_timeout"])
@@ -197,7 +203,7 @@ def _wait_for_ci(
     seen: set[str] = set()
     settled = False
     while True:
-        checks = _read_checks(cfg, number)
+        checks = _read_checks(cfg, number, required)
         if not checks:
             if now() >= appear_deadline:
                 raise MergeRefused("CI did not start (no check was registered in time)")
@@ -224,6 +230,29 @@ def _wait_for_ci(
         if now() >= finish_deadline:
             raise MergeRefused("CI did not finish in time")
         sleep(CI_POLL)
+
+
+def _check_ci(
+    cfg: Config,
+    base: str,
+    number: int,
+    sleep: Callable[[float], None],
+    now: Callable[[], float],
+) -> None:
+    """Wait for CI as `loop.require_ci` says.
+
+    `never`: do not wait. Otherwise, when the pull request has required checks (branch
+    protection), only those are waited for, so a failing optional check does not refuse the
+    merge. Without required checks, `always` waits for all checks, and `auto` does so only when
+    a workflow of the default branch runs on `pull_request` (the older rule, kept as a fallback).
+    """
+    mode = cfg.loop["require_ci"]
+    if mode == "never":
+        return
+    if _read_checks(cfg, number, required=True):
+        _wait_for_ci(cfg, number, sleep, now, required=True)
+    elif mode == "always" or _ci_expected(cfg, base):
+        _wait_for_ci(cfg, number, sleep, now)
 
 
 def merge(
@@ -276,8 +305,7 @@ def _merge(
         _check_item(cfg, wt, item_id)
         _check_commands(cfg, wt)
         _check_mergeable(cfg, int(pr["number"]), sleep)
-        if _ci_expected(cfg, base):
-            _wait_for_ci(cfg, int(pr["number"]), sleep, now)
+        _check_ci(cfg, base, int(pr["number"]), sleep, now)
     finally:
         solo_publish.cleanup(cfg, wt)
     method = str(cfg.loop.get("merge_method", "squash"))

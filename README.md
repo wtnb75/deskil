@@ -266,8 +266,12 @@ Nobody is asked anything. The loop stops, and reports what it merged and what fa
 
 `deskil solo merge` checks every condition itself and merges only if all hold: every acceptance condition except `(manual)`
 ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's),
-the pull request has no conflicts, and CI passes. CI is waited for when a workflow of the default branch runs on `pull_request`:
-`loop.ci_appear_timeout` seconds (default 120) for the first check to appear, `loop.ci_timeout` seconds (default 1800) to finish.
+the pull request has no conflicts, and CI passes. `loop.require_ci` decides how CI is handled: `auto` (default), `always` or `never`.
+When the pull request has required checks (branch protection), only those are waited for (`gh pr checks --required`), so a failing
+optional check does not refuse the merge. Without required checks, `auto` waits for all checks when a workflow of the default branch
+runs on `pull_request`, `always` waits for all checks anyway, and `never` does not wait at all (not even for required checks).
+The wait is `loop.ci_appear_timeout` seconds (default 120) for the first check to appear, `loop.ci_timeout` seconds (default 1800) to finish.
+CI that reports only through the status API is not read yet.
 A pull request that changes `.github/workflows/` or `.github/actions/` is refused unless `loop.allow_workflow_changes = true`.
 The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance
 conditions are self-reported by the AI: only build, test, lint and CI are verified mechanically. With branch protection that
