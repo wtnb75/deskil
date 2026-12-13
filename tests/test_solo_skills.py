@@ -178,7 +178,6 @@ def test_refine_ready_dropped_and_deferred_paths(tmp_path):
         *REFINE_HEAD,
         "record",
         "write_ready",
-        "record",
         "lint",
         "report",
     ]
@@ -194,21 +193,50 @@ def test_refine_none_found(tmp_path):
 
 
 @REFINE
-def test_refine_mixed_outcomes_are_recorded_one_by_one(tmp_path):
+def test_refine_two_items_go_through_options_each(tmp_path):
     out = path_of(
-        "refine", ["found", "ready", "dropped", "defer", "done", "ok"], tmp_path
+        "refine", ["found", "ready", "next", "dropped", "done", "ok"], tmp_path
     )
-    assert out[3:] == [
+    assert out == [
+        *REFINE_HEAD,
         "record",
         "write_ready",
+        "options",
         "record",
         "write_dropped",
-        "record",
-        "write_deferred",
-        "record",
         "lint",
         "report",
     ]
+
+
+@REFINE
+def test_refine_deferred_item_also_returns_to_options(tmp_path):
+    out = path_of("refine", ["found", "defer", "next", "ready", "done", "ok"], tmp_path)
+    assert out[3:] == [
+        "record",
+        "write_deferred",
+        "options",
+        "record",
+        "write_ready",
+        "lint",
+        "report",
+    ]
+
+
+@REFINE
+@pytest.mark.parametrize("state", ["write_ready", "write_dropped", "write_deferred"])
+def test_refine_write_states_say_what_next_and_done_mean(state):
+    import tomllib
+
+    data = tomllib.loads(flow_path("refine").read_text(encoding="utf-8"))
+    choices = {c["label"]: c for c in data["states"][state]["choices"]}
+    assert set(choices) == {"next", "done"}
+    assert choices["next"]["goto"] == "options" and choices["done"]["goto"] == "lint"
+    assert "at least one has not been recorded yet" in choices["next"]["when"]
+    assert "chosen items" in choices["next"]["when"]
+    assert "none is left that has not been recorded" in choices["done"]["when"]
+    record = {c["label"] for c in data["states"]["record"]["choices"]}
+    assert record == {"ready", "dropped", "defer"}
 
 
 @REFINE
@@ -221,8 +249,9 @@ def test_refine_lint_failures_end_in_report_fail(tmp_path):
 
 @REFINE
 def test_refine_record_limit_has_its_own_ending(tmp_path):
-    out = path_of("refine", ["found", *["ready"] * 200], tmp_path)
-    assert out.count("record") == 200 and out[-1] == "report_record_limit"
+    out = path_of("refine", ["found", *["ready", "next"] * 50], tmp_path)
+    assert out.count("options") == 50 and out.count("record") == 50
+    assert out[-1] == "report_record_limit"
 
 
 @REFINE

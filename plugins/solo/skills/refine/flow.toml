@@ -38,12 +38,14 @@ prompt = """For each item (one at a time when there are several) give two or thr
 and ask the user to choose: make it ready with the chosen approach, drop it, or keep it as todo with notes.
 Wait for the answer before you write anything. Tell the user what the acceptance criteria would be for the chosen approach."""
 goto = "record"
+max_visits = 50
+on_exceed = "report_record_limit"
 
 [states.record]
-prompt = """Record the outcome of the item the user decided on, then go on to the next one.
+prompt = """Record the outcome of the item the user decided on.
 Choose `ready`, `dropped` or `defer` right after the user's decision, before you write: the writing is done in the next state.
-Choose `done` when every chosen item has been recorded."""
-max_visits = 200
+The next item (if any) is discussed in `options` after the writing."""
+max_visits = 50
 on_exceed = "report_record_limit"
 
 [[states.record.choices]]
@@ -61,26 +63,48 @@ label = "defer"
 when = "The user decided to keep an item as todo with notes"
 goto = "write_deferred"
 
-[[states.record.choices]]
-label = "done"
-when = "Every chosen item has been recorded"
-goto = "lint"
-
 [states.write_ready]
 prompt = """In the item's body write the decision (the chosen approach and why, the rejected approaches in a line each) and a section
 with the exact heading `## Acceptance`: `- [ ]` lines that a test or a command can verify (name the test or the command output
 where you can). Start a condition that only a person on a real device can check with `(manual)`.
 Then run `deskil solo set <ID> status ready`. Leave the priority as it is."""
-goto = "record"
+
+[[states.write_ready.choices]]
+label = "next"
+when = "Among the chosen items of `pick`, at least one has not been recorded yet"
+goto = "options"
+
+[[states.write_ready.choices]]
+label = "done"
+when = "Among the chosen items of `pick`, none is left that has not been recorded"
+goto = "lint"
 
 [states.write_dropped]
 prompt = """Write the reason for dropping the item in its body, then run `deskil solo set <ID> status dropped`
 (this also writes `closed`)."""
-goto = "record"
+
+[[states.write_dropped.choices]]
+label = "next"
+when = "Among the chosen items of `pick`, at least one has not been recorded yet"
+goto = "options"
+
+[[states.write_dropped.choices]]
+label = "done"
+when = "Among the chosen items of `pick`, none is left that has not been recorded"
+goto = "lint"
 
 [states.write_deferred]
 prompt = """Write what was found and what is still undecided in the item's body. Leave its status as todo."""
-goto = "record"
+
+[[states.write_deferred.choices]]
+label = "next"
+when = "Among the chosen items of `pick`, at least one has not been recorded yet"
+goto = "options"
+
+[[states.write_deferred.choices]]
+label = "done"
+when = "Among the chosen items of `pick`, none is left that has not been recorded"
+goto = "lint"
 
 [states.lint]
 prompt = """Run `deskil solo lint`: exit code 0 and no output mean the backlog is clean."""
@@ -119,6 +143,6 @@ Do not claim that the items were recorded cleanly. The changes are uncommitted i
 end = true
 
 [states.report_record_limit]
-prompt = """Tell the user that the recording limit (200 steps) was reached, so some items may not be recorded.
+prompt = """Tell the user that the recording limit (50 items) was reached, so some items may not be recorded.
 Suggest running refine again for the rest. The changes made so far are uncommitted in the working tree."""
 end = true
