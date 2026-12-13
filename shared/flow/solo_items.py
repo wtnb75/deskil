@@ -149,15 +149,28 @@ def criteria(item: Item) -> list[Criterion]:
     return result
 
 
+ARCHIVE_DIR = "archive"
+
+
 def load_items(backlog_dir: Path, id_prefix: str) -> list[Item]:
-    """Every `<prefix>-NNN.md` directly in `backlog_dir`, by id. `rejected/` is not read."""
-    if not backlog_dir.is_dir():
-        return []
+    """Every `<prefix>-NNN.md` in `backlog_dir` and its `archive/`, by id. `rejected/` is not read."""
     name_re = re.compile(rf"^{re.escape(id_prefix)}-\d{{3,}}\.md$")
-    paths = [p for p in backlog_dir.iterdir() if p.is_file() and name_re.match(p.name)]
+    paths: list[Path] = []
+    for d in (backlog_dir, backlog_dir / ARCHIVE_DIR):
+        if d.is_dir():
+            paths += [p for p in d.iterdir() if p.is_file() and name_re.match(p.name)]
     paths.sort(key=lambda p: int(p.stem.rsplit("-", 1)[1]))
     # bytes, not read_text: universal newlines would hide CRLF and `set` would rewrite it
     return [parse_item(p, p.read_bytes().decode("utf-8")) for p in paths]
+
+
+def is_archived(item: Item) -> bool:
+    return item.path.parent.name == ARCHIVE_DIR
+
+
+def closed_date(item: Item) -> datetime.date | None:
+    value = item.meta.get("closed")
+    return value if isinstance(value, datetime.date) else None
 
 
 def find_item(items: list[Item], item_id: str) -> Item:

@@ -227,6 +227,7 @@ deskil solo show <ID>
 deskil solo stats
 deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
 deskil solo check <ID> <number>      # mark an acceptance criterion
+deskil solo archive [--older-than DAYS]   # move done / dropped items to <backlog_dir>/archive/ (still read by show, list --all, next-id, depends, lint; `set <ID> status todo` moves one back)
 deskil solo pending                  # unchecked (manual) criteria of done items
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)

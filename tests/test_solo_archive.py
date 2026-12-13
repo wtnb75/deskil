@@ -1,0 +1,93 @@
+"""`solo archive`: done and dropped items move to archive/ and stay visible."""
+
+import datetime
+from pathlib import Path
+
+import solo
+
+
+def make(root: Path, name: str, status: str, extra: str = "", sub: str = "") -> Path:
+    d = root / "docs" / "backlog" / sub
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    p.write_text(
+        f'+++\ntitle = "t"\nstatus = "{status}"\npriority = "P2"\n'
+        f"created = 2026-12-01\n{extra}+++\n\n## Acceptance\n- [ ] x\n",
+        encoding="utf-8",
+    )
+    return p
+
+
+def project(root: Path, monkeypatch) -> Path:
+    (root / ".solo").mkdir()
+    (root / ".solo" / "config.toml").write_text("", encoding="utf-8")
+    monkeypatch.chdir(root)
+    return root / "docs" / "backlog"
+
+
+def test_moves_only_done_and_dropped(tmp_path, monkeypatch, capsys):
+    bl = project(tmp_path, monkeypatch)
+    make(tmp_path, "B-001.md", "done", "closed = 2026-12-02\n")
+    make(tmp_path, "B-002.md", "dropped", "closed = 2026-12-02\n")
+    make(tmp_path, "B-003.md", "todo")
+    make(tmp_path, "B-004.md", "ready")
+    assert solo.main(["archive"]) == 0
+    assert "B-001, B-002" in capsys.readouterr().out
+    assert (bl / "archive" / "B-001.md").is_file()
+    assert (bl / "archive" / "B-002.md").is_file()
+    assert (bl / "B-003.md").is_file()
+    assert (bl / "B-004.md").is_file()
+    assert not (bl / "B-001.md").exists()
+
+
+def test_older_than_keeps_recent_items(tmp_path, monkeypatch):
+    bl = project(tmp_path, monkeypatch)
+    today = datetime.date.today()
+    old = (today - datetime.timedelta(days=30)).isoformat()
+    make(tmp_path, "B-001.md", "done", f"closed = {old}\n")
+    make(tmp_path, "B-002.md", "done", f"closed = {today.isoformat()}\n")
+    make(tmp_path, "B-003.md", "done")  # no closed date
+    assert solo.main(["archive", "--older-than", "7"]) == 0
+    assert (bl / "archive" / "B-001.md").is_file()
+    assert (bl / "B-002.md").is_file()
+    assert (bl / "B-003.md").is_file()
+
+
+def test_archived_items_stay_visible(tmp_path, monkeypatch, capsys):
+    bl = project(tmp_path, monkeypatch)
+    make(tmp_path, "B-001.md", "done", "closed = 2026-12-02\n")
+    make(tmp_path, "B-002.md", "ready", 'depends = ["B-001"]\n')
+    capsys.readouterr()
+    assert solo.main(["list", "--unblocked"]) == 0
+    assert "B-002" in capsys.readouterr().out
+    assert solo.main(["archive"]) == 0
+    assert not (bl / "B-001.md").exists()
+    capsys.readouterr()
+    assert solo.main(["show", "B-001"]) == 0
+    assert 'status = "done"' in capsys.readouterr().out
+    assert solo.main(["list", "--all"]) == 0
+    assert "B-001" in capsys.readouterr().out
+    assert solo.main(["list", "--unblocked"]) == 0
+    assert "B-002" in capsys.readouterr().out
+    assert solo.main(["next-id"]) == 0
+    assert capsys.readouterr().out.strip() == "B-003"
+    assert solo.main(["lint"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_set_todo_moves_back(tmp_path, monkeypatch):
+    bl = project(tmp_path, monkeypatch)
+    make(tmp_path, "B-001.md", "done", "closed = 2026-12-02\n")
+    assert solo.main(["archive"]) == 0
+    assert solo.main(["set", "B-001", "status", "todo"]) == 0
+    assert (bl / "B-001.md").is_file()
+    assert not (bl / "archive" / "B-001.md").exists()
+    assert 'status = "todo"' in (bl / "B-001.md").read_text()
+
+
+def test_set_other_key_keeps_archived(tmp_path, monkeypatch):
+    bl = project(tmp_path, monkeypatch)
+    make(tmp_path, "B-001.md", "done", "closed = 2026-12-02\n")
+    assert solo.main(["archive"]) == 0
+    assert solo.main(["set", "B-001", "priority", "P1"]) == 0
+    assert (bl / "archive" / "B-001.md").is_file()

@@ -37,7 +37,7 @@ def _refs(root: Path) -> list[str]:
 
 
 def remote_numbers(root: Path, backlog_dir: Path, id_prefix: str) -> set[int]:
-    """Numbers in the file names under the backlog directory (and `rejected/`) on origin.
+    """Numbers in the file names under the backlog directory (and `rejected/`, `archive/`) on origin.
 
     Looks at origin's default branch and `origin/solo/*`, `origin/docs/*`. Any git failure
     yields fewer numbers, never an exception.
@@ -49,7 +49,7 @@ def remote_numbers(root: Path, backlog_dir: Path, id_prefix: str) -> set[int]:
     name_re = re.compile(rf"^{re.escape(id_prefix)}-(\d+)\.md$")
     numbers: set[int] = set()
     for ref in _refs(root):
-        for sub in (rel, f"{rel}/rejected"):
+        for sub in (rel, f"{rel}/rejected", f"{rel}/archive"):
             names = _git(root, "ls-tree", "--name-only", ref, f"{sub}/")
             for name in names or []:
                 m = name_re.match(name.rsplit("/", 1)[-1])

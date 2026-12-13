@@ -133,7 +133,32 @@ def cmd_set(args: argparse.Namespace) -> int:
     it = solo_items.find_item(items, args.id)
     text = solo_items.set_field(it, args.key, args.value, datetime.date.today())
     _write(it.path, text)
+    if (
+        args.key == "status"
+        and args.value in ("todo", "ready")
+        and solo_items.is_archived(it)
+    ):
+        os.replace(it.path, it.path.parent.parent / it.path.name)  # back from archive/
     print(f"{it.id}: {args.key} set")
+    return 0
+
+
+def cmd_archive(args: argparse.Namespace) -> int:
+    cfg, items = _load(warn=False)
+    today = datetime.date.today()
+    moved = []
+    for it in items:
+        if solo_items.is_archived(it) or it.status not in ("done", "dropped"):
+            continue
+        if args.older_than is not None:
+            closed = solo_items.closed_date(it)
+            if closed is None or (today - closed).days < args.older_than:
+                continue
+        dest = cfg.backlog_dir / solo_items.ARCHIVE_DIR
+        dest.mkdir(exist_ok=True)
+        os.replace(it.path, dest / it.path.name)
+        moved.append(it.id)
+    print(f"archived: {', '.join(moved) if moved else 'none'}")
     return 0
 
 
@@ -364,7 +389,9 @@ def cmd_merge(args: argparse.Namespace) -> int:
 
 
 COMMANDS["merge"] = cmd_merge
-COMMANDS.update({"set": cmd_set, "check": cmd_check, "pending": cmd_pending})
+COMMANDS.update(
+    {"archive": cmd_archive, "set": cmd_set, "check": cmd_check, "pending": cmd_pending}
+)
 COMMANDS.update({"list": cmd_list, "show": cmd_show, "stats": cmd_stats})
 
 
@@ -385,6 +412,21 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("id")
     p.add_argument("key")
     p.add_argument("value")
+    p = sub.add_parser(
+        "archive",
+        help="move done and dropped items to <backlog_dir>/archive/",
+        description=(
+            "Move done and dropped items to archive/ under the backlog directory. "
+            "show, list --all, next-id, depends and lint still read archive/. "
+            "Setting an archived item to todo or ready moves it back."
+        ),
+    )
+    p.add_argument(
+        "--older-than",
+        type=int,
+        metavar="DAYS",
+        help="only items closed at least DAYS days ago",
+    )
     p = sub.add_parser("check", help="mark an acceptance criterion")
     p.add_argument("id")
     p.add_argument("number", type=int)

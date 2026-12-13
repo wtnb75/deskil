@@ -106,10 +106,13 @@ def lint(root: Path, config: Config, items: list[Item]) -> list[str]:
     ids = {i.id for i in items}
     name_re = re.compile(rf"^{re.escape(config.id_prefix)}-\d{{3,}}\.md$")
     if config.backlog_dir.is_dir():
-        for p in sorted(config.backlog_dir.glob(f"{config.id_prefix}-*.md")):
-            if not name_re.match(p.name):
-                rel = p.relative_to(root).as_posix()
-                out.append(f"{rel}: file name must look like {config.id_prefix}-NNN.md")
+        for base in (config.backlog_dir, config.backlog_dir / "archive"):
+            for p in sorted(base.glob(f"{config.id_prefix}-*.md")):
+                if not name_re.match(p.name):
+                    rel = p.relative_to(root).as_posix()
+                    out.append(
+                        f"{rel}: file name must look like {config.id_prefix}-NNN.md"
+                    )
     for item in items:
         out.extend(_lint_item(item, item.path.relative_to(root).as_posix(), ids))
     by_id = {i.id: i for i in items}

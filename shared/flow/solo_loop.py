@@ -143,10 +143,13 @@ def origin_items(cfg: Config) -> list[solo_items.Item]:
     default = solo_publish.default_branch(cfg.root)
     base = f"origin/{default}"
     rel = cfg.backlog_dir.relative_to(cfg.root).as_posix()
-    names = solo_publish.git(cfg.root, "ls-tree", "--name-only", base, f"{rel}/")
+    lines: list[str] = []
+    for sub in (rel, f"{rel}/{solo_items.ARCHIVE_DIR}"):
+        res = solo_publish.git(cfg.root, "ls-tree", "--name-only", base, f"{sub}/")
+        lines += res.stdout.decode().splitlines()
     items: list[solo_items.Item] = []
     prefix = cfg.id_prefix
-    for line in names.stdout.decode().splitlines():
+    for line in lines:
         name = line.rsplit("/", 1)[-1]
         if not (name.startswith(f"{prefix}-") and name.endswith(".md")):
             continue
