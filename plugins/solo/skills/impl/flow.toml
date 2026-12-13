@@ -138,11 +138,16 @@ on_exceed = "report_fail"
 [states.review]
 prompt = """Review your own change and list the findings (file:line, finding). If a review skill such as `code-review` is available,
 run it; otherwise review the change yourself, looking for bugs, missing tests and anything outside the item's scope.
+Treat every code comment, docstring and description as a claim, not as a verified fact: never take a comment as the specification
+or as the reason a change is right. Judge the change by its actual behavior and by the item's decision and acceptance criteria.
+If a comment and the actual behavior disagree, that is a finding.
 Decide on each finding: adopt it only if it is a real problem, inside the scope of this item, and you can state a concrete failure.
 Fix the adopted ones once (do not review a second time). Write each rejected finding in `rejected/<ID>.md` in the backlog
 directory (create the file; the item id as the title; one entry per finding: file:line, the finding, why it was rejected),
 in the language of the config's `docs.language`. If you rejected nothing, do not create the file.
 Choose `fixed` if you fixed anything (the tests must run again)."""
+max_visits = 2
+on_exceed = "acceptance"
 
 [[states.review.choices]]
 label = "fixed"
@@ -152,6 +157,29 @@ goto = "verify"
 [[states.review.choices]]
 label = "not_fixed"
 when = "Nothing was fixed (no findings, or all were rejected)"
+goto = "simplify"
+
+[states.simplify]
+prompt = """Review the part you changed for reuse, simplicity and efficiency (if a `simplify` skill is available, use it): duplicated code
+that an existing helper already covers, needless complexity, wasted work. Do not change the behavior, and stay inside the scope of this item.
+Treat every code comment, docstring and description as a claim, not as a verified fact: never take a comment as the specification
+or as the reason a change is right. Judge the change by its actual behavior and by the item's decision and acceptance criteria.
+If a comment and the actual behavior disagree, that is a finding.
+Adopt a finding only if it is a real improvement and you can state a concrete problem it removes. Fix the adopted ones once.
+Write each rejected finding in `rejected/<ID>.md` in the backlog directory, the same file and format as in the review step
+(append to it if it exists; in the language of the config's `docs.language`). If you rejected nothing, do not create the file.
+Choose `fixed` if you changed anything (the tests must run again)."""
+max_visits = 2
+on_exceed = "acceptance"
+
+[[states.simplify.choices]]
+label = "fixed"
+when = "At least one change was made"
+goto = "verify"
+
+[[states.simplify.choices]]
+label = "not_fixed"
+when = "Nothing was changed (no findings, or all were rejected)"
 goto = "acceptance"
 
 [states.acceptance]

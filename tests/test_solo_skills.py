@@ -241,24 +241,28 @@ IMPL_MIDDLE = [
     "implement",
     "verify",
     "review",
+    "simplify",
     "acceptance",
     "finish",
     "open_pr",
     "report",
     "done",
 ]
+IMPL_CLEAN = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed"]
 
 
 @IMPL
 def test_impl_happy_path(tmp_path):
-    out = path_of("impl", ["found", "clean", "ok", "ok", "pass", "not_fixed"], tmp_path)
+    out = path_of("impl", IMPL_CLEAN, tmp_path)
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
 
 
 @IMPL
 def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
     out = path_of(
-        "impl", ["found", "include", "ok", "ok", "pass", "not_fixed"], tmp_path
+        "impl",
+        ["found", "include", "ok", "ok", "pass", "not_fixed", "not_fixed"],
+        tmp_path,
     )
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
 
@@ -267,7 +271,7 @@ def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
 def test_impl_can_publish_first(tmp_path):
     out = path_of(
         "impl",
-        ["found", "publish_first", "ok", "ok", "ok", "pass", "not_fixed"],
+        ["found", "publish_first", "ok", "ok", "ok", "pass", "not_fixed", "not_fixed"],
         tmp_path,
     )
     assert out[:4] == ["pick", "check_unpublished", "publish_now", "plan"]
@@ -293,10 +297,54 @@ def test_impl_test_failures_end_in_report_fail(tmp_path):
 def test_impl_fixing_a_review_finding_verifies_again(tmp_path):
     out = path_of(
         "impl",
-        ["found", "clean", "ok", "ok", "pass", "fixed", "pass", "not_fixed"],
+        [
+            "found", "clean", "ok", "ok", "pass",
+            "fixed", "pass", "not_fixed", "not_fixed",
+        ],
+        tmp_path,
+    )  # fmt: skip
+    assert out.count("verify") == 2 and out[-1] == "done"
+
+
+@IMPL
+def test_impl_simplify_fix_verifies_again_before_going_on(tmp_path):
+    out = path_of(
+        "impl",
+        [
+            "found", "clean", "ok", "ok", "pass",
+            "not_fixed", "fixed", "pass", "not_fixed", "not_fixed",
+        ],
+        tmp_path,
+    )  # fmt: skip
+    i = out.index("simplify")
+    assert out[i : i + 3] == ["simplify", "verify", "review"]
+    assert out.count("verify") == 2 and out[-1] == "done"
+    assert out.index("acceptance") > out.index("verify", i)
+
+
+@IMPL
+def test_impl_review_reentry_is_capped_mechanically(tmp_path):
+    # Every review/simplify keeps fixing: the loop back to verify must stop by itself.
+    out = path_of(
+        "impl",
+        ["found", "clean", "ok", "ok", *(["pass", "fixed"] * 20)],
         tmp_path,
     )
-    assert out.count("verify") == 2 and out[-1] == "done"
+    assert out.count("review") <= 3 and out.count("simplify") <= 2
+    assert "acceptance" in out and out[-1] == "done"
+
+
+@IMPL
+def test_impl_review_prompts_do_not_trust_comments():
+    import tomllib
+
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    for sid in ("review", "simplify"):
+        prompt = states[sid]["prompt"]
+        assert "comment" in prompt and "claim" in prompt
+        assert "actual behavior" in prompt and "acceptance" in prompt
+        assert "rejected/<ID>.md" in prompt
+    assert states["review"]["choices"][1]["goto"] == "simplify"
 
 
 @IMPL
@@ -329,7 +377,7 @@ def test_impl_prepare_failure_ends_in_report_insufficient(tmp_path):
 
 @IMPL
 def test_impl_report_shows_the_next_command_that_ends_the_flow(tmp_path):
-    out = dry_run("impl", ["found", "clean", "ok", "ok", "pass", "not_fixed"], tmp_path)
+    out = dry_run("impl", IMPL_CLEAN, tmp_path)
     report = out[out.index("[report] (run: dry-run)") :]
     assert "After finishing the work, run:" in report.split("[done] (run")[0]
     assert out.rstrip().endswith("Flow complete.")
