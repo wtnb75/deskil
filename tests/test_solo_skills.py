@@ -665,6 +665,35 @@ def test_loop_skill_md_hands_over_the_plugin_root():
 
 
 @LOOP
+def test_loop_skill_md_says_to_hand_the_whole_step_text_unedited():
+    skill = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
+    assert "whole text of the step" in skill
+    assert "run id in its header" in skill
+    assert "`next` command at its end" in skill
+    assert "unedited" in skill
+    assert "summary" in skill and "cannot run" in skill
+
+
+@LOOP
+@pytest.mark.parametrize("state", ["implement", "update_wiki"])
+def test_loop_delegated_steps_expect_the_whole_text_and_the_subagent_runs_next(state):
+    text = flow_path("loop").read_text(encoding="utf-8")
+    start = text.index(f"[states.{state}]")
+    nxt = text.find("\n[", start + 1)
+    body = text[start : nxt if nxt != -1 else len(text)]
+    assert "whole text of this step" in body
+    assert "the subagent itself runs the `next` command" in body
+
+
+@pytest.mark.parametrize("skill", PRESENT)
+def test_skills_that_delegate_carry_the_whole_text_note(skill):
+    if "delegate" not in flow_path(skill).read_text(encoding="utf-8"):
+        pytest.skip("no delegate")
+    skill_md = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "whole text of the step" in skill_md
+
+
+@LOOP
 def test_loop_fail_step_does_not_put_the_reason_in_a_shell_string():
     text = flow_path("loop").read_text(encoding="utf-8")
     assert "--reason-file" in text

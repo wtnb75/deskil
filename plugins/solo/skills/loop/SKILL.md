@@ -8,7 +8,7 @@ Before anything else, run `deskil --version` and `deskil solo --version`, and st
 
 This skill runs without anyone to answer: never ask the user anything while it runs. It merges pull requests, so it needs the permissions listed by the `init` skill (`deskil solo`, `deskil flow`, and the project's own build, test and lint commands), and it must not be given permission to run `gh pr merge`, to push to the default branch, or any git or gh wildcard.
 
-In the steps, `<plugin root>` means `${CLAUDE_PLUGIN_ROOT}` (this plugin's directory). When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file.
+In the steps, `<plugin root>` means `${CLAUDE_PLUGIN_ROOT}` (this plugin's directory). When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file. Hand the subagent the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result.
 
 Run this skill as a step-by-step flow.
 
