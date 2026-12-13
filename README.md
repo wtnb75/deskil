@@ -227,6 +227,7 @@ The `deskil solo` command (update `deskil` first; `deskil solo --version` succee
 
 ```
 deskil solo next-id                  # next free id; also looks at origin branches
+deskil solo new --title T [--priority P2] [--depends B-1,B-2]  # create <ID>.md (todo) with the next id, never overwriting a file, and print the id; the body is a template in docs.language, written afterwards with Edit
 deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all] [--quiet]
 deskil solo show <ID>
 deskil solo browse [--status S]      # pick a title with fzf, read the item with treemd (else less, else plain); todo / ready by default; without fzf it prints `list` and exits non-zero
