@@ -199,7 +199,7 @@ The file defaults to `docs/BACKLOG.md`, searched upward from the working directo
 language or layout. Run the `init` skill once in a project. It writes `.solo/config.toml` (how to build,
 test and lint; an optional container) and migrates an existing backlog into one file per item under
 `docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
-`## Acceptance`). The wiki skill comes in a later stage.
+`## Acceptance`).
 
 Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 
@@ -212,6 +212,7 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
 | `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
 | `loop` | Implement and merge ready items one after another without asking anyone (see [The loop](#the-loop)). |
+| `wiki` | Keep the README short and put the detailed documentation in the project's GitHub wiki (see [The wiki](#the-wiki)). |
 
 `init`, `idea`, `prio`, `refine` and `triage` leave their changes uncommitted in the working tree. Run
 `deskil solo publish` to carry them to the default branch.
@@ -239,6 +240,7 @@ deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (
 deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
 deskil solo loop start | next | fail <ID> --reason T | report   # the loop's run record and decisions
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
+deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F | diff | push | enabled   # the project's wiki
 ```
 
 `publish` does not switch your branch or touch other uncommitted work: it builds the change in a temporary
@@ -281,6 +283,24 @@ The flows do their git and gh work through `deskil solo` (which checks the argum
 are only `deskil solo:*`, `deskil flow:*`, your build, test and lint commands and `Agent`: no rule for `git` or `gh`, and none
 for `gh pr merge`. Allow-rules are not a security boundary, so set branch protection on the default branch (no direct pushes, no force
 pushes; do not require reviews). The loop merges pull requests in your repository.
+
+### The wiki
+
+The `wiki` skill keeps the README as the entrance (the concept, how to install, a short way to use it) and writes the detailed
+documentation to the project's GitHub wiki: `Home`, `Usage-*`, `Reference-*`, `Internals-*` and `_Sidebar`. The wiki is a separate git
+repository (`<origin>.wiki.git`, or `[wiki] remote = "..."`), cloned into `.solo/cache/wiki/` by `deskil solo wiki sync`.
+
+- A wiki exists only after its first page was created in the web UI (the repository's Wiki tab, "Create the first page"): the skill
+  stops with that instruction when there is none. Wikis of private repositories need a GitHub Pro, Team or Enterprise plan.
+- The pages that solo manages start with `<!-- solo:managed -->`. A page without it was written by a person and is never changed or
+  deleted. The first page that the web UI creates (`Home`) is such a page: the skill asks before it takes it over (`deskil solo wiki adopt`).
+- Link pages with `[text](wiki:Page-Name)`; `deskil solo wiki commit` turns that into the real address and refuses a link to a page that
+  does not exist, a page name outside the list above, a symlink, and text that looks like a token or a private key.
+- The commit records the source commit the pages describe (`.solo-baseline` in the wiki); the next run changes only the pages that the
+  files changed since then affect.
+- Pages are public as soon as they are pushed (in a public repository). A manual run shows the diff and asks before it pushes; with
+  `[loop] update_wiki = true` the loop updates the wiki when it ends and pushes without asking (never for the first run: that needs a person).
+  `impl` never touches the wiki.
 
 ## Development
 

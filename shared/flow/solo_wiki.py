@@ -12,7 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import solo_publish
-from solo_config import CONFIG_PATH, Config, SoloError, read_cache_text
+from solo_config import (
+    CONFIG_PATH,
+    Config,
+    SoloError,
+    has_secret,
+    read_cache_text,
+)
 
 MARKER = "<!-- solo:managed -->"
 BASELINE_FILE = ".solo-baseline"
@@ -198,22 +204,12 @@ PAGE_RE = re.compile(
     r"^(Home|Usage-[A-Za-z0-9._-]+|Reference-[A-Za-z0-9._-]+|Internals-[A-Za-z0-9._-]+|_Sidebar)\.md$"
 )
 LINK_RE = re.compile(r"\]\(wiki:([A-Za-z0-9._-]+)\)")
-SECRET_RES = [
-    re.compile(p)
-    for p in (
-        r"gh[pousr]_[A-Za-z0-9]{20,}",
-        r"github_pat_[A-Za-z0-9_]{20,}",
-        r"AKIA[0-9A-Z]{16}",
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-        r"xox[abprs]-[A-Za-z0-9-]{10,}",
-    )
-]
 
 
 def _changes(cfg: Config) -> list[tuple[str, str]]:
     """`(status, path)` of what differs from the last commit in the wiki clone."""
     out = _wgit(
-        cfg, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+        cfg, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"
     ).stdout.decode("utf-8", errors="surrogateescape")
     entries = out.split("\0")
     changes = []
@@ -224,8 +220,6 @@ def _changes(cfg: Config) -> list[tuple[str, str]]:
         if len(entry) < 4:
             continue
         xy, path = entry[:2], entry[3:]
-        if xy[0] in "RC":
-            i += 1
         changes.append((xy, path))
     return changes
 
@@ -252,6 +246,8 @@ def check_pages(cfg: Config) -> list[str]:
     existing = {p.stem for p in root.glob("*.md") if p.is_file() and not p.is_symlink()}
     for xy, path in _changes(cfg):
         if path == BASELINE_FILE:
+            if (root / path).is_symlink():
+                problems.append(f"{path}: a symlink is not allowed")
             continue
         if not PAGE_RE.match(path):
             problems.append(
@@ -277,7 +273,7 @@ def check_pages(cfg: Config) -> list[str]:
         text = target.read_text(encoding="utf-8", errors="replace")
         if not _is_managed_text(text):
             problems.append(f"{path}: the page must start with the mark {MARKER}")
-        if any(rx.search(text) for rx in SECRET_RES):
+        if has_secret(text):
             problems.append(
                 f"{path}: the text looks like a secret (a token or a private key)"
             )
@@ -324,7 +320,9 @@ def commit(cfg: Config, message_file: Path) -> str:
         .stdout.decode()
         .strip()
     )
-    (wiki_dir(cfg) / BASELINE_FILE).write_text(head + "\n", encoding="utf-8")
+    baseline_file = wiki_dir(cfg) / BASELINE_FILE
+    baseline_file.unlink(missing_ok=True)  # never write through a link
+    baseline_file.write_text(head + "\n", encoding="utf-8")
     _wgit(cfg, "add", "-A")
     solo_publish.git(
         wiki_dir(cfg), "commit", "-q", "-F", "-", input=message.encode("utf-8")
@@ -370,6 +368,82 @@ def diff_text(cfg: Config, limit: int = 20000) -> str:
     return text
 
 
+def _raw_changes(cfg: Config, sha: str) -> list[tuple[str, str, str, str, str]]:
+    """`(old_mode, new_mode, old_blob, new_blob, status, path)` of one commit against its parent."""
+    out = _wgit(
+        cfg, "diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", sha
+    ).stdout
+    parts = out.decode("utf-8", errors="surrogateescape").split("\0")
+    rows = []
+    for meta, path in zip(parts[0::2], parts[1::2], strict=False):
+        fields = meta.lstrip(":").split()
+        rows.append((fields[0], fields[1], fields[2], fields[3], fields[4][0], path))
+    return rows
+
+
+def _blob_text(cfg: Config, blob: str) -> str:
+    return _wgit(cfg, "cat-file", "-p", blob).stdout.decode("utf-8", errors="replace")
+
+
+def verify_unpushed(cfg: Config) -> None:
+    """Check every commit that `push` would publish, not only the one `commit` made.
+
+    A commit in the clone could come from anywhere; what is published must follow the same
+    rules `commit` enforces: allowed page names, no symlinks, a managed mark on every page,
+    no change to a manual page (except the commit of `adopt`), no secrets in text or messages.
+    """
+    branch = _branch(cfg)
+    shas = (
+        _wgit(cfg, "rev-list", "--reverse", f"origin/{branch}..HEAD")
+        .stdout.decode()
+        .split()
+    )
+    problems: list[str] = []
+    for sha in shas:
+        subject = _wgit(cfg, "log", "-1", "--format=%s", sha).stdout.decode().strip()
+        message = _wgit(cfg, "log", "-1", "--format=%B", sha).stdout.decode()
+        if has_secret(message):
+            problems.append(f"{sha[:7]}: the commit message looks like a secret")
+        rows = _raw_changes(cfg, sha)
+        for old_mode, new_mode, old_blob, new_blob, status, path in rows:
+            where = f"{sha[:7]} {path}"
+            if path == BASELINE_FILE:
+                if new_mode == "120000":
+                    problems.append(f"{where}: a symlink is not allowed")
+                continue
+            if not PAGE_RE.match(path):
+                problems.append(f"{where}: not an allowed page name")
+                continue
+            if new_mode == "120000":
+                problems.append(f"{where}: a symlink cannot be a page")
+                continue
+            old = _blob_text(cfg, old_blob) if status in "MD" else ""
+            new = _blob_text(cfg, new_blob) if status in "AM" else ""
+            if status in "MD" and not _is_managed_text(old):
+                adopting = (
+                    subject == f"solo: adopt {path.removesuffix('.md')}"
+                    and len(rows) == 1
+                    and status == "M"
+                    and new == f"{MARKER}\n{old}"
+                )
+                if not adopting:
+                    problems.append(
+                        f"{where}: a manual page (no {MARKER} mark) was changed or deleted"
+                    )
+                    continue
+            if status in "AM":
+                if not _is_managed_text(new):
+                    problems.append(
+                        f"{where}: the page does not start with the mark {MARKER}"
+                    )
+                if has_secret(new):
+                    problems.append(f"{where}: the text looks like a secret")
+    if problems:
+        raise SoloError(
+            "refusing to push commits that were not checked: " + "; ".join(problems[:5])
+        )
+
+
 def push(cfg: Config) -> str:
     """Publish the new commits of the clone to the wiki's default branch (never forced)."""
     branch = _branch(cfg)
@@ -380,5 +454,6 @@ def push(cfg: Config) -> str:
     )
     if ahead in ("", "0"):
         raise SoloError("nothing to push: the wiki is up to date")
+    verify_unpushed(cfg)
     _wgit(cfg, "push", "origin", f"HEAD:refs/heads/{branch}")
     return f"{branch} ({ahead} commit(s))"

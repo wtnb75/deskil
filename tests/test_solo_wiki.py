@@ -429,3 +429,91 @@ def test_cli_commit_adopt_diff_push(ready, monkeypatch, capsys):
     assert solo.main(["wiki", "push"]) == 0
     assert capsys.readouterr().out.startswith("pushed: ")
     assert "new" in git(ready.wiki.bare, "show", "master:Usage-Basics.md")
+
+
+# --- found by the security review of this stage ---
+
+
+def test_a_renamed_manual_page_cannot_be_deleted_through_a_rename(ready):
+    git(ready.dir, "mv", "Home.md", "Usage-Moved.md")  # staged rename of a manual page
+    (ready.dir / "Usage-Moved.md").write_text(f"{MARK}\ntaken\n", encoding="utf-8")
+    refused(ready, "manual page")
+
+
+def test_a_symlinked_baseline_file_is_never_written_through(ready, tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me\n", encoding="utf-8")
+    (ready.dir / ".solo-baseline").symlink_to(victim)
+    write_page(ready, "Usage-Basics", f"{MARK}\nnew\n")
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sw.commit(ready.cfg, message(ready))
+    assert victim.read_text(encoding="utf-8") == "keep me\n"
+
+
+def commit_directly(ready, files, message_="sneaky"):
+    """Commit in the wiki clone without `deskil solo wiki commit` (bypassing its checks)."""
+    for name, text in files.items():
+        target = ready.dir / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    git(ready.dir, "add", "-A")
+    git(ready.dir, "commit", "-qm", message_)
+
+
+def test_push_refuses_commits_that_were_not_checked_by_commit(ready):
+    commit_directly(ready, {"Home.md": "taken over without asking\n"})
+    with pytest.raises(sc.SoloError, match="manual page"):
+        sw.push(ready.cfg)
+    assert "taken over" not in git(ready.wiki.bare, "show", "master:Home.md")
+
+
+@pytest.mark.parametrize(
+    ("files", "match"),
+    [
+        ({"Notes.md": f"{MARK}\nx\n"}, "not an allowed"),
+        ({"Usage-New.md": "no mark\n"}, "mark"),
+        ({"Usage-New.md": f"{MARK}\ntoken " + "ghp_" + "a" * 36 + "\n"}, "secret"),
+    ],
+)
+def test_push_checks_every_commit_it_would_publish(ready, files, match):
+    commit_directly(ready, files)
+    with pytest.raises(sc.SoloError, match=match):
+        sw.push(ready.cfg)
+
+
+def test_push_refuses_a_symlink_that_was_committed(ready, tmp_path):
+    target = tmp_path / "secret.txt"
+    target.write_text("TOP SECRET\n", encoding="utf-8")
+    (ready.dir / "Usage-Link.md").symlink_to(target)
+    git(ready.dir, "add", "-A")
+    git(ready.dir, "commit", "-qm", "link")
+    with pytest.raises(sc.SoloError, match="symlink"):
+        sw.push(ready.cfg)
+
+
+def test_push_accepts_what_adopt_and_commit_produced(ready):
+    sw.adopt(ready.cfg, "Home")
+    write_page(ready, "Home", f"{MARK}\nnew home\n")
+    sw.commit(ready.cfg, message(ready))
+    sw.push(ready.cfg)
+    assert "new home" in git(ready.wiki.bare, "show", "master:Home.md")
+
+
+def test_the_commit_message_is_checked_for_secrets(ready):
+    write_page(ready, "Usage-Basics", f"{MARK}\nnew\n")
+    for text in ("ghp_" + "a" * 36 + "\n", "see https://user:pass@example.com/x\n"):
+        with pytest.raises(sc.SoloError, match="secret"):
+            sw.commit(ready.cfg, message(ready, text))
+
+
+def test_the_message_file_must_sit_directly_in_the_cache(ready):
+    write_page(ready, "Usage-Basics", f"{MARK}\nnew\n")
+    inside_wiki = ready.dir / "msg.txt"
+    inside_wiki.write_text("x\n", encoding="utf-8")
+    nested = ready.repo.work / ".solo/cache/sub/msg.txt"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("x\n", encoding="utf-8")
+    git_config = ready.dir / ".git" / "config"
+    for bad in (inside_wiki, nested, git_config):
+        with pytest.raises(sc.SoloError, match=r"directly in \.solo/cache"):
+            sw.commit(ready.cfg, bad)

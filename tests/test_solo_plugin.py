@@ -177,3 +177,24 @@ def test_loop_ideas_are_in_the_backlog():
 def test_init_ignores_flow_run_state_too():
     text = FLOW.read_text(encoding="utf-8")
     assert ".flow/" in text and ".solo/cache/" in text
+
+
+def test_readme_documents_wiki():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for needle in (
+        "deskil solo wiki",
+        "solo:managed",
+        "update_wiki",
+        "[wiki]",
+        "Pro, Team or Enterprise",
+        "first page",
+        "wiki:Page-Name",
+        "`wiki`",
+    ):
+        assert needle in readme, needle
+
+
+def test_init_asks_about_the_wiki_settings():
+    text = FLOW.read_text(encoding="utf-8")
+    assert "wiki" in text.lower() and "loop table" in text
+    assert "wiki table" in text.lower()
