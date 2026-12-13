@@ -153,13 +153,10 @@ def cmd_show(args: argparse.Namespace) -> int:
 
 
 def cmd_browse(args: argparse.Namespace) -> int:
-    """Pick an item title with fzf, then show the item with treemd, less or plain output."""
-    _, items = _load()
-    statuses = set(args.status or ["todo", "ready"])
-    rows = sorted(
-        (i for i in items if i.status in statuses),
-        key=lambda i: (i.priority or "~", i.id),
-    )
+    """Pick an item title with fzf and show it with treemd or less, then pick again.
+
+    The loop ends when nothing is picked, or when no viewer exists (plain output).
+    """
     fzf = shutil.which("fzf")
     if fzf is None:
         sys.stderr.write(
@@ -177,29 +174,41 @@ def cmd_browse(args: argparse.Namespace) -> int:
             )
         )
         return 1
-    lines = "".join(
-        f"{i.id}\t{i.status}\t{i.priority or '-'}\t{i.title}\n" for i in rows
-    )
-    try:
-        picked = subprocess.run(
-            [fzf, "--delimiter", "\t", "--with-nth", "1,3,4", "--prompt", "backlog> "],
-            input=lines,
-            stdout=subprocess.PIPE,
-            text=True,
-            check=False,
+    statuses = set(args.status or ["todo", "ready"])
+    last = ""
+    while True:
+        _, items = _load()  # reread on every round, so new items show up
+        rows = sorted(
+            (i for i in items if i.status in statuses),
+            key=lambda i: (i.priority or "~", i.id),
         )
-    except OSError as exc:
-        raise SoloError(f"cannot run fzf: {exc}") from exc
-    choice = picked.stdout.strip().split("\t")[0] if picked.returncode == 0 else ""
-    if not choice:
-        return 0  # cancelled, or no match
-    path = solo_items.find_item(items, choice).path
-    for viewer in ("treemd", "less"):
-        found = shutil.which(viewer)
-        if found:
-            return subprocess.run([found, str(path)], check=False).returncode
-    sys.stdout.write(path.read_text(encoding="utf-8"))
-    return 0
+        lines = "".join(
+            f"{i.id}\t{i.status}\t{i.priority or '-'}\t{i.title}\n" for i in rows
+        )
+        cmd = [fzf, "--delimiter", "\t", "--with-nth", "1,3,4", "--prompt", "backlog> "]
+        ids = [i.id for i in rows]
+        if last in ids:
+            # put the cursor back on the item shown last (pos is 1-based)
+            cmd += ["--bind", f"load:pos({ids.index(last) + 1})"]
+        try:
+            picked = subprocess.run(
+                cmd, input=lines, stdout=subprocess.PIPE, text=True, check=False
+            )
+        except OSError as exc:
+            raise SoloError(f"cannot run fzf: {exc}") from exc
+        choice = picked.stdout.strip().split("\t")[0] if picked.returncode == 0 else ""
+        if not choice:
+            return 0  # cancelled, or no match
+        path = solo_items.find_item(items, choice).path
+        for viewer in ("treemd", "less"):
+            found = shutil.which(viewer)
+            if found:
+                subprocess.run([found, str(path)], check=False)
+                break
+        else:
+            sys.stdout.write(path.read_text(encoding="utf-8"))
+            return 0  # plain output would scroll away on return
+        last = choice
 
 
 def cmd_board(args: argparse.Namespace) -> int:
@@ -608,7 +617,8 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="pick an item title with fzf and read it (treemd, less or plain)",
         description=(
             "Pick an item from a list of titles with fzf and show it with treemd "
-            "(or less, or plain output). Todo and ready items by default, ordered "
+            "(or less, or plain output), then returns to fzf until nothing is picked "
+            "(plain output ends after one item). Todo and ready items by default, ordered "
             "by priority and id. Without fzf it prints `list` and exits non-zero."
         ),
     )
