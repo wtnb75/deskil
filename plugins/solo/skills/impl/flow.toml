@@ -20,7 +20,7 @@ always = [
 [states.pick]
 prompt = """Mode: {{arg.mode}}. Item argument: `{{arg.item}}`.
 In `loop` mode the item is `{{arg.item}}` (the loop checked that it is ready): choose `found` at once. Its current text is read
-later, on the work branch. Never ask anything in loop mode.
+later, in the plan step. Never ask anything in loop mode.
 In `interactive` mode: if the user named an item, use it. Otherwise run `deskil solo list --status ready --unblocked` and take the first one
 (highest priority). Run `deskil solo show <ID>` and read its decision and its `## Acceptance` section: they are what to implement
 and how it is judged. The item must be ready and not blocked."""
@@ -46,12 +46,12 @@ do not touch them, and do not carry them."""
 [[states.check_unpublished.choices]]
 label = "clean"
 when = "There are no uncommitted backlog changes"
-goto = "prepare"
+goto = "plan"
 
 [[states.check_unpublished.choices]]
 label = "include"
 when = "There are uncommitted backlog changes and the user wants them in this item's pull request"
-goto = "prepare"
+goto = "plan"
 
 [[states.check_unpublished.choices]]
 label = "publish_first"
@@ -65,25 +65,18 @@ and prints the result. Exit code 3 means a conflict (the same id was added elsew
 [[states.publish_now.choices]]
 label = "ok"
 when = "publish exited 0"
-goto = "prepare"
+goto = "plan"
 
 [[states.publish_now.choices]]
 label = "failed"
 when = "publish exited non-zero"
 goto = "report_stopped"
 
-[states.prepare]
-prompt = """Run `deskil solo branch <ID>`. It fetches origin, cuts the work branch `solo/<ID>` from the default branch of origin (not from
-the local one, without tracking), takes `solo/<ID>-2`, `-3`, ... when `solo/<ID>` already exists, and prints `branch: <name>`.
-Changes that you chose to carry (`include`) stay in the working tree through the switch. If the command fails (for example the default
-branch cannot be found): in interactive mode stop and tell the user; in loop mode go on to the next step and choose `insufficient`
-there with the reason "cannot start: <what failed>"."""
-goto = "plan"
-
 [states.plan]
-prompt = """Now that you are on the work branch, run `deskil solo show {{arg.item}}` (in interactive mode: `deskil solo show <ID>`)
-and read the item again: this is its current version, with its decision and its `## Acceptance` section.
-If the decision or the acceptance criteria are not enough to implement the item (or an earlier step failed in loop mode),
+prompt = """Run `deskil solo show {{arg.item}}` (in interactive mode: `deskil solo show <ID>`) and read the item: this is its current version,
+with its decision and its `## Acceptance` section. You are still on the default branch: change no file in this step and cut no branch
+(the next step does it, so that an insufficient item leaves no branch behind).
+If the decision or the acceptance criteria are not enough to implement the item,
 the specification is insufficient: in interactive mode ask the user, wait for the answer, and go on with `ok` once it is clear;
 in loop mode never ask, choose `insufficient` and give the reason.
 Otherwise turn the decision into a plan. Count the files the change touches, leaving out tests and documents:
@@ -93,11 +86,28 @@ Otherwise turn the decision into a plan. Count the files the change touches, lea
 [[states.plan.choices]]
 label = "ok"
 when = "The specification is enough and the plan is ready"
-goto = "implement"
+goto = "prepare"
 
 [[states.plan.choices]]
 label = "insufficient"
-when = "In loop mode only: the decision or the acceptance criteria are not enough to implement the item, or the work could not start"
+when = "In loop mode only: the decision or the acceptance criteria are not enough to implement the item"
+goto = "report_insufficient"
+
+[states.prepare]
+prompt = """Run `deskil solo branch {{arg.item}}` (in interactive mode: `deskil solo branch <ID>`). It fetches origin, cuts the work branch
+`solo/<ID>` from the default branch of origin (not from the local one, without tracking), takes `solo/<ID>-2`, `-3`, ... when
+`solo/<ID>` already exists, and prints `branch: <name>`. Changes that you chose to carry (`include`) stay in the working tree through
+the switch. The plan is ready, so from here on you are on the work branch. If the command fails (for example the default branch cannot
+be found): in interactive mode stop and tell the user; in loop mode choose `failed` with the reason "cannot start: <what failed>"."""
+
+[[states.prepare.choices]]
+label = "ok"
+when = "The work branch was cut"
+goto = "implement"
+
+[[states.prepare.choices]]
+label = "failed"
+when = "The command failed and the work could not start"
 goto = "report_insufficient"
 
 [states.implement]
@@ -174,7 +184,11 @@ goto = "report"
 prompt = """Report the PR URL, what was implemented, the evidence for the marked conditions, and the `(manual)` conditions
 that are still open. Say clearly that the pull request is not merged, and that you stay on the work branch so that follow-up
 fixes can be committed to it.
-In `loop` mode the last line of your reply is exactly `PR: <url>` (the pull request's URL) and nothing follows it."""
+Then run the `next` command shown below: it ends the flow."""
+goto = "done"
+
+[states.done]
+prompt = """In `loop` mode the last line of your reply is exactly `PR: <url>` (the pull request's URL) and nothing follows it."""
 end = true
 
 [states.report_none]
