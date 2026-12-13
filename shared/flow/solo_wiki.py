@@ -203,6 +203,7 @@ def list_pages(cfg: Config) -> list[tuple[str, bool]]:
 PAGE_RE = re.compile(
     r"^(Home|Usage-[A-Za-z0-9._-]+|Reference-[A-Za-z0-9._-]+|Internals-[A-Za-z0-9._-]+|_Sidebar)\.md$"
 )
+BASELINE_RE = re.compile(r"^[0-9a-f]{40,64}\n?$")
 LINK_RE = re.compile(r"\]\(wiki:([A-Za-z0-9._-]+)\)")
 
 
@@ -393,12 +394,21 @@ def verify_unpushed(cfg: Config) -> None:
     no change to a manual page (except the commit of `adopt`), no secrets in text or messages.
     """
     branch = _branch(cfg)
-    shas = (
-        _wgit(cfg, "rev-list", "--reverse", f"origin/{branch}..HEAD")
-        .stdout.decode()
-        .split()
-    )
+    rng = f"origin/{branch}..HEAD"
+    shas = _wgit(cfg, "rev-list", "--reverse", rng).stdout.decode().split()
     problems: list[str] = []
+    # `diff-tree` shows nothing for a merge commit and has no parent to compare a root commit
+    # with, so neither can be checked commit by commit: only plain commits are published.
+    for flag, what in (
+        ("--min-parents=2", "merge commit"),
+        ("--max-parents=0", "root commit"),
+    ):
+        odd = _wgit(cfg, "rev-list", flag, rng).stdout.decode().split()
+        problems += [f"{sha[:7]}: a {what} cannot be published" for sha in odd]
+    if problems:
+        raise SoloError(
+            "refusing to push commits that were not checked: " + "; ".join(problems[:5])
+        )
     for sha in shas:
         subject = _wgit(cfg, "log", "-1", "--format=%s", sha).stdout.decode().strip()
         message = _wgit(cfg, "log", "-1", "--format=%B", sha).stdout.decode()
@@ -410,6 +420,10 @@ def verify_unpushed(cfg: Config) -> None:
             if path == BASELINE_FILE:
                 if new_mode == "120000":
                     problems.append(f"{where}: a symlink is not allowed")
+                elif status in "AM" and not BASELINE_RE.match(
+                    _blob_text(cfg, new_blob)
+                ):
+                    problems.append(f"{where}: the baseline must be one commit id")
                 continue
             if not PAGE_RE.match(path):
                 problems.append(f"{where}: not an allowed page name")

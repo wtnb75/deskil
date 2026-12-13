@@ -517,3 +517,33 @@ def test_the_message_file_must_sit_directly_in_the_cache(ready):
     for bad in (inside_wiki, nested, git_config):
         with pytest.raises(sc.SoloError, match=r"directly in \.solo/cache"):
             sw.commit(ready.cfg, bad)
+
+
+def test_push_refuses_a_merge_commit(ready):
+    git(ready.dir, "switch", "-q", "-c", "side")
+    commit_directly(ready, {"Home.md": "taken over on a side branch\n"})
+    git(ready.dir, "switch", "-q", "master")
+    write_page(ready, "Usage-Basics", f"{MARK}\nmine\n")
+    sw.commit(ready.cfg, message(ready))
+    git(ready.dir, "merge", "-q", "--no-ff", "-m", "merge", "side", "-X", "theirs")
+    with pytest.raises(sc.SoloError, match="merge commit"):
+        sw.push(ready.cfg)
+    assert "taken over" not in git(ready.wiki.bare, "show", "master:Home.md")
+
+
+def test_push_refuses_a_root_commit(ready):
+    git(ready.dir, "switch", "-q", "--orphan", "unrelated")
+    (ready.dir / "Usage-Other.md").write_text(f"{MARK}\nx\n", encoding="utf-8")
+    git(ready.dir, "add", "-A")
+    git(ready.dir, "commit", "-qm", "unrelated history")
+    with pytest.raises(sc.SoloError, match="root commit"):
+        sw.push(ready.cfg)
+
+
+@pytest.mark.parametrize(
+    "content", ["not a commit id\n", "ghp_" + "a" * 36 + "\n", "abc123\n"]
+)
+def test_push_checks_what_the_baseline_file_holds(ready, content):
+    commit_directly(ready, {".solo-baseline": content})
+    with pytest.raises(sc.SoloError, match="baseline"):
+        sw.push(ready.cfg)
