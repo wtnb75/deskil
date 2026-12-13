@@ -20,6 +20,26 @@ def config_lint(root: Path) -> list[str]:
     return [f"{CONFIG_PATH.as_posix()}: {m}" for m in config_problems(root)]
 
 
+def _glob_matches(root: Path, pattern: str) -> bool:
+    """Whether a glob (relative to the project root) hits at least one file or directory."""
+    pat = pattern.rstrip("/")
+    if not pat or Path(pat).is_absolute() or ".." in Path(pat).parts:
+        return False
+    try:
+        return next(root.glob(pat), None) is not None
+    except (ValueError, NotImplementedError, OSError):
+        return False
+
+
+def sensitive_paths_lint(root: Path, config: Config) -> list[str]:
+    """A warning for each `[security] sensitive_paths` glob that matches nothing."""
+    return [
+        f"{CONFIG_PATH.as_posix()}: security.sensitive_paths: no file matches {g!r}"
+        for g in config.sensitive_paths
+        if not _glob_matches(root, g)
+    ]
+
+
 def _cycles(graph: dict[str, list[str]]) -> list[list[str]]:
     """Each dependency cycle once, as the list of its members."""
     found: list[list[str]] = []
@@ -103,6 +123,7 @@ def _lint_item(item: Item, rel: str, ids: set[str]) -> list[str]:
 def lint(root: Path, config: Config, items: list[Item]) -> list[str]:
     """Problems as `<path>:<line>: <message>`, paths relative to `root`."""
     out = config_lint(root)
+    out.extend(sensitive_paths_lint(root, config))
     ids = {i.id for i in items}
     name_re = re.compile(rf"^{re.escape(config.id_prefix)}-\d{{3,}}\.md$")
     if config.backlog_dir.is_dir():

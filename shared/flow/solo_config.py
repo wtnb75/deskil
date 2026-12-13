@@ -38,6 +38,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "commands": set(COMMAND_NAMES),
     "loop": set(LOOP_DEFAULTS),
     "wiki": {"remote"},
+    "security": {"sensitive_paths"},
 }
 
 
@@ -62,6 +63,7 @@ class Config:
     commands: dict[str, Command] = field(default_factory=dict)
     loop: dict[str, object] = field(default_factory=dict)
     wiki_remote: str = ""
+    sensitive_paths: list[str] = field(default_factory=list)
 
 
 def find_root(start: Path) -> Path:
@@ -107,6 +109,13 @@ def _problems(raw: dict) -> list[str]:
     wiki = raw.get("wiki", {})
     if isinstance(wiki, dict) and not isinstance(wiki.get("remote", ""), str):
         out.append("wiki.remote must be a string")
+    security = raw.get("security", {})
+    if (
+        isinstance(security, dict)
+        and "sensitive_paths" in security
+        and not _is_str_list(security["sensitive_paths"])
+    ):
+        out.append("security.sensitive_paths must be a list of strings")
     docs = raw.get("docs", {})
     if isinstance(docs, dict) and not isinstance(docs.get("language", ""), str):
         out.append("docs.language must be a string")
@@ -177,6 +186,7 @@ def load_config(root: Path) -> Config:
         commands=commands,
         loop={**LOOP_DEFAULTS, **raw.get("loop", {})},
         wiki_remote=raw.get("wiki", {}).get("remote", ""),
+        sensitive_paths=list(raw.get("security", {}).get("sensitive_paths", [])),
     )
 
 

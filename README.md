@@ -202,6 +202,11 @@ test and lint; an optional container) and migrates an existing backlog into one 
 `docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
 `## Acceptance`).
 
+Sensitive paths: `[security] sensitive_paths = ["shared/flow/", "plugins/*/hooks/"]` in `.solo/config.toml` lists globs (relative
+to the project root; a trailing `/` means a directory) of the places where a change needs a security review. An unset key is an
+empty list. `deskil solo lint` warns about a glob that matches no file, so that a typo does not silently disable it. The attack
+surface of this repository is described in `docs/security.md`.
+
 Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 
 | Skill | What it does |

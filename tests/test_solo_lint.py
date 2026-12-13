@@ -147,3 +147,37 @@ def test_this_repositorys_own_backlog_is_clean():
     cfg = sc.load_config(root)
     items = si.load_items(cfg.backlog_dir, cfg.id_prefix)
     assert items and solo_lint.lint(root, cfg, items) == []
+
+
+def test_glob_that_matches_nothing_is_warned(tmp_path):
+    root = project(
+        tmp_path,
+        {"B-001.md": GOOD},
+        config='[security]\nsensitive_paths = ["src/", "nope/*.py"]\n',
+    )
+    (root / "src").mkdir()
+    out = run_lint(root)
+    assert len(out) == 1
+    assert out[0].startswith(".solo/config.toml: ") and "nope/*.py" in out[0]
+
+
+def test_existing_paths_give_no_warning(tmp_path):
+    root = project(
+        tmp_path,
+        {"B-001.md": GOOD},
+        config='[security]\nsensitive_paths = ["src/", "tools/*.py", "a/*/hooks/"]\n',
+    )
+    (root / "src").mkdir()
+    (root / "tools").mkdir()
+    (root / "tools" / "x.py").write_text("", encoding="utf-8")
+    (root / "a" / "p" / "hooks").mkdir(parents=True)
+    assert run_lint(root) == []
+
+
+def test_bad_glob_is_warned_not_raised(tmp_path):
+    root = project(
+        tmp_path,
+        {"B-001.md": GOOD},
+        config='[security]\nsensitive_paths = ["/etc/passwd", ""]\n',
+    )
+    assert len(run_lint(root)) == 2
