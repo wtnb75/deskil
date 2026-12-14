@@ -699,7 +699,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument(
         "--include", action="append", metavar="PATH", help="also carry this file"
     )
-    p.add_argument("--title", default="solo: update backlog")
+    p.add_argument(
+        "--title",
+        default=None,
+        help="the commit and PR title (default: `solo: update backlog` with the counts)",
+    )
     p = sub.add_parser("wiki", help="keep the project's wiki up to date")
     wsub = p.add_subparsers(
         dest="wiki_command", metavar="<wiki command>", required=True

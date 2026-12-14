@@ -191,7 +191,7 @@ def test_publish_happy_path_on_default_branch(repo, fake_gh, monkeypatch, capsys
     assert create[:2] == ["pr", "create"]
     assert create[create.index("--base") + 1] == "main"
     assert create[create.index("--head") + 1].startswith("solo/backlog-")
-    assert create[create.index("--title") + 1] == "solo: update backlog"
+    assert create[create.index("--title") + 1] == "solo: update backlog (1 added)"
     assert merge == ["pr", "merge", "7", "--squash", "--delete-branch"]
     assert git(repo.work, "status", "--porcelain") == ""
     assert git(repo.work, "ls-files", "docs/backlog/B-002.md").strip()
@@ -399,3 +399,82 @@ def test_publish_contents_without_gh_fails_cleanly(repo, monkeypatch):
             datetime.datetime(2026, 1, 1),
         )
     assert origin_branches(repo) == ["main"]
+
+
+# --- the summary of the carried changes ---
+
+
+def _summary(repo):
+    changes = sp.collect_changes(repo.cfg, sp.allowed_paths(repo.cfg, []))
+    return sp.summarize(repo.cfg, changes, "HEAD")
+
+
+def test_summary_distinguishes_added_removed_updated_and_field_changes(repo):
+    from solo_helpers import item_text
+
+    backlog = repo.work / "docs/backlog"
+    (backlog / "B-001.md").write_text(
+        ITEM.replace("todo", "ready"), encoding="utf-8"
+    )  # status todo -> ready
+    (backlog / "B-003.md").write_text(
+        ITEM.replace("P2", "P1") + "", encoding="utf-8"
+    )  # priority only
+    (backlog / "B-004.md").write_text(item_text(title="four"), encoding="utf-8")
+    (backlog / "B-002.md").write_text(item_text(title="two"), encoding="utf-8")
+    git(repo.work, "add", "B-002.md") if False else None
+    s = _summary(repo)
+    assert "B-001 (todo -> ready): t" in s.lines
+    assert "B-003 (priority P2 -> P1): t" in s.lines
+    assert "B-004 (added): four" in s.lines
+    assert s.counts == {"added": 2, "updated": 2, "removed": 0}
+
+
+def test_summary_removed_body_only_and_depends(repo):
+    backlog = repo.work / "docs/backlog"
+    (backlog / "B-001.md").unlink()
+    (backlog / "B-003.md").write_text(ITEM + "\nmore text\n", encoding="utf-8")
+    s = _summary(repo)
+    assert s.lines == ["B-001 (removed): t", "B-003 (updated): t"]
+    assert s.title() == "solo: update backlog (1 updated, 1 removed)"
+    (backlog / "B-003.md").write_text(
+        ITEM.replace("status", 'depends = ["B-001"]\nstatus'), encoding="utf-8"
+    )
+    (backlog / "B-001.md").write_text(ITEM, encoding="utf-8")
+    s = _summary(repo)
+    assert s.lines == ["B-003 (depends none -> B-001): t"]
+
+
+def test_summary_limits_to_twenty_items_and_lists_other_files(repo):
+    backlog = repo.work / "docs/backlog"
+    for n in range(10, 35):  # 25 added items
+        (backlog / f"B-{n:03d}.md").write_text(ITEM, encoding="utf-8")
+    (repo.work / ".solo/config.toml").write_text(
+        (repo.work / ".solo/config.toml").read_text() + "\n# x\n", encoding="utf-8"
+    )
+    s = _summary(repo)
+    assert len(s.lines) == 21
+    assert s.lines[-1] == "... and 5 more item(s)"
+    assert s.other == [".solo/config.toml"]
+    assert "Other files:\n- .solo/config.toml" in s.body()
+    assert s.title() == "solo: update backlog (25 added, 1 other)"
+
+
+def test_publish_writes_the_summary_to_the_pr_body_and_commit(
+    repo, fake_gh, monkeypatch
+):
+    monkeypatch.chdir(repo.work)
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    create = fake_gh.calls()[0]
+    assert create[create.index("--title") + 1] == "solo: update backlog (1 added)"
+    assert "B-002 (added): t" in create[create.index("--body") + 1]
+    log = git(repo.origin, "log", "--all", "--format=%B", "-n", "3")
+    assert "B-002 (added): t" in log
+
+
+def test_publish_title_option_wins(repo, fake_gh, monkeypatch):
+    monkeypatch.chdir(repo.work)
+    add_local_item(repo)
+    assert solo.main(["publish", "--title", "mine"]) == 0
+    create = fake_gh.calls()[0]
+    assert create[create.index("--title") + 1] == "mine"

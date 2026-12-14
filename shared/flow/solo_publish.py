@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from solo_config import CONFIG_PATH, Config, SoloError
+from solo_items import Item, parse_item
 
 CACHE_DIR = Path(".solo") / "cache"
 WORKTREE_PREFIX = "publish-"
+DEFAULT_TITLE = "solo: update backlog"
+MAX_SUMMARY_ITEMS = 20
+ITEM_STEM_RE = re.compile(r"B-\d+")
 
 
 @dataclass
@@ -191,10 +196,104 @@ def _refuse_symlinked_parents(wt: Path, rel: str) -> None:
             raise SoloError(f"refusing to write through a symlink: {rel}")
 
 
-def commit_and_push(wt: Path, branch: str, title: str) -> None:
+@dataclass
+class Summary:
+    lines: list[str]  # the item lines, at most MAX_SUMMARY_ITEMS, then a "more" line
+    other: list[str]  # paths that are not backlog items
+    counts: dict[str, int]  # "added" | "updated" | "removed" -> number of items
+
+    def title(self) -> str:
+        parts = [f"{n} {k}" for k, n in self.counts.items() if n]
+        if self.other:
+            parts.append(f"{len(self.other)} other")
+        return f"{DEFAULT_TITLE} ({', '.join(parts)})" if parts else DEFAULT_TITLE
+
+    def body(self) -> str:
+        out = list(self.lines)
+        if self.other:
+            out += ["", "Other files:", *[f"- {p}" for p in self.other]]
+        return "\n".join(out)
+
+
+def _list(values: list[str]) -> str:
+    return ",".join(values) if values else "none"
+
+
+def _describe(old: Item | None, new: Item | None) -> tuple[str, str, str]:
+    """`(kind, change, title)` of one item from its content on the base and in the new state."""
+    if old is None and new is not None:
+        return "added", "added", new.title
+    if new is None and old is not None:
+        return "removed", "removed", old.title
+    assert old is not None and new is not None
+    parts: list[str] = []
+    if old.status != new.status:
+        parts.append(f"{old.status or '-'} -> {new.status or '-'}")
+    if old.priority != new.priority:
+        parts.append(f"priority {old.priority or '-'} -> {new.priority or '-'}")
+    if old.depends != new.depends:
+        parts.append(f"depends {_list(old.depends)} -> {_list(new.depends)}")
+    rest_old = {k: v for k, v in old.meta.items() if k not in _TRACKED}
+    rest_new = {k: v for k, v in new.meta.items() if k not in _TRACKED}
+    if (
+        rest_old != rest_new
+        or old.lines[old.body_start :] != new.lines[new.body_start :]
+        or not parts
+    ):
+        parts.append("updated")
+    return "updated", ", ".join(parts), new.title
+
+
+_TRACKED = ("status", "priority", "depends")
+
+
+def _new_text(cfg: Config, c: Change) -> str | None:
+    if c.kind == "delete":
+        return None
+    if c.data is not None:
+        return c.data.decode(errors="replace")
+    src = cfg.root / c.path
+    if src.is_symlink():
+        raise SoloError(f"refusing to publish a symlink: {c.path}")
+    return src.read_bytes().decode(errors="replace")
+
+
+def summarize(cfg: Config, changes: list[Change], base: str) -> Summary:
+    """Describe the changes against `base` (a git ref), without an LLM: one line per item."""
+    backlog = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    counts = {"added": 0, "updated": 0, "removed": 0}
+    rows: list[str] = []
+    other: list[str] = []
+    for c in sorted(changes, key=lambda c: c.path):
+        pp = PurePosixPath(c.path)
+        in_backlog = pp.suffix == ".md" and ITEM_STEM_RE.fullmatch(pp.stem)
+        if not in_backlog or not c.path.startswith(backlog + "/"):
+            other.append(c.path)
+            continue
+        old_res = git(cfg.root, "show", f"{base}:{c.path}", check=False)
+        old = (
+            parse_item(Path(c.path), _text(old_res))
+            if old_res.returncode == 0
+            else None
+        )
+        new_text = _new_text(cfg, c)
+        new = parse_item(Path(c.path), new_text) if new_text is not None else None
+        if old is None and new is None:
+            other.append(c.path)
+            continue
+        kind, change, title = _describe(old, new)
+        counts[kind] += 1
+        rows.append(f"{pp.stem} ({change}): {title}")
+    lines = rows[:MAX_SUMMARY_ITEMS]
+    if len(rows) > MAX_SUMMARY_ITEMS:
+        lines.append(f"... and {len(rows) - MAX_SUMMARY_ITEMS} more item(s)")
+    return Summary(lines, other, counts)
+
+
+def commit_and_push(wt: Path, branch: str, title: str, body: str = "") -> None:
     git(wt, "switch", "-c", branch)
     git(wt, "add", "-A")
-    git(wt, "commit", "-m", title)
+    git(wt, "commit", "-m", title, *(["-m", body] if body else []))
     git(wt, "push", "-u", "origin", branch)
 
 
@@ -274,7 +373,7 @@ def _sync_working_tree(
 def _carry(
     cfg: Config,
     changes: list[Change],
-    title: str,
+    title: str | None,
     now: datetime.datetime,
     default: str,
     sync: bool,
@@ -284,11 +383,14 @@ def _carry(
     base = f"origin/{default}"
     stamp = now.strftime("%Y%m%d-%H%M%S")
     branch = f"solo/backlog-{stamp}"
+    summary = summarize(cfg, changes, base)
+    title = title or summary.title()
+    body = summary.body()
     wt = prepare_worktree(cfg, base, stamp)
     pushed = False
     try:
         apply_changes(cfg, wt, changes)
-        commit_and_push(wt, branch, title)
+        commit_and_push(wt, branch, title, body)
         pushed = True
     finally:
         cleanup(cfg, wt)
@@ -304,7 +406,8 @@ def _carry(
             "--title",
             title,
             "--body",
-            f"Backlog changes carried by `deskil solo publish` ({len(changes)} file(s)).",
+            f"Backlog changes carried by `deskil solo publish` ({len(changes)} file(s)).\n\n"
+            + body,
         )
         if created.returncode != 0:
             raise SoloError(f"gh pr create failed: {_gh_error(created)}")
@@ -327,7 +430,7 @@ def _carry(
 
 
 def publish(
-    cfg: Config, include: list[str], title: str, now: datetime.datetime
+    cfg: Config, include: list[str], title: str | None, now: datetime.datetime
 ) -> PublishResult:
     """Carry the allowed working tree changes to the default branch through a merged PR."""
     if _gh_path() is None:
