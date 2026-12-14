@@ -7,6 +7,8 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import solo_skills
+
 CONFIG_PATH = Path(".solo") / "config.toml"
 COMMAND_NAMES = ("build", "test", "lint")
 
@@ -60,6 +62,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "loop": set(LOOP_DEFAULTS) | {"max_cost_usd"},
     "wiki": {"remote"},
     "security": {"sensitive_paths", "patterns"},
+    "skills": set(),  # skill names: checked by solo_skills
 }
 
 
@@ -102,6 +105,7 @@ class Config:
     wiki_remote: str = ""
     sensitive_paths: list[str] = field(default_factory=list)
     security_patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    skills: dict[str, dict[str, dict]] = field(default_factory=dict)
 
 
 def find_root(start: Path) -> Path:
@@ -140,6 +144,9 @@ def _problems(raw: dict) -> list[str]:
             continue
         if not isinstance(table, dict):
             out.append(f"{section} must be a table")
+            continue
+        if section == "skills":
+            out.extend(solo_skills.shape_problems(table))
             continue
         for key in table:
             if key not in KNOWN_KEYS[section]:
@@ -263,6 +270,16 @@ def with_loop_overrides(cfg: Config, overrides: dict[str, int]) -> Config:
     return replace(cfg, loop=merged)
 
 
+def read_skills(root: Path) -> dict:
+    """The raw `[skills]` table of the config at `root`; {} when it is missing or unreadable.
+
+    The shape is not checked here: `solo_skills.overlay` and `config_problems` do that.
+    """
+    raw, problems = _read(root)
+    table = raw.get("skills") if not problems else None
+    return table if isinstance(table, dict) else {}
+
+
 def config_problems(root: Path) -> list[str]:
     raw, problems = _read(root)
     return problems or _problems(raw)
@@ -303,6 +320,7 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         wiki_remote=raw.get("wiki", {}).get("remote", ""),
         sensitive_paths=list(raw.get("security", {}).get("sensitive_paths", [])),
         security_patterns=dict(raw.get("security", {}).get("patterns", {})),
+        skills=dict(raw.get("skills", {})),
     )
 
 

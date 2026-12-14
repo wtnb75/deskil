@@ -142,6 +142,26 @@ update_wiki = false
 - コマンドはシェル（`sh -c`）で実行する。`image` があれば、リポジトリを mount した `docker run` を CLI が組み立てる。`image` と `prefix` は同時に指定できない。
 - これは正しい実行方法を 1 つに決める仕組みで、ホストでの直接実行を禁止するものではない。
 
+### スキルの上書き（`[skills.<skill>.<state>]`、B-159）
+
+プロジェクトごとに、solo のスキルの 1 つのステートだけを上書きできる。プラグインを複製せず、上書きしない部分は本体に追従する。
+
+```toml
+[skills.impl.review]
+prompt_append = "Also check the migration scripts."   # 本体のプロンプトの末尾に足す
+max_visits = 3                                        # 本体にある上限を 1〜100 の範囲で変える
+
+[skills.impl.plan]
+prompt = "..."                                        # 全文の置換
+prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
+```
+
+- 書けるキーは `prompt_append` / `prompt` / `prompt_base_sha256` / `max_visits` だけ。`prompt` と `prompt_append` は同時に書けず、`prompt` には `prompt_base_sha256` が要る。
+- `run` / `delegate` のステートには `prompt` / `prompt_append` を書けない。`max_visits` は本体に上限があるステートだけで、上限を外す・新しく付けることはできない（`on_exceed` は変えない）。`[security]` の検査はここから変えられない。
+- 本体のプロンプトが変わって `prompt_base_sha256` が合わなくなると、`deskil solo lint` がエラーにし、flow の開始時に警告が出る（上書きはそのまま使われる）。値は lint の出力に書かれる。
+- 合成は `deskil.py` の overlay で、flow を読み込んだ直後（lint の前）に行う。`flow.py` は solo を知らず、overlay を受け取る口（`flow.main(overlay=...)`）だけを持つ。`lint` / `dry-run` / 実行は合成後の定義を見る。合成で変わった定義の指紋は定義のハッシュに入るので、実行中に設定を変えると `next` が定義の変更として止める。
+- 上書きを使えない設定（存在しないスキル・ステート、範囲外の値など）のまま flow を始めると、エラーで止まる（一部だけ適用して走らせない）。
+
 ## CLI（`deskil solo`）
 
 | サブコマンド | 動作 |
