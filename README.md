@@ -83,9 +83,12 @@ It needs deskil 1.1 or newer and a Claude Code with function hooks (tested with 
 ## Flow engine
 
 Skills are often written as long, numbered procedures. The flow engine
-(`shared/flow/flow.py`, run as `deskil flow ...`, with the helper modules next to it; Python 3.11+, no third-party packages; run directly, it keeps the runs in `.flow/runs`, while `deskil` chooses the solo state directory) runs them as a
+(`shared/flow/flow.py`, run as `deskil flow ...`) runs them as a
 state machine instead: the procedure lives in a `flow.toml`, and the engine
 prints only the current step, its notes, and the results the LLM can report.
+The engine needs Python 3.11+ and no third-party packages; its helper modules
+sit next to `flow.py`. Run directly, it keeps the runs in `.flow/runs`; `deskil`
+chooses the solo state directory.
 
 ```
 deskil flow lint <flow.toml> [--format text|json|github]  # find orphans, dead ends, bad references
