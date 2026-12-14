@@ -151,3 +151,83 @@ def test_falls_back_to_the_session_log_without_a_run_id_mention(tmp_path):
     got = usage.compute_usage(**_kwargs(tmp_path))
     assert got["states"]["a"]["turns"] == 1
     assert got["states"]["a"]["sub_total"] == 3
+
+
+def _count_log_reads(monkeypatch) -> dict[str, int]:
+    """Count how often each .jsonl file is opened or read as a whole."""
+    reads: dict[str, int] = {}
+    real_open, real_read_text = Path.open, Path.read_text
+
+    def fake_open(self, *args, **kwargs):
+        if self.suffix == ".jsonl":
+            reads[self.name] = reads.get(self.name, 0) + 1
+        return real_open(self, *args, **kwargs)
+
+    def fake_read_text(self, *args, **kwargs):
+        if self.suffix == ".jsonl":
+            reads[self.name] = reads.get(self.name, 0) + 1
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fake_open)
+    monkeypatch.setattr(Path, "read_text", fake_read_text)
+    return reads
+
+
+def test_compute_usage_reads_each_session_log_once(tmp_path, monkeypatch):
+    _project(
+        tmp_path,
+        [
+            _turn("2026-01-01T00:01:00+00:00", "m1", run_id="r1", out=5),
+            _result("2026-01-01T00:05:00+00:00", "agentId: aaa (done)"),
+        ],
+        {
+            "aaa": [_turn("2026-01-01T00:02:00+00:00", "x1", out=3)],
+            "bbb": [_turn("2026-01-01T00:03:00+00:00", "y1", out=50)],
+        },
+    )
+    reads = _count_log_reads(monkeypatch)
+    got = usage.compute_usage(**_kwargs(tmp_path))
+    assert got["states"]["a"]["sub_total"] == 3
+    assert reads == {"s1.jsonl": 1, "agent-aaa.jsonl": 1, "agent-bbb.jsonl": 1}
+
+
+def test_compute_usage_reads_each_log_once_when_a_subagent_drives(
+    tmp_path, monkeypatch
+):
+    _project(
+        tmp_path,
+        [_turn("2026-01-01T00:01:00+00:00", "m1", out=100)],
+        {
+            "aaa": [
+                _turn("2026-01-01T00:02:00+00:00", "x1", run_id="r1", out=7),
+                _turn("2026-01-01T00:12:00+00:00", "x2", run_id="r1", out=9),
+            ],
+            "bbb": [_turn("2026-01-01T00:03:00+00:00", "y1", out=4)],
+        },
+    )
+    reads = _count_log_reads(monkeypatch)
+    usage.compute_usage(**_kwargs(tmp_path))
+    assert set(reads.values()) == {1}
+
+
+def test_select_logs_does_not_read_the_driver_log_as_a_whole(tmp_path, monkeypatch):
+    _project(
+        tmp_path,
+        [
+            _turn("2026-01-01T00:01:00+00:00", "m1", run_id="r1"),
+            _result("2026-01-01T00:05:00+00:00", "agentId: aaa (done)"),
+        ],
+        {"aaa": [_turn("2026-01-01T00:02:00+00:00", "x1")]},
+    )
+
+    def no_whole_read(self, *args, **kwargs):
+        if self.suffix == ".jsonl":
+            raise AssertionError(f"whole-file read of {self.name}")
+        return real_read_text(self, *args, **kwargs)
+
+    real_read_text = Path.read_text
+    monkeypatch.setattr(Path, "read_text", no_whole_read)
+    log = tmp_path / "projects" / "proj" / "s1.jsonl"
+    driver, subs = usage.select_logs(log, "r1")
+    assert driver == log
+    assert [p.stem for p in subs] == ["agent-aaa"]
