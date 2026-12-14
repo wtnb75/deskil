@@ -347,7 +347,6 @@ def test_impl_todo_is_refined_then_implemented(tmp_path):
         [
             "todo",
             "ready",
-            "clean",
             "ok",
             "ok",
             "pass",
@@ -357,7 +356,7 @@ def test_impl_todo_is_refined_then_implemented(tmp_path):
         ],
         tmp_path,
     )
-    assert out == ["pick", "refine_todo", "check_unpublished", *IMPL_MIDDLE]
+    assert out == ["pick", "refine_todo", *IMPL_MIDDLE]
 
 
 @IMPL
