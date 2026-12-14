@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 
 import solo_branch
 import solo_publish
-from solo_config import Config, SoloError
+from solo_config import CONFIG_PATH, Config, SoloError
 
 Rule = tuple[str, "re.Pattern[str]"]
 
@@ -405,10 +405,12 @@ def collect(cfg: Config) -> Signals:
         return signals
     untracked = [p for s, p in entries if s == "?"]
     changed = sorted({n for n in names if n} | set(untracked))
-    changed = [p for p in changed if not solo_branch._is_backlog_path(cfg, p)]
+    changed = [p for p in changed if not _is_backlog_file(cfg, p)]
     signals.changed = len(changed)
     for path in changed:
-        if any(matches_glob(path, g) for g in cfg.sensitive_paths):
+        if is_owner_path(path) or any(
+            matches_glob(path, g) for g in cfg.sensitive_paths
+        ):
             signals.paths.append(path)
         if is_dependency_file(path):
             signals.deps.append(path)
@@ -416,7 +418,7 @@ def collect(cfg: Config) -> Signals:
     parse_diff(diff, signals, rules)
     signals.lines = [x for x in signals.lines if not _is_backlog_line(cfg, x)]
     for path in untracked:
-        if solo_branch._is_backlog_path(cfg, path):
+        if _is_backlog_file(cfg, path):
             continue
         if is_doc_or_test(path) or is_dependency_file(path):
             continue
@@ -430,8 +432,18 @@ def collect(cfg: Config) -> Signals:
     return signals
 
 
+def is_owner_path(path: str) -> bool:
+    """The settings of solo and of Claude Code: a change of them is always a sensitive path."""
+    return path.startswith((CONFIG_PATH.as_posix(), ".claude/"))
+
+
+def _is_backlog_file(cfg: Config, path: str) -> bool:
+    """A file of the backlog directory (the config is not one: it is reviewed like code)."""
+    return not is_owner_path(path) and solo_branch._is_backlog_path(cfg, path)
+
+
 def _is_backlog_line(cfg: Config, entry: str) -> bool:
-    return solo_branch._is_backlog_path(cfg, entry.split(":", 1)[0])
+    return _is_backlog_file(cfg, entry.split(":", 1)[0])
 
 
 def changed_line_count(cfg: Config) -> int:
@@ -443,7 +455,7 @@ def changed_line_count(cfg: Config) -> int:
     total = 0
     for entry in out.split("\0"):
         parts = entry.split("\t", 2)
-        if len(parts) != 3 or solo_branch._is_backlog_path(cfg, parts[2]):
+        if len(parts) != 3 or _is_backlog_file(cfg, parts[2]):
             continue
         if parts[0].isdigit() and parts[1].isdigit():  # binary files show `-`
             total += int(parts[0]) + int(parts[1])

@@ -401,6 +401,64 @@ def test_workflow_changes_can_be_allowed_by_the_owner(tmp_path, fake_gh, clock):
 @pytest.mark.parametrize(
     "path",
     [
+        ".solo/config.toml",
+        ".claude/settings.json",
+        ".claude/hooks/x.sh",
+    ],
+)
+def test_refuses_a_pr_that_changes_the_config_or_claude_dir(
+    tmp_path, fake_gh, clock, path
+):
+    repo, cfg = setup(tmp_path, fake_gh, pr_files={path: "# changed\n"})
+    with pytest.raises(sm.MergeRefused, match="config|\\.claude"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_allow_workflow_changes_does_not_allow_config_changes(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        config="[loop]\nallow_workflow_changes = true\n",
+        pr_files={
+            ".solo/config.toml": "[loop]\nallow_workflow_changes = true\nrequire_ci = 'never'\n"
+        },
+    )
+    with pytest.raises(sm.MergeRefused, match="config"):
+        run_merge(cfg, clock)
+
+
+def test_the_checks_use_the_config_of_origin_not_the_working_tree(
+    tmp_path, fake_gh, clock
+):
+    # The checked-out branch weakens the config (and the pull request does not touch it):
+    # origin's config still decides, so CI is waited for and its failure refuses the merge.
+    repo, cfg = setup(tmp_path, fake_gh, config='[loop]\nrequire_ci = "always"\n')
+    git(repo.work, "switch", "-q", "solo/B-012")
+    (repo.work / ".solo/config.toml").write_text(
+        '[loop]\nrequire_ci = "never"\n', encoding="utf-8"
+    )
+    cfg = sc.load_config(repo.work)
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "fail")]), rc=1, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="CI failed"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+def test_refuses_when_origin_has_no_readable_config(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    push_to_main(repo, {".solo/config.toml": "[loop\n"})
+    with pytest.raises(sm.MergeRefused, match="config"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         ".github/workflows/\u00e9t\u00e9.yml",  # git would quote a name like this
         ".github/workflows/new.yml",
         ".github/actions/setup/action.yml",  # a local action runs inside the workflows

@@ -22,7 +22,14 @@ from pathlib import Path
 import solo_items
 import solo_loop
 import solo_publish
-from solo_config import Config, SoloError, build_argv
+from solo_config import (
+    CONFIG_PATH,
+    Config,
+    SoloError,
+    build_argv,
+    load_config_text,
+    with_loop_overrides,
+)
 
 CI_POLL = 5.0  # seconds between two looks at the checks
 CI_SETTLE = 10.0  # seconds to wait after all checks passed, for late workflows
@@ -249,8 +256,30 @@ def _ci_expected(cfg: Config, base: str) -> bool:
     return False
 
 
+def _owner_config(cfg: Config, overrides: dict[str, int]) -> Config:
+    """The config of the default branch of origin, with the run's  overrides.
+
+    The checks of a merge come from there and never from the working tree: the branch of the
+    item is checked out, so a pull request could otherwise weaken its own checks.
+    """
+    path = CONFIG_PATH.as_posix()
+    try:
+        base = f"origin/{solo_publish.default_branch(cfg.root)}"
+        shown = solo_publish.git(cfg.root, "show", f"{base}:{path}")
+        text = shown.stdout.decode("utf-8")
+        owner = load_config_text(cfg.root, text)
+    except (SoloError, UnicodeDecodeError) as exc:
+        raise MergeRefused(f"cannot read {path} of the default branch: {exc}") from exc
+    return with_loop_overrides(owner, overrides)
+
+
 # Everything under these can change what CI runs: the workflows and the local actions.
 CI_PATH_PREFIXES = (".github/workflows/", ".github/actions/")
+
+
+# A pull request must not change the settings of solo itself or of Claude Code (its hooks run
+# on the owner's machine after the merge): a person reviews and merges such a change.
+OWNER_PATHS = (CONFIG_PATH.as_posix(), ".claude/")
 
 
 def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
@@ -260,6 +289,15 @@ def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
         cfg.root, "diff", "--name-only", "-z", "--no-renames", f"{base}...{sha}"
     )
     paths = diff.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    owned = [p for p in paths if p.startswith(OWNER_PATHS)]
+    if owned:
+        shown = ", ".join(
+            p.encode("utf-8", "backslashreplace").decode() for p in owned[:3]
+        )
+        raise MergeRefused(
+            f"the pull request changes the config or .claude/ ({shown}); "
+            "a person has to review and merge that"
+        )
     touched = [p for p in paths if p.startswith(CI_PATH_PREFIXES)]
     if touched and not cfg.loop.get("allow_workflow_changes"):
         shown = ", ".join(
@@ -368,12 +406,15 @@ def merge(
     A refusal is also written to the run record, so that `loop fail` can use it as the reason
     without the text passing through the AI (and through a shell).
     """
+    overrides: dict[str, int] = {}
     try:
         try:
-            cfg = solo_loop.effective_config(cfg, solo_loop.load_run(cfg, run_id))
+            run = solo_loop.load_run(cfg, run_id)
+            overrides = run.overrides
+            cfg = solo_loop.effective_config(cfg, run)
         except SoloError:
             pass  # merge used outside a loop run
-        return _merge(cfg, item_id, run_id, sleep, now)
+        return _merge(cfg, item_id, run_id, sleep, now, overrides)
     except MergeRefused as exc:
         try:
             run = solo_loop.load_run(cfg, run_id)
@@ -391,11 +432,13 @@ def _merge(
     run_id: str | None,
     sleep: Callable[[float], None],
     now: Callable[[], float],
+    overrides: dict[str, int],
 ) -> str:
     pr = _find_pr(cfg, item_id)
     branch = pr["headRefName"]
     try:
         solo_publish.git(cfg.root, "fetch", "origin")
+        cfg = _owner_config(cfg, overrides)
         sha = (
             solo_publish.git(cfg.root, "rev-parse", f"origin/{branch}")
             .stdout.decode()

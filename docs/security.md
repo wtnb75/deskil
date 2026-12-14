@@ -34,6 +34,8 @@
 - `push` の検査: 作業ブランチだけを push し、デフォルトブランチへの push と force push を拒否する（`solo_branch.py` の `push_current_branch`）。
 - `.solo/cache/` の読み込み: ディレクトリの直下のファイルだけ、symlink は拒否、秘密らしい文字列（トークン、秘密鍵、URL のパスワード）を含むと拒否する（`solo_config.py`）。
 - マージ: 検査したコミットに固定する。`.github/workflows` などを変更する pull request は、利用者が許可しない限り拒否する（`solo_merge.py`）。
+- マージの検査の設定: 作業ツリーではなく `origin/<デフォルトブランチ>` の `.solo/config.toml` から読む（項目のブランチはチェックアウトされたままなので、PR が自分の検査を弱められないようにする）。PR が `.solo/config.toml` や `.claude/`（hooks を含む）を変更したら、許可の設定なしで拒否する。人が手で merge する（`solo_merge.py`）。
+- セキュリティ検査の対象: `.solo/config.toml` と `.claude/` の変更は、バックログとして除外せず、常に sensitive path として扱う（`solo_security.py`）。
 - 状態の変更は `deskil solo set` / `check` だけで行い、build・test・lint は設定されたコマンドだけを実行する。
 
 ## 守る対象
