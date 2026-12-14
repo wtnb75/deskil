@@ -67,7 +67,8 @@ PROTECTED_PREFIXES = (*CI_PATH_PREFIXES, CLAUDE_PATH_PREFIX)
 
 def _is_protected(path: str) -> bool:
     """True when `path` is, is inside, or contains (e.g. `.` or `.github`) a protected path."""
-    with_slash = "" if path == "." else path + "/"
+    # Case-folded: a case-insensitive filesystem maps `.Claude/` to `.claude/`.
+    with_slash = "" if path == "." else path.casefold() + "/"
     return any(
         with_slash.startswith(prefix) or prefix.startswith(with_slash)
         for prefix in PROTECTED_PREFIXES
@@ -138,7 +139,7 @@ def collect_changes(cfg: Config, allowed: list[str]) -> list[Change]:
             changes.append(Change(path, "modify"))
     # git expands wildcards in pathspecs (`.github/*`), so check what was actually found too.
     for change in changes:
-        if change.path.startswith(PROTECTED_PREFIXES):
+        if change.path.casefold().startswith(PROTECTED_PREFIXES):
             raise SoloError(
                 f"publish would carry a protected path (CI workflows and .claude/ "
                 f"need a pull request made by hand): {change.path}"

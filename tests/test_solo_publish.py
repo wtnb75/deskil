@@ -42,6 +42,8 @@ def test_include_rejects_outside_root_git_and_cache(repo, bad):
         ".github",
         ".claude/settings.json",
         ".claude",
+        ".Claude/x",
+        ".GitHub/Workflows/x.yml",
         ".",
     ],
 )
