@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 CONFIG_PATH = Path(".solo") / "config.toml"
@@ -28,8 +28,21 @@ LOOP_DEFAULTS: dict[str, object] = {
     "allow_workflow_changes": False,
 }
 
-# section -> allowed keys
+# The numeric thresholds and limits: the only `[loop]` keys that `loop start` can override
+# for one run, with the inclusive range each one accepts (in the config file and as an override).
+LOOP_INT_RANGES: dict[str, tuple[int, int]] = {
+    "max_items": (1, 100),
+    "max_open_prs": (1, 100),
+    "max_consecutive_failures": (1, 100),
+    "min_remaining_5h": (0, 100),
+    "min_remaining_weekly": (0, 100),
+    "ci_appear_timeout": (0, 604800),
+    "ci_timeout": (0, 604800),
+}
+
 REQUIRE_CI_VALUES = ("auto", "always", "never")
+
+# section -> allowed keys
 
 KNOWN_KEYS: dict[str, set[str]] = {
     "project": {"id_prefix", "backlog_dir"},
@@ -152,10 +165,58 @@ def _problems(raw: dict) -> list[str]:
         mode = loop.get("require_ci")
         if type(mode) is str and mode not in REQUIRE_CI_VALUES:
             out.append(f"loop.require_ci must be one of {', '.join(REQUIRE_CI_VALUES)}")
-        items = loop.get("max_items")
-        if type(items) is int and not 1 <= items <= 100:
-            out.append("loop.max_items must be between 1 and 100")
+        for key in LOOP_INT_RANGES:
+            problem = loop_range_problem(key, loop.get(key))
+            if problem:
+                out.append(f"loop.{problem}")
     return out
+
+
+def loop_range_problem(key: str, value: object) -> str | None:
+    """`<key> must be between <lo> and <hi>` when an int value is out of its range."""
+    bounds = LOOP_INT_RANGES.get(key)
+    if bounds is None or type(value) is not int:
+        return None
+    if bounds[0] <= value <= bounds[1]:
+        return None
+    return f"{key} must be between {bounds[0]} and {bounds[1]}"
+
+
+def parse_loop_overrides(pairs: list[str]) -> dict[str, int]:
+    """`key=value` words to a dict of overrides for `[loop]`; raise SoloError on any bad word.
+
+    Only the numeric thresholds and limits can be overridden: the keys that matter for safety
+    (`require_ci`, `allow_workflow_changes`, `merge_method`, ...) are set in the config file only.
+    """
+    out: dict[str, int] = {}
+    for pair in pairs:
+        key, sep, text = pair.partition("=")
+        key, text = key.strip(), text.strip()
+        if not sep or not key:
+            raise SoloError(f"an override must be key=value (got {pair!r})")
+        if key not in LOOP_INT_RANGES:
+            if key in LOOP_DEFAULTS:
+                raise SoloError(
+                    f"loop.{key} cannot be overridden (set it in {CONFIG_PATH})"
+                )
+            raise SoloError(f"unknown loop key: {key}")
+        if key in out:
+            raise SoloError(f"loop.{key} is given twice")
+        if not re.fullmatch(r"[0-9]+", text):
+            raise SoloError(f"loop.{key} must be an integer (got {text!r})")
+        value = int(text)
+        problem = loop_range_problem(key, value)
+        if problem:
+            raise SoloError(f"loop.{problem} (it is {value})")
+        out[key] = value
+    return out
+
+
+def with_loop_overrides(cfg: Config, overrides: dict[str, int]) -> Config:
+    """A copy of the config whose `[loop]` values are replaced by the overrides of a run."""
+    if not overrides:
+        return cfg
+    return replace(cfg, loop={**cfg.loop, **overrides})
 
 
 def config_problems(root: Path) -> list[str]:

@@ -369,6 +369,10 @@ def merge(
     without the text passing through the AI (and through a shell).
     """
     try:
+        try:
+            cfg = solo_loop.effective_config(cfg, solo_loop.load_run(cfg, run_id))
+        except SoloError:
+            pass  # merge used outside a loop run
         return _merge(cfg, item_id, run_id, sleep, now)
     except MergeRefused as exc:
         try:
