@@ -6,7 +6,8 @@ Standard library only; independent of flow.py.
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -78,6 +79,89 @@ def _count(usage: dict, key: str) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+@dataclass
+class LogScan:
+    """What one pass over a session log found (see scan_log)."""
+
+    turns: list[Turn] = field(default_factory=list)
+    span: tuple[datetime, datetime] | None = None
+    mentions: list[datetime] = field(default_factory=list)
+    waits: list[tuple[datetime, datetime]] = field(default_factory=list)
+    pending: dict[str, datetime] = field(default_factory=dict)
+    named: set[str] = field(default_factory=set)
+
+
+def scan_log(
+    path: Path,
+    run_id: str | None = None,
+    agent_ids: Iterable[str] = (),
+    *,
+    want_turns: bool = True,
+    want_span: bool = True,
+    want_waits: bool = True,
+) -> LogScan:
+    """Read one session log once, line by line, and collect everything usage needs.
+
+    - turns: one per assistant message id (see _add_line; `sub` is False);
+    - span: earliest and latest record timestamp (all line types);
+    - mentions: timestamps of tool_use / tool_result blocks containing `run_id`;
+    - waits / pending: closed question or plan waits and calls still open;
+    - named: the `agent_ids` that appear anywhere in the log.
+
+    A line is parsed as JSON only when one of the wanted parts can use it. A
+    file that cannot be opened gives an empty scan; a read error part-way keeps
+    only the mentions found so far.
+    """
+    scan = LogScan()
+    missing = set(agent_ids)
+    # One alternation scanned in C, so a line costs one pass, not one per id.
+    finder = (
+        re.compile("|".join(map(re.escape, sorted(missing, key=len, reverse=True))))
+        if missing
+        else None
+    )
+    try:
+        f = path.open(encoding="utf-8", errors="replace")
+    except OSError:
+        return scan
+    turns: dict[str, Turn] = {}
+    with f:
+        try:
+            for line in f:
+                if finder is not None and missing:
+                    hit = set(finder.findall(line)) & missing
+                    scan.named |= hit
+                    missing -= hit
+                use_turn = want_turns and '"assistant"' in line
+                use_span = want_span and '"timestamp"' in line
+                use_mention = bool(run_id) and run_id in line and "tool_" in line
+                # A result matters only while a question or plan call is open.
+                use_wait = want_waits and (
+                    _has_human_tool(line)
+                    or (bool(scan.pending) and '"tool_result"' in line)
+                )
+                if not (use_turn or use_span or use_mention or use_wait):
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                if use_turn:
+                    _add_line(turns, entry)
+                if use_span:
+                    _add_span(scan, entry)
+                if use_mention:
+                    _add_mention(scan.mentions, entry, run_id or "")
+                if use_wait:
+                    _add_wait_line(entry, scan.pending, scan.waits)
+        except OSError:
+            return LogScan(mentions=scan.mentions)
+    scan.turns = list(turns.values())
+    return scan
+
+
 def read_turns(path: Path, sub: bool = False) -> list[Turn]:
     """Read one session log into turns, one per assistant message id.
 
@@ -86,29 +170,20 @@ def read_turns(path: Path, sub: bool = False) -> list[Turn]:
     The first line's timestamp is kept and the last line's usage is used
     (it holds the final output count); tool_use blocks are summed over lines.
     """
-    turns: dict[str, Turn] = {}
-    try:
-        f = path.open(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    with f:
-        try:
-            for line in f:
-                if '"assistant"' not in line:  # cheap pre-filter before parsing
-                    continue
-                _add_line(turns, line, sub)
-        except OSError:
-            return []
-    return list(turns.values())
+    scan = scan_log(path, want_span=False, want_waits=False)
+    for turn in scan.turns:
+        turn.sub = sub
+    return scan.turns
 
 
-def _add_line(turns: dict[str, Turn], line: str, sub: bool) -> None:
-    """Fold one log line into `turns` (see read_turns)."""
-    try:
-        entry = json.loads(line)
-    except json.JSONDecodeError:
-        return
-    if not isinstance(entry, dict) or entry.get("type") != "assistant":
+def _as_sub(turns: list[Turn]) -> list[Turn]:
+    """Copies of `turns` marked as subagent turns (the originals stay as they are)."""
+    return [replace(t, sub=True, tools=dict(t.tools)) for t in turns]
+
+
+def _add_line(turns: dict[str, Turn], entry: dict) -> None:
+    """Fold one parsed log line into `turns` (see read_turns)."""
+    if entry.get("type") != "assistant":
         return
     message = entry.get("message")
     if not isinstance(message, dict):
@@ -131,7 +206,7 @@ def _add_line(turns: dict[str, Turn], line: str, sub: bool) -> None:
     turn = turns.get(mid)
     if turn is None:
         turns[mid] = Turn(
-            ts=ts, usage=usage, tool_calls=len(uses), sub=sub, tools=names
+            ts=ts, usage=usage, tool_calls=len(uses), sub=False, tools=names
         )
     else:
         turn.usage = usage
@@ -143,6 +218,15 @@ def _add_line(turns: dict[str, Turn], line: str, sub: bool) -> None:
 # Tools that end only when a person answers. A permission prompt for another
 # tool leaves no mark in the log, so it cannot be told from a slow command.
 _HUMAN_TOOLS = frozenset({"AskUserQuestion", "ExitPlanMode"})
+_HUMAN_NAMES = tuple(sorted(_HUMAN_TOOLS))
+
+
+def _has_human_tool(line: str) -> bool:
+    """Cheap pre-filter: does the raw line name a tool that waits for a person?"""
+    for name in _HUMAN_NAMES:
+        if name in line:
+            return True
+    return False
 
 
 def read_waits(
@@ -153,39 +237,23 @@ def read_waits(
     that has no result yet is left out too, unless `until` is given: a run that
     is still waiting then counts the call as open until that time.
     """
-    pending: dict[str, datetime] = {}
-    waits: list[tuple[datetime, datetime]] = []
-    try:
-        f = path.open(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    with f:
-        try:
-            for line in f:
-                # Cheap pre-filter before parsing: a result matters only while a
-                # question or plan call is open, so most (large) result lines are skipped.
-                if not any(k in line for k in _HUMAN_TOOLS) and not (
-                    pending and '"tool_result"' in line
-                ):
-                    continue
-                _add_wait_line(line, pending, waits)
-        except OSError:
-            return []
+    return waits_of(scan_log(path, want_turns=False, want_span=False), until)
+
+
+def waits_of(
+    scan: LogScan, until: datetime | None = None
+) -> list[tuple[datetime, datetime]]:
+    """The waits of a scan, plus the open calls closed at `until` when it is given."""
+    waits = list(scan.waits)
     if until is not None:
-        waits += [(start, until) for start in pending.values() if until > start]
+        waits += [(start, until) for start in scan.pending.values() if until > start]
     return waits
 
 
 def _add_wait_line(
-    line: str, pending: dict[str, datetime], waits: list[tuple[datetime, datetime]]
+    entry: dict, pending: dict[str, datetime], waits: list[tuple[datetime, datetime]]
 ) -> None:
-    """Fold one log line into `pending` calls and finished `waits` (see read_waits)."""
-    try:
-        entry = json.loads(line)
-    except json.JSONDecodeError:
-        return
-    if not isinstance(entry, dict):
-        return
+    """Fold one parsed log line into `pending` calls and finished `waits`."""
     ts = _parse_time(entry.get("timestamp"))
     message = entry.get("message")
     content = message.get("content") if isinstance(message, dict) else None
@@ -228,31 +296,16 @@ def agent_span(path: Path) -> tuple[datetime, datetime] | None:
     a one-turn agent still has a real duration. None if no line has a readable
     timestamp.
     """
-    first: datetime | None = None
-    last: datetime | None = None
-    try:
-        with path.open(encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if '"timestamp"' not in line:  # cheap pre-filter before parsing
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                ts = (
-                    _parse_time(entry.get("timestamp"))
-                    if isinstance(entry, dict)
-                    else None
-                )
-                if ts is None:
-                    continue
-                if first is None or ts < first:
-                    first = ts
-                if last is None or ts > last:
-                    last = ts
-    except OSError:
-        return None
-    return (first, last) if first is not None and last is not None else None
+    return scan_log(path, want_turns=False, want_waits=False).span
+
+
+def _add_span(scan: LogScan, entry: dict) -> None:
+    """Widen the span of `scan` by the timestamp of one parsed log line."""
+    ts = _parse_time(entry.get("timestamp"))
+    if ts is None:
+        return
+    first, last = scan.span or (ts, ts)
+    scan.span = (min(first, ts), max(last, ts))
 
 
 def mentions_run(path: Path, run_id: str) -> list[datetime]:
@@ -261,31 +314,24 @@ def mentions_run(path: Path, run_id: str) -> list[datetime]:
     Only tool blocks count (not plain text), since the driver of a run is the
     agent that calls `deskil flow ... <run_id>` and reads its output.
     """
-    found: list[datetime] = []
-    try:
-        with path.open(encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if run_id not in line or "tool_" not in line:  # cheap pre-filter
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                message = entry.get("message") if isinstance(entry, dict) else None
-                content = message.get("content") if isinstance(message, dict) else None
-                ts = _parse_time(entry.get("timestamp"))
-                if ts is None or not isinstance(content, list):
-                    continue
-                if any(
-                    isinstance(b, dict)
-                    and b.get("type") in ("tool_use", "tool_result")
-                    and run_id in json.dumps(b)
-                    for b in content
-                ):
-                    found.append(ts)
-    except OSError:
-        return found
-    return found
+    scan = scan_log(path, run_id, want_turns=False, want_span=False, want_waits=False)
+    return scan.mentions
+
+
+def _add_mention(found: list[datetime], entry: dict, run_id: str) -> None:
+    """Add the timestamp of one parsed log line if a tool block of it holds run_id."""
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    ts = _parse_time(entry.get("timestamp"))
+    if ts is None or not isinstance(content, list):
+        return
+    if any(
+        isinstance(b, dict)
+        and b.get("type") in ("tool_use", "tool_result")
+        and run_id in json.dumps(b)
+        for b in content
+    ):
+        found.append(ts)
 
 
 def select_logs(main_log: Path, run_id: str) -> tuple[Path, list[Path]]:
@@ -299,30 +345,39 @@ def select_logs(main_log: Path, run_id: str) -> tuple[Path, list[Path]]:
     Without any mention of run_id, the session log is the driver and every
     subagent log counts (the older behaviour).
     """
+    driver, subs, _ = scan_logs(main_log, run_id)
+    return driver, subs
+
+
+def scan_logs(
+    main_log: Path, run_id: str
+) -> tuple[Path, list[Path], dict[Path, LogScan]]:
+    """select_logs, plus the scan of every log (each file is read once)."""
     candidates = agent_logs(main_log)
-    hits = {p: mentions_run(p, run_id) for p in [main_log, *candidates]}
-    driver = main_log
-    best = len(hits[main_log])
+    ids = {p: p.stem.removeprefix("agent-") for p in candidates}
+    # The span of the session log is never used: only subagent spans are compared.
+    scans = {main_log: scan_log(main_log, run_id, ids.values(), want_span=False)}
     for p in candidates:
-        if len(hits[p]) > best:
-            driver, best = p, len(hits[p])
+        scans[p] = scan_log(p, run_id, ids.values())
+    driver = main_log
+    best = len(scans[main_log].mentions)
+    for p in candidates:
+        if len(scans[p].mentions) > best:
+            driver, best = p, len(scans[p].mentions)
     if best == 0:
-        return main_log, candidates
+        return main_log, candidates, scans
     others = [p for p in candidates if p != driver]
-    try:
-        text = driver.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        text = ""
-    named = [p for p in others if p.stem.removeprefix("agent-") in text]
+    named = [p for p in others if ids[p] in scans[driver].named]
     if named:
-        return driver, named
-    window = (min(hits[driver]), max(hits[driver]))
+        return driver, named, scans
+    mentions = scans[driver].mentions
+    window = (min(mentions), max(mentions))
     inside = []
     for p in others:
-        span = agent_span(p)
+        span = scans[p].span
         if span is not None and window[0] <= span[0] <= window[1]:
             inside.append(p)
-    return driver, inside
+    return driver, inside, scans
 
 
 _NAME_MAX = 60
@@ -698,9 +753,9 @@ def compute_usage(
         if log is None:
             continue
         found = True
-        driver_log, sub_logs = select_logs(log, run_id)
-        mine = read_turns(driver_log)
-        subs = {p: read_turns(p, sub=True) for p in sub_logs}
+        driver_log, sub_logs, scans = scan_logs(log, run_id)
+        mine = scans[driver_log].turns
+        subs = {p: _as_sub(scans[p].turns) for p in sub_logs}
         if multi:  # count each session only for the time the run was in it
             mine = _in_windows(mine, session_win)
             subs = {p: _in_windows(t, session_win) for p, t in subs.items()}
@@ -708,12 +763,12 @@ def compute_usage(
         turns += mine
         for p, t in subs.items():
             turns += t
-            agents[p.stem] = read_turns(p, sub=False)
-            if (s := agent_span(p)) is not None:
-                spans[p.stem] = s
+            agents[p.stem] = scans[p].turns
+            if (span := scans[p].span) is not None:
+                spans[p.stem] = span
             names[p.stem] = agent_name(p)
         # A running run may be waiting on a question right now: count it up to `now`.
-        waits += read_waits(driver_log, until=now if status == "running" else None)
+        waits += waits_of(scans[driver_log], until=now if status == "running" else None)
     if not found:
         return None
     timeline = build_timeline(
