@@ -5,6 +5,8 @@ import stat
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared" / "flow"))
 
 from atomic import write_atomic
@@ -45,3 +47,22 @@ def test_leaves_no_temp_file_on_error(tmp_path):
     except TypeError:
         pass
     assert os.listdir(tmp_path) == []
+
+
+def test_refuses_symlink_when_not_following(tmp_path):
+    real = tmp_path / "real.txt"
+    real.write_text("old")
+    link = tmp_path / "link.txt"
+    link.symlink_to(real)
+    with pytest.raises(OSError):
+        write_atomic(link, "new", follow_symlinks=False)
+    assert link.is_symlink()
+    assert real.read_text() == "old"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["link.txt", "real.txt"]
+
+
+def test_not_following_still_writes_a_regular_or_new_file(tmp_path):
+    p = tmp_path / "a.txt"
+    write_atomic(p, "one", follow_symlinks=False)
+    write_atomic(p, "two", follow_symlinks=False)
+    assert p.read_text() == "two"

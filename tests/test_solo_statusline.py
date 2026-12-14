@@ -104,3 +104,12 @@ def test_statusline_with_bad_input_still_runs_the_command(monkeypatch, capfd):
     feed(monkeypatch, "garbage")
     assert solo.main(["statusline", "--", "cat"]) == 0
     assert capfd.readouterr().out == "garbage"
+
+
+def test_save_refuses_a_symlinked_cache_file(cache):
+    cache.mkdir(parents=True)
+    real = cache / "elsewhere.json"
+    real.write_text("{}")
+    (cache / "rate-limits.json").symlink_to(real)
+    assert sl.save_rate_limits(json.dumps(STATUS), now=1000.0) is False
+    assert real.read_text() == "{}"

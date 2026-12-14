@@ -124,3 +124,24 @@ def test_set_other_key_keeps_archived(tmp_path, monkeypatch):
     assert solo.main(["archive"]) == 0
     assert solo.main(["set", "B-001", "priority", "P1"]) == 0
     assert (bl / "archive" / "B-001.md").is_file()
+
+
+def test_set_depend_check_refuse_a_symlinked_item(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    real = make(outside, "B-001.md", "todo")
+    make(tmp_path, "B-002.md", "todo")
+    link = tmp_path / "docs" / "backlog" / "B-001.md"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(real)
+    before = real.read_text()
+    for argv in (
+        ["set", "B-001", "priority", "P1"],
+        ["depend", "B-001", "add", "B-002"],
+        ["check", "B-001", "1"],
+    ):
+        assert solo.main(argv) != 0
+        assert "symlink" in capsys.readouterr().err
+    assert link.is_symlink()
+    assert real.read_text() == before
