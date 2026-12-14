@@ -343,9 +343,8 @@ def cmd_pending(args: argparse.Namespace) -> int:
 
 def cmd_lint(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
-    if solo_lint.config_lint(root):
-        problems = solo_lint.config_lint(root)
-    else:
+    problems = solo_lint.config_lint(root)
+    if not problems:
         cfg, items = _load(warn=False)
         problems = solo_lint.lint(root, cfg, items)
     for line in problems:
