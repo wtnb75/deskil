@@ -7,7 +7,6 @@ Claude Code plugin marketplace.
 ```
 /plugin marketplace add wtnb75/deskil
 /plugin install deskil@deskil
-/plugin install deskil-dev@deskil
 /plugin install solo@deskil
 /plugin install deskil-panel@deskil
 ```
@@ -54,7 +53,6 @@ plugins/<name>/
 | Plugin | What it is |
 |---|---|
 | `deskil` | Skills for writing, reviewing, debugging, optimizing and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-optimize`, `flow-convert`, `flow-export`). |
-| `deskil-dev` | Skills for the backlog workflow, each written as a flow: `add`, `prio`, `decide`, `impl`. |
 | `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Skills so far: `init`, `idea`, `prio`, `refine`, `impl`, `triage`. |
 | `deskil-panel` | A pane showing where the flow runs of the session are (see [Progress panel](#progress-panel)). |
 | `feature-a` | Sample plugin. Includes `review-loop`, a skill written as a flow. |
@@ -175,33 +173,36 @@ not counted after the switch, and `next` prints a warning.
 
 ## Backlog workflow
 
-`docs/BACKLOG.md` holds the ideas that are not done yet (items `B-NNN` with a state, a priority `P1`-`P3`,
-and optional dependencies). The `deskil-dev` skills drive it:
+This repository keeps its backlog in `docs/backlog/`, one file per item (`docs/backlog/B-NNN.md`: TOML front matter
+between `+++` lines, then markdown; acceptance criteria under `## Acceptance`). Each item has a state, a priority
+`P1`-`P3` and optional dependencies. The `solo` skills drive it (see [Solo development](#solo-development)):
 
 ```
-add      write a new todo item
+idea     develop an idea into todo items
 prio     propose priorities, apply them after you approve
-decide   compare approaches, record the decision (todo -> ready, or dropped)
-impl     implement a ready item on a branch, review the change once, open a pull request, mark it done
+refine   compare approaches, record the decision (todo -> ready, or dropped)
+impl     implement a ready item on a branch, review the change, open a pull request (never merges)
+triage   review the rejected review findings and file the valid ones as items
+loop     implement and merge the ready items one after another without asking
 ```
 
-The skills call `shared/backlog/backlog.py` (Python 3.11+, standard library only) so that ids, formats and moves are exact:
+The skills call the `deskil solo` command so that ids, formats and moves are exact:
 
 ```
-uv run backlog.py list [--all | --status todo,ready]   # ordered by state, priority, id; marks blocked items
-uv run backlog.py show <ID>
-uv run backlog.py next-id                               # also looks at origin (default branch, newest unmerged origin/backlog/* and origin/docs/*; run `git fetch` first)
-uv run backlog.py lint                                 # exit 1 when the format is broken
-uv run backlog.py lint --against origin/main           # also flag ids that origin/main uses for a different item
-uv run backlog.py set <ID> <key> <value>               # one single-line field (状態 / 優先度 / 依存 / 完了 / PR)
-uv run backlog.py archive <ID> --done [--pr <N>]       # or --dropped; moves the item to "done / dropped"
+deskil solo list [--status ready]        # ordered by state, priority, id; marks blocked items
+deskil solo show <ID>
+deskil solo next-id                      # print the next free item id
+deskil solo lint                         # check the items and the config
+deskil solo set <ID> <key> <value>       # one front matter key
+deskil solo archive                      # move done and dropped items to docs/backlog/archive/
+deskil solo publish                      # carry backlog changes to the default branch through a merged PR
 ```
 
-The file defaults to `docs/BACKLOG.md`, searched upward from the working directory up to the git root (override with `--file`, which skips the search). Writes are refused when they would add a lint problem.
+Run `deskil solo --help` for the other subcommands.
 
 ## Solo development
 
-`solo` is the backlog workflow of `deskil-dev` made portable: it does not assume this repository's tools,
+`solo` is the backlog workflow: it does not assume this repository's tools,
 language or layout. Run the `init` skill once in a project. It writes `.solo/config.toml` (how to build,
 test and lint; an optional container) and migrates an existing backlog into one file per item under
 `docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
@@ -386,7 +387,7 @@ task lint   # ruff
 uv tool install --editable .   # make the installed `deskil` use this working tree
 ```
 
-Without the editable install, the `deskil-dev` skills run the installed (released) engine, not the
+Without the editable install, the skills run the installed (released) engine, not the
 `flow.py` you are editing.
 
 ## Notes
