@@ -380,7 +380,7 @@ def diff_text(cfg: Config, limit: int = 20000) -> str:
     return text
 
 
-def _raw_changes(cfg: Config, sha: str) -> list[tuple[str, str, str, str, str]]:
+def _raw_changes(cfg: Config, sha: str) -> list[tuple[str, str, str, str, str, str]]:
     """`(old_mode, new_mode, old_blob, new_blob, status, path)` of one commit against its parent."""
     out = _wgit(
         cfg, "diff-tree", "-r", "--raw", "--no-renames", "--no-commit-id", "-z", sha
