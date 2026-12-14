@@ -105,6 +105,23 @@ def test_stats_counts(tmp_path, monkeypatch, capsys):
     ]
 
 
+def test_stats_skips_archive_unless_archived(tmp_path, monkeypatch, capsys):
+    make(tmp_path, monkeypatch)
+    arch = tmp_path / "docs" / "backlog" / "archive"
+    arch.mkdir()
+    (arch / "B-004.md").write_text(
+        item("done", None, "finished", closed=True), encoding="utf-8"
+    )
+    (tmp_path / "docs" / "backlog" / "B-004.md").unlink()
+    assert solo.main(["stats"]) == 0
+    rows = [line.split() for line in out_lines(capsys)]
+    assert rows[-1] == ["total", "2", "2", "0", "1", "5"]
+    assert solo.main(["stats", "--archived"]) == 0
+    rows = [line.split() for line in out_lines(capsys)]
+    assert rows[-1] == ["total", "2", "2", "1", "1", "6"]
+    assert solo.main(["show", "B-004"]) == 0
+
+
 NOTE = "unchecked (manual) criteria: 2 (see deskil solo pending)"
 
 
