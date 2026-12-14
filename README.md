@@ -209,6 +209,23 @@ to the project root; a trailing `/` means a directory) of the places where a cha
 empty list. `deskil solo lint` warns about a glob that matches no file, so that a typo does not silently disable it. The attack
 surface of this repository is described in `docs/security.md`.
 
+Warning patterns: the security signals look at the added lines of a change with patterns chosen by the file extension. Built-in
+languages: Python (`.py`, `.pyi`), TypeScript/JavaScript (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`), Go (`.go`)
+and Rust (`.rs`). Words that are risky in any language (`chmod`, `symlink`, `credential`, URLs, ...) apply to every file, also to
+one with an unknown extension. A project adds patterns (it cannot replace the built-in ones) in `.solo/config.toml`:
+
+```toml
+[security.patterns.go]          # a built-in language: its extensions are known
+strong = ['\bunsafe\.Pointer\b'] # regexes: always a signal
+weak = ['\bos\.Chdir\b']         # regexes: a signal in loop mode, or together with another one
+
+[security.patterns.java]        # a language that is not built in needs its extensions
+extensions = [".java"]
+strong = ['getRuntime\(\)\.exec']
+```
+
+`javascript` is an alias of `typescript`. `deskil solo lint` reports an invalid regex or a malformed table as an error.
+
 Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 
 | Skill | What it does |

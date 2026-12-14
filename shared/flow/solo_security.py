@@ -17,34 +17,205 @@ import solo_branch
 import solo_publish
 from solo_config import Config, SoloError
 
-# Added lines with these always count: they run code, a shell or a deserializer.
-STRONG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
-    (name, re.compile(rx))
-    for name, rx in (
-        ("subprocess", r"\bsubprocess\b"),
-        ("shell=True", r"\bshell\s*=\s*True\b"),
-        ("os.system", r"\bos\.(?:system|popen)\b"),
-        ("eval/exec", r"\b(?:eval|exec)\s*\("),
-        ("pickle", r"\bpickle\b"),
-        ("yaml.load", r"\byaml\.load\b"),
-        ("chmod", r"\bchmod\b"),
-        ("symlink", r"\bsymlink\b"),
-    )
-)
-# Added lines with these count in loop mode (nobody looks in between), and in interactive mode
-# only together with another signal: they are common in harmless code.
-WEAK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
-    (name, re.compile(rx, re.IGNORECASE))
-    for name, rx in (
-        ("open", r"\bopen\s*\("),
-        ("path join", r"os\.path\.join|\.joinpath\(|\bPath\s*\("),
+Rule = tuple[str, "re.Pattern[str]"]
+
+
+def _rules(pairs: tuple[tuple[str, str], ...], flags: int = 0) -> tuple[Rule, ...]:
+    return tuple((name, re.compile(rx, flags)) for name, rx in pairs)
+
+
+# Strong patterns always count: they run code, a shell or a deserializer. Weak patterns count in
+# loop mode (nobody looks in between), and in interactive mode only together with another signal:
+# they are common in harmless code. The common patterns apply to every file (also to a file of an
+# unknown extension); the language patterns only to the extensions of that language.
+COMMON_STRONG = _rules((("chmod", r"\bchmod\b"), ("symlink", r"\bsymlink\b")))
+COMMON_WEAK = _rules(
+    (
         ("parent path", r"\.\./|/\.\."),
-        ("network", r"https?://|\bsocket\b|\burllib\b|\brequests\."),
+        ("network", r"https?://"),
         ("credential", r"token|password|secret|credential|\bauth|api[_-]?key"),
-        ("environment", r"\bos\.environ\b|\bgetenv\b"),
         ("permission", r"\bpermission|\bsudo\b|\bchown\b"),
-    )
+    ),
+    re.IGNORECASE,
 )
+
+# language -> (extensions, strong patterns, weak patterns)
+LANG_PATTERNS: dict[str, tuple[tuple[str, ...], tuple[Rule, ...], tuple[Rule, ...]]] = {
+    "python": (
+        (".py", ".pyi"),
+        _rules(
+            (
+                ("subprocess", r"\bsubprocess\b"),
+                ("shell=True", r"\bshell\s*=\s*True\b"),
+                ("os.system", r"\bos\.(?:system|popen)\b"),
+                ("eval/exec", r"\b(?:eval|exec)\s*\("),
+                ("pickle", r"\bpickle\b"),
+                ("yaml.load", r"\byaml\.load\b"),
+            )
+        ),
+        _rules(
+            (
+                ("open", r"\bopen\s*\("),
+                ("path join", r"os\.path\.join|\.joinpath\(|\bPath\s*\("),
+                ("network", r"\bsocket\b|\burllib\b|\brequests\."),
+                ("environment", r"\bos\.environ\b|\bgetenv\b"),
+            ),
+            re.IGNORECASE,
+        ),
+    ),
+    "typescript": (
+        (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"),
+        _rules(
+            (
+                ("child_process", r"\bchild_process\b|\bexecSync\b|\bspawnSync\b"),
+                ("eval", r"\beval\s*\(|\bnew\s+Function\s*\("),
+                ("vm", r"\bvm\.(?:run|Script)|\brequire\(\s*['\"](?:node:)?vm['\"]"),
+            )
+        ),
+        _rules(
+            (
+                ("environment", r"\bprocess\.env\b"),
+                (
+                    "file write",
+                    r"\bfs\.(?:promises\.)?(?:write|append|rm|unlink)|\bwriteFile",
+                ),
+                ("file access", r"\bfs\.(?:promises\.)?(?:read|open)|\breadFile"),
+                ("network", r"\bfetch\s*\(|\bXMLHttpRequest\b|\bnet\.connect\b"),
+                ("path join", r"\bpath\.(?:join|resolve)\b"),
+            ),
+            re.IGNORECASE,
+        ),
+    ),
+    "go": (
+        (".go",),
+        _rules(
+            (
+                ("exec", r"\bos/exec\b|\bexec\.Command"),
+                ("syscall", r"\bsyscall\.(?:Exec|ForkExec)\b|\bunsafe\."),
+            )
+        ),
+        _rules(
+            (
+                ("environment", r"\bos\.(?:Getenv|LookupEnv|Environ|Setenv)\b"),
+                (
+                    "file write",
+                    r"\bos\.(?:WriteFile|Create|OpenFile|Remove|RemoveAll)\b",
+                ),
+                ("file access", r"\bos\.(?:ReadFile|Open)\b|\bioutil\."),
+                (
+                    "network",
+                    r"\bnet/http\b|\bnet\.(?:Dial|Listen)\b|\bhttp\.(?:Get|Post|Client)",
+                ),
+                ("path join", r"\bfilepath\.(?:Join|Clean)\b"),
+            ),
+            re.IGNORECASE,
+        ),
+    ),
+    "rust": (
+        (".rs",),
+        _rules(
+            (
+                ("process", r"\bstd::process\b|\bCommand::new\b"),
+                ("unsafe", r"\bunsafe\b"),
+            )
+        ),
+        _rules(
+            (
+                ("environment", r"\bstd::env::(?:var|vars|set_var)\b|\benv::var\b"),
+                (
+                    "file write",
+                    r"\bstd::fs::(?:write|remove|create)|\bfs::(?:write|remove_|File::create)",
+                ),
+                ("file access", r"\bstd::fs::(?:read|File::open)|\bfs::read"),
+                ("network", r"\bstd::net\b|\bTcpStream\b|\breqwest\b"),
+                ("path join", r"\.join\(|\bPathBuf\b"),
+            ),
+            re.IGNORECASE,
+        ),
+    ),
+}
+LANG_ALIASES = {"javascript": "typescript"}
+
+# A language of `[security.patterns.<lang>]`: the built-in name (or an alias) adds to the built-in
+# patterns; any other name needs its own `extensions`.
+PATTERN_KEYS = {"extensions", "strong", "weak"}
+
+Rules = dict[
+    str, tuple[tuple[Rule, ...], tuple[Rule, ...]]
+]  # extension -> (strong, weak)
+
+
+def lang_name(lang: str) -> str:
+    return LANG_ALIASES.get(lang, lang)
+
+
+def pattern_problems(table: object) -> list[str]:
+    """Messages for a bad `[security.patterns]` table (unknown key, wrong type, bad regex)."""
+    if not isinstance(table, dict):
+        return ["security.patterns must be a table"]
+    out: list[str] = []
+    for lang, body in table.items():
+        where = f"security.patterns.{lang}"
+        if not isinstance(body, dict):
+            out.append(f"{where} must be a table")
+            continue
+        for key, value in body.items():
+            if key not in PATTERN_KEYS:
+                out.append(f"unknown key: {where}.{key}")
+            elif not (
+                isinstance(value, list) and all(isinstance(v, str) for v in value)
+            ):
+                out.append(f"{where}.{key} must be a list of strings")
+                continue
+            elif key == "extensions":
+                out.extend(
+                    f"{where}.extensions: {v!r} must look like '.ext'"
+                    for v in value
+                    if not re.fullmatch(r"\.[A-Za-z0-9_+-]+", v)
+                )
+            else:
+                for v in value:
+                    try:
+                        re.compile(v)
+                    except re.error as exc:
+                        out.append(f"{where}.{key}: invalid regex {v!r}: {exc}")
+        if lang_name(lang) not in LANG_PATTERNS and not body.get("extensions"):
+            out.append(f"{where}: a language that is not built in needs extensions")
+    return out
+
+
+def build_rules(extra: dict[str, dict[str, list[str]]] | None = None) -> Rules:
+    """The patterns per extension: the built-in ones plus the ones the config adds."""
+    langs: dict[str, tuple[set[str], list[Rule], list[Rule]]] = {
+        name: (set(exts), list(strong), list(weak))
+        for name, (exts, strong, weak) in LANG_PATTERNS.items()
+    }
+    for lang, body in (extra or {}).items():
+        exts, strong, weak = langs.setdefault(lang_name(lang), (set(), [], []))
+        exts.update(e.lower() for e in body.get("extensions", []))
+        strong.extend(
+            (f"config: {rx}", re.compile(rx)) for rx in body.get("strong", [])
+        )
+        weak.extend(
+            (f"config: {rx}", re.compile(rx, re.IGNORECASE))
+            for rx in body.get("weak", [])
+        )
+    rules: Rules = {}
+    for exts, strong, weak in langs.values():
+        for ext in exts:
+            prev = rules.get(ext, ((), ()))
+            rules[ext] = ((*prev[0], *strong), (*prev[1], *weak))
+    return rules
+
+
+DEFAULT_RULES = build_rules()
+
+
+def rules_for(path: str, rules: Rules) -> tuple[tuple[Rule, ...], tuple[Rule, ...]]:
+    """Strong and weak rules for a file: its language first, then the common ones."""
+    strong, weak = rules.get(PurePosixPath(path).suffix.lower(), ((), ()))
+    return (*strong, *COMMON_STRONG), (*weak, *COMMON_WEAK)
+
 
 DEPENDENCY_NAMES = {
     "pyproject.toml",
@@ -151,19 +322,26 @@ def matches_glob(path: str, pattern: str) -> bool:
     )
 
 
-def scan_added(path: str, number: int, text: str, signals: Signals) -> None:
+def scan_added(
+    path: str,
+    number: int,
+    text: str,
+    signals: Signals,
+    rules: Rules = DEFAULT_RULES,
+) -> None:
     where = f"{path}:{number}"
-    for name, rx in STRONG_PATTERNS:
+    strong, weak = rules_for(path, rules)
+    for name, rx in strong:
         if rx.search(text):
             signals.lines.append(f"{where}: {name}")
             return
-    for name, rx in WEAK_PATTERNS:
+    for name, rx in weak:
         if rx.search(text):
             signals.weak.append(f"{where}: {name}")
             return
 
 
-def parse_diff(diff: str, signals: Signals) -> None:
+def parse_diff(diff: str, signals: Signals, rules: Rules = DEFAULT_RULES) -> None:
     """Scan the added lines of a `git diff --unified=0` for risky code (not doc or test files)."""
     path: str | None = None
     number = 0
@@ -176,7 +354,7 @@ def parse_diff(diff: str, signals: Signals) -> None:
             number = int(m.group(1)) if m else 0
         elif raw.startswith("+") and path is not None:
             if not is_doc_or_test(path) and not is_dependency_file(path):
-                scan_added(path, number, raw[1:], signals)
+                scan_added(path, number, raw[1:], signals, rules)
             number += 1
 
 
@@ -208,7 +386,8 @@ def collect(cfg: Config) -> Signals:
             signals.paths.append(path)
         if is_dependency_file(path):
             signals.deps.append(path)
-    parse_diff(diff, signals)
+    rules = build_rules(cfg.security_patterns)
+    parse_diff(diff, signals, rules)
     signals.lines = [x for x in signals.lines if not _is_backlog_line(cfg, x)]
     for path in untracked:
         if solo_branch._is_backlog_path(cfg, path):
@@ -221,7 +400,7 @@ def collect(cfg: Config) -> Signals:
             signals.unknown = f"cannot read {path}"
             continue
         for number, line in enumerate(text.splitlines(), 1):
-            scan_added(path, number, line, signals)
+            scan_added(path, number, line, signals, rules)
     return signals
 
 

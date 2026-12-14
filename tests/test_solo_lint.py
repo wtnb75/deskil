@@ -121,6 +121,14 @@ def test_config_problem_is_reported(tmp_path):
     assert len(out) == 1 and out[0].startswith(".solo/config.toml: ")
 
 
+def test_invalid_security_pattern_regex_is_a_lint_error(tmp_path):
+    root = project(
+        tmp_path, {"B-001.md": GOOD}, config='[security.patterns.go]\nstrong = ["("]\n'
+    )
+    out = solo_lint.config_lint(root)
+    assert len(out) == 1 and "invalid regex" in out[0]
+
+
 def test_crlf_item_has_no_false_positive(tmp_path):
     assert one(tmp_path, GOOD.replace("\n", "\r\n")) == []
 
