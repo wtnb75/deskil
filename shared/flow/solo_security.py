@@ -223,3 +223,47 @@ def collect(cfg: Config) -> Signals:
 
 def _is_backlog_line(cfg: Config, entry: str) -> bool:
     return solo_branch._is_backlog_path(cfg, entry.split(":", 1)[0])
+
+
+def changed_line_count(cfg: Config) -> int:
+    """Added plus deleted lines of the change against `origin/<default branch>` (backlog files left out)."""
+    base = f"origin/{solo_publish.default_branch(cfg.root)}"
+    out = solo_publish.git(
+        cfg.root, "diff", "--numstat", "-z", "--no-renames", base
+    ).stdout.decode("utf-8", errors="surrogateescape")
+    total = 0
+    for entry in out.split("\0"):
+        parts = entry.split("\t", 2)
+        if len(parts) != 3 or solo_branch._is_backlog_path(cfg, parts[2]):
+            continue
+        if parts[0].isdigit() and parts[1].isdigit():  # binary files show `-`
+            total += int(parts[0]) + int(parts[1])
+    return total
+
+
+def review_report(cfg: Config) -> list[str]:
+    """Why the independent review runs or not; the last line is `run: ...` or `skip: ...`.
+
+    It runs when the security signals say `run` (loop mode), or when the change has at least
+    `[loop] review_min_lines` changed lines. A change that cannot be read runs the review.
+    """
+    signals = collect(cfg)
+    run, reason = signals.verdict("loop")
+    if run:
+        return [f"run: security signals say run ({reason})"]
+    threshold = int(cfg.loop["review_min_lines"])
+    try:
+        lines = changed_line_count(cfg)
+    except SoloError as exc:
+        return [f"run: the change cannot be read ({exc})"]
+    if lines >= threshold:
+        return [f"run: {lines} changed lines (review_min_lines is {threshold})"]
+    return [f"skip: {lines} changed lines (review_min_lines is {threshold}); {reason}"]
+
+
+def change_diff(cfg: Config) -> str:
+    """The diff of the working tree against `origin/<default branch>` (the input of the independent review)."""
+    base = f"origin/{solo_publish.default_branch(cfg.root)}"
+    return solo_publish.git(
+        cfg.root, "diff", "--no-color", "--no-renames", base
+    ).stdout.decode("utf-8", errors="replace")

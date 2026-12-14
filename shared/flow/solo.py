@@ -416,13 +416,28 @@ def cmd_security_signals(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_review_signals(args: argparse.Namespace) -> int:
+    cfg = _config()
+    if args.run:
+        cfg = solo_loop.effective_config(cfg, solo_loop.load_run(cfg, args.run))
+    print("\n".join(solo_security.review_report(cfg)))
+    return 0
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    print(solo_security.change_diff(_config()), end="")
+    return 0
+
+
 def cmd_branch(args: argparse.Namespace) -> int:
     print(f"branch: {solo_branch.create_branch(_config(), args.id)}")
     return 0
 
 
 def cmd_commit(args: argparse.Namespace) -> int:
-    sha = solo_branch.squash_commit(_config(), Path(args.message_file))
+    sha = solo_branch.squash_commit(
+        _config(), Path(args.message_file), follow_up=args.follow_up
+    )
     print(f"committed: {sha[:7]}")
     return 0
 
@@ -496,6 +511,8 @@ COMMANDS.update(
         "status": cmd_status,
         "branch": cmd_branch,
         "security-signals": cmd_security_signals,
+        "review-signals": cmd_review_signals,
+        "diff": cmd_diff,
         "commit": cmd_commit,
         "pr": cmd_pr,
         "prs": cmd_prs,
@@ -724,10 +741,24 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="signals that decide whether the security review runs (last line: run or skip)",
     )
     p.add_argument("--mode", choices=("interactive", "loop"), default="interactive")
+    p = sub.add_parser(
+        "review-signals",
+        help="whether the loop runs an independent review of the change (last line: run or skip)",
+    )
+    p.add_argument("--run", metavar="ID", help="apply the overrides of this loop run")
+    sub.add_parser(
+        "diff",
+        help="the whole change of the checked-out branch against origin's default branch",
+    )
     p = sub.add_parser("branch", help="cut solo/<ID>[-N] from the default branch")
     p.add_argument("id")
     p = sub.add_parser("commit", help="squash the item branch into one commit")
     p.add_argument("--message-file", required=True, metavar="F")
+    p.add_argument(
+        "--follow-up",
+        action="store_true",
+        help="keep the commits and add the changes as one more commit (push it with `push`)",
+    )
     p = sub.add_parser("pr", help="push the item branch and open its pull request")
     p.add_argument("id")
     p.add_argument("--title-file", required=True, metavar="F")

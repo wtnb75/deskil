@@ -21,6 +21,9 @@ LOOP_DEFAULTS: dict[str, object] = {
     "state_dir": "",
     "ci_appear_timeout": 120,  # seconds to wait for the first CI check to be registered
     "ci_timeout": 1800,  # seconds to wait for the CI checks to finish
+    # The loop runs an independent review of an item's change that has at least this many
+    # changed lines (or that the security signals flag).
+    "review_min_lines": 200,
     # "auto": wait when the pull request has required checks (or a pull_request workflow
     # exists); "always": wait for the checks even then; "never": do not wait for CI.
     "require_ci": "auto",
@@ -38,6 +41,7 @@ LOOP_INT_RANGES: dict[str, tuple[int, int]] = {
     "min_remaining_weekly": (0, 100),
     "ci_appear_timeout": (0, 604800),
     "ci_timeout": (0, 604800),
+    "review_min_lines": (0, 1000000),
 }
 
 REQUIRE_CI_VALUES = ("auto", "always", "never")
