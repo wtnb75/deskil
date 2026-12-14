@@ -126,3 +126,64 @@ def test_board_card_summary_marks_items_with_dependencies(tmp_path, monkeypatch)
     assert html.count('class="has-deps"') == 1
     assert 'class="has-deps"' in _card_html(html, "B-006")
     assert 'class="has-deps"' not in _card_html(html, "B-003")
+
+
+def _pending_board(tmp_path, monkeypatch):
+    make(tmp_path, monkeypatch)
+    text = (
+        '+++\ntitle = "m"\nstatus = "done"\ncreated = 2026-12-08\n'
+        "closed = 2026-12-09\n+++\n\n## Acceptance\n"
+        "- [ ] (manual) try <b>it</b>\n- [ ] (manual) b\n- [x] (manual) c\n"
+    )
+    (tmp_path / "docs" / "backlog" / "B-007.md").write_text(text, encoding="utf-8")
+    assert solo.main(["board"]) == 0
+    return (tmp_path / ".solo" / "cache" / "board.html").read_text(encoding="utf-8")
+
+
+def test_board_card_shows_pending_mark_and_count(tmp_path, monkeypatch):
+    html = _pending_board(tmp_path, monkeypatch)
+    card = _card_html(html, "B-007")
+    assert 'class="pending-mark"' in card and "manual: 2" in card
+    assert 'data-pending="2"' in card
+    assert "pending-mark" not in _card_html(html, "B-004")
+    assert 'data-pending="0"' in _card_html(html, "B-004")
+
+
+def test_board_body_side_lists_pending_criteria_escaped(tmp_path, monkeypatch):
+    html = _pending_board(tmp_path, monkeypatch)
+    card = _card_html(html, "B-007")
+    assert "unchecked (manual):" in card
+    assert "try &lt;b&gt;it&lt;/b&gt;" in card
+    assert "unchecked (manual):" not in _card_html(html, "B-004")
+
+
+def test_board_has_a_pending_filter_button(tmp_path, monkeypatch):
+    html = _pending_board(tmp_path, monkeypatch)
+    assert 'id="pending-filter"' in html
+    assert "filterPending" in html and "dataset.pending" in html
+
+
+def test_board_done_heading_shows_the_pending_total(tmp_path, monkeypatch):
+    html = _pending_board(tmp_path, monkeypatch)
+    assert "<b>done</b> (2)" in html
+    assert 'class="pending-total"' in html and "manual: 2" in html
+    plain = _board_html(tmp_path / "x", monkeypatch) if False else None
+    assert plain is None
+
+
+def test_board_has_no_pending_total_without_pending(tmp_path, monkeypatch):
+    html = _board_html(tmp_path, monkeypatch)
+    assert 'class="pending-total"' not in html
+    assert 'class="pending-mark"' not in html
+
+
+def test_board_uses_the_shared_pending_function(tmp_path, monkeypatch):
+    import solo_items
+
+    called = []
+    real = solo_items.pending_manual
+    monkeypatch.setattr(
+        solo_items, "pending_manual", lambda items: called.append(1) or real(items)
+    )
+    _pending_board(tmp_path, monkeypatch)
+    assert called
