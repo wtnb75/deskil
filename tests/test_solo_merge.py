@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import time
 
 import pytest
 import solo
@@ -433,3 +434,85 @@ def test_a_refusal_is_recorded_in_the_run_for_loop_fail(tmp_path, fake_gh, clock
         run_merge(cfg, clock, run.id)
     recorded = sl.load_run(cfg, run.id).refusals["B-012"]
     assert recorded.startswith("refused: ") and "acceptance" in recorded
+
+
+class SlowClock(Clock):
+    """A fake clock whose `sleep` also yields a little real time to the local checks."""
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(0.02)
+        super().sleep(seconds)
+
+
+def _wait_for(path, seconds=15.0) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if path.exists():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _marker_config(tmp_path, body: str) -> str:
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    return f'[commands]\ntest = "{body.format(m=marks)}"\n', marks
+
+
+def test_local_checks_and_ci_run_at_the_same_time(tmp_path, fake_gh, monkeypatch):
+    config, marks = _marker_config(
+        tmp_path, "touch {m}/started; sleep 1; touch {m}/finished"
+    )
+    _repo, cfg = setup(tmp_path, fake_gh, config=config)
+    seen = {}
+
+    def fake_ci(cfg, base, number, sleep, now):
+        seen["started"] = _wait_for(marks / "started")
+        seen["running"] = not (marks / "finished").exists()
+
+    monkeypatch.setattr(sm, "_check_ci", fake_ci)
+    assert run_merge(cfg, SlowClock()) == PR_URL
+    assert seen == {"started": True, "running": True}
+    assert (marks / "finished").exists()  # the merge waited for the local checks
+
+
+def test_a_failing_local_check_is_refused_without_waiting_for_ci(tmp_path, fake_gh):
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        config='[loop]\nci_timeout = 100000\n[commands]\ntest = "exit 1"\n',
+    )
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="test failed"):
+        run_merge(cfg, SlowClock())
+    assert merge_calls(fake_gh) == []
+
+
+def test_a_failing_ci_stops_the_local_checks(tmp_path, fake_gh, monkeypatch):
+    config, marks = _marker_config(
+        tmp_path, "touch {m}/started; sleep 30; touch {m}/finished"
+    )
+    repo, cfg = setup(tmp_path, fake_gh, config=config)
+
+    def fake_ci(cfg, base, number, sleep, now):
+        assert _wait_for(marks / "started")
+        raise sm.MergeRefused("CI failed: test")
+
+    monkeypatch.setattr(sm, "_check_ci", fake_ci)
+    began = time.monotonic()
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    with pytest.raises(sm.MergeRefused, match="CI failed"):
+        run_merge(cfg, SlowClock(), run.id)
+    assert time.monotonic() - began < 20  # it did not wait for the 30 s command
+    assert not (marks / "finished").exists()
+    assert merge_calls(fake_gh) == []
+    assert sl.load_run(cfg, run.id).refusals["B-012"].startswith("refused: CI failed")
+    assert no_leftover_worktrees(repo)
+
+
+def test_both_passing_merges(tmp_path, fake_gh):
+    _repo, cfg = setup(tmp_path, fake_gh, config='[commands]\ntest = "true"\n')
+    assert run_merge(cfg, SlowClock()) == PR_URL
+    assert len(merge_calls(fake_gh)) == 1

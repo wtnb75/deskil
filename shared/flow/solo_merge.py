@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import re
+import signal
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -80,27 +83,125 @@ def _check_item(cfg: Config, wt: Path, item_id: str) -> None:
         )
 
 
-def _check_commands(cfg: Config, wt: Path) -> None:
-    # The checks come from the loop owner's config, not the branch's: a pull request
-    # cannot weaken them. They run in the branch's tree.
-    wt_cfg = dataclasses.replace(
-        cfg, root=wt, backlog_dir=wt / cfg.backlog_dir.relative_to(cfg.root)
-    )
-    for name in ("build", "test", "lint"):
-        argv = build_argv(wt_cfg, name)
-        if argv is None:
-            continue
+class _LocalChecks:
+    """Runs build, test and lint of the branch in a background thread, one after the other.
+
+    The first failure is kept in `error`. `stop` ends a running command (and its children) early.
+    """
+
+    def __init__(self, cfg: Config, wt: Path) -> None:
+        # The checks come from the loop owner's config, not the branch's: a pull request
+        # cannot weaken them. They run in the branch's tree.
+        self._wt = wt
+        self._cfg = dataclasses.replace(
+            cfg, root=wt, backlog_dir=wt / cfg.backlog_dir.relative_to(cfg.root)
+        )
+        self.error: MergeRefused | None = None
+        self._stopped = threading.Event()
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen[str] | None = None
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def finished(self) -> bool:
+        return not self._thread.is_alive()
+
+    def join(self) -> None:
+        self._thread.join()
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stopped.set()
+            if self._proc is not None:
+                self._kill(self._proc)
+        self._thread.join()
+
+    @staticmethod
+    def _kill(proc: subprocess.Popen[str]) -> None:
+        if proc.poll() is not None:
+            return  # already reaped: its pid may be reused
         try:
-            res = subprocess.run(
-                argv, cwd=wt, capture_output=True, text=True, check=False
-            )
-        except OSError as exc:
-            raise MergeRefused(f"{name} could not run: {exc}") from exc
-        if res.returncode != 0:
-            tail = (res.stdout + res.stderr).strip().splitlines()[-1:] or [""]
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+    def _run(self) -> None:
+        try:
+            for name in ("build", "test", "lint"):
+                argv = build_argv(self._cfg, name)
+                if argv is None:
+                    continue
+                self._run_one(name, argv)
+        except MergeRefused as exc:
+            self.error = exc
+
+    def _run_one(self, name: str, argv: list[str]) -> None:
+        with self._lock:
+            if self._stopped.is_set():
+                return
+            try:
+                proc = subprocess.Popen(
+                    argv,
+                    cwd=self._wt,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    start_new_session=True,  # its own group: stop kills the children too
+                )
+            except OSError as exc:
+                raise MergeRefused(f"{name} could not run: {exc}") from exc
+            self._proc = proc
+        out, _ = proc.communicate()
+        with self._lock:
+            self._proc = None
+        if self._stopped.is_set():
+            return
+        if proc.returncode != 0:
+            tail = out.strip().splitlines()[-1:] or [""]
             raise MergeRefused(
-                f"{name} failed on the branch (exit {res.returncode}): {tail[0]}"
+                f"{name} failed on the branch (exit {proc.returncode}): {tail[0]}"
             )
+
+
+def _check_ci_and_commands(
+    cfg: Config,
+    wt: Path,
+    base: str,
+    number: int,
+    sleep: Callable[[float], None],
+    now: Callable[[], float],
+) -> None:
+    """Run the local checks and wait for CI at the same time.
+
+    The first failure refuses at once and stops the other side. When both fail at the same
+    moment the local failure is reported.
+    """
+    local = _LocalChecks(cfg, wt)
+
+    def watch(seconds: float) -> None:
+        # Looked at before and after each wait of the CI poll, so a local failure ends it.
+        if local.error is not None:
+            raise local.error
+        sleep(seconds)
+        if local.error is not None:
+            raise local.error
+
+    local.start()
+    try:
+        try:
+            _check_ci(cfg, base, number, watch, now)
+        except MergeRefused:
+            local.stop()
+            if local.error is not None:
+                raise local.error from None
+            raise
+        local.join()
+        if local.error is not None:
+            raise local.error
+    finally:
+        local.stop()
 
 
 def _check_mergeable(cfg: Config, number: int, sleep: Callable[[float], None]) -> None:
@@ -303,9 +404,8 @@ def _merge(
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         _check_workflows_untouched(cfg, base, sha)
         _check_item(cfg, wt, item_id)
-        _check_commands(cfg, wt)
         _check_mergeable(cfg, int(pr["number"]), sleep)
-        _check_ci(cfg, base, int(pr["number"]), sleep, now)
+        _check_ci_and_commands(cfg, wt, base, int(pr["number"]), sleep, now)
     finally:
         solo_publish.cleanup(cfg, wt)
     method = str(cfg.loop.get("merge_method", "squash"))
