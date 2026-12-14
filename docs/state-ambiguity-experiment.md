@@ -11,7 +11,7 @@
 
 ## 方法
 
-- 対象の定義: `plugins/deskil-dev/skills/impl/flow.toml`
+- 対象の定義: `plugins/deskil-dev/skills/impl/flow.toml`（当時のパス。B-157 で削除済みで、当時の記録として残す）
 - `deskil flow dry-run` の出力を `---` で分け、1 ステート分（プロンプト、Notes、`next` コマンドの案内）を 1 ファイルにした。手は加えていない。
 - 1 回ごとに新しいサブエージェント（`general-purpose`、モデルの指定なし。実行元のセッションは `claude-sonnet-5-5`）を起動し、そのファイルだけを Read で読ませた。ツールの使用は全回 1 回だった。
 - 1 ステートにつき 3 回。判定は実装するセッションが行った。
