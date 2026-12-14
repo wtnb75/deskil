@@ -12,7 +12,8 @@
 - `flow.toml`: 手順、`run` のコマンド、`include` で取り込む部品（`{ file }`）、`--arg` で渡す値の展開。
 - バックログのファイル（`docs/backlog/*.md`）と `.solo/config.toml`: 項目の本文、`## Acceptance`、設定のコマンド。
 - `gh` の出力: pull request、CI のチェック、コメント、リモートの URL。
-- 環境変数: `FLOW_STATE_DIR`、`SOLO_STATE_DIR` など。
+- 環境変数: `FLOW_STATE_DIR`、`SOLO_STATE_DIR`、`SOLO_CACHE_DIR`、`XDG_CACHE_HOME`、`CLAUDE_CONFIG_DIR`（`usage.py` が読むセッションの記録の場所）、`CLAUDE_CODE_SESSION_ID` など。
+- `deskil flow next --force`: 定義のハッシュが変わった実行を、確認を飛ばして続ける。
 - `.solo/cache/` のファイル: AI が書いて、CLI が commit メッセージや pull request の本文として読む。
 - ステータスラインの入力（`rate_limits`）と、実行の記録（run のファイル）。
 
