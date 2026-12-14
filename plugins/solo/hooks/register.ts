@@ -16,7 +16,13 @@ export const register: Register = on => {
       }
       const path = rateLimitsPath(name => vars[name])
       const now = await $.clock.now()
-      const text = rateLimitsFile(e.rateLimits, now, e.cost, await $.session.id())
+      let sessionId: string | null = null
+      try {
+        sessionId = (await $.session.id()) ?? null
+      } catch {
+        // Without the id the limits are still saved; the reader ignores the cost.
+      }
+      const text = rateLimitsFile(e.rateLimits, now, e.cost, sessionId ?? undefined)
       if (path !== null && text !== null) await $.fs.write(path, text)
     } catch {
       // Saving is never worth failing the session.

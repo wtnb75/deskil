@@ -353,7 +353,11 @@ def read_cost(now: float) -> tuple[float | None, str | None]:
         if data.get("session_id") != mine:  # a concurrent session wrote the reading
             return (
                 None,
-                "the cost reading is of another session: the cost limit is ignored",
+                (
+                    "the cost reading is of another session (the file is shared, so"
+                    " the last writer owns it; this may be intermittent):"
+                    " the cost limit is ignored"
+                ),
             )
         usd = data["cost_usd"]
         saved_at = float(data["cost_saved_at"])
