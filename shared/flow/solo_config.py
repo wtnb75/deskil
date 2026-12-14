@@ -53,7 +53,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "docs": {"language"},
     "env": {"image", "prefix"},
     "commands": set(COMMAND_NAMES),
-    "loop": set(LOOP_DEFAULTS),
+    "loop": set(LOOP_DEFAULTS) | {"max_cost_usd"},
     "wiki": {"remote"},
     "security": {"sensitive_paths", "patterns"},
 }
@@ -174,6 +174,10 @@ def _problems(raw: dict) -> list[str]:
         mode = loop.get("require_ci")
         if type(mode) is str and mode not in REQUIRE_CI_VALUES:
             out.append(f"loop.require_ci must be one of {', '.join(REQUIRE_CI_VALUES)}")
+        # An estimate in USD, not in LOOP_DEFAULTS: unset means no cost limit.
+        cost = loop.get("max_cost_usd")
+        if "max_cost_usd" in loop and (type(cost) not in (int, float) or not cost > 0):
+            out.append("loop.max_cost_usd must be a number greater than 0")
         for key in LOOP_INT_RANGES:
             problem = loop_range_problem(key, loop.get(key))
             if problem:

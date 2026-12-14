@@ -41,6 +41,37 @@ test('rate limits become the statusline format', () => {
   })
 })
 
+test('the estimated cost is saved with its time', () => {
+  const limits = [{ kind: 'five_hour', percentUsed: 5 }]
+  const text = rateLimitsFile(limits, 1_700_000_000_000, { usd: 12.5 })
+  expect(JSON.parse(text as string)).toEqual({
+    saved_at: 1_700_000_000,
+    rate_limits: { five_hour: { used_percentage: 5 } },
+    cost_usd: 12.5,
+    cost_saved_at: 1_700_000_000,
+  })
+})
+
+test('the cost is saved even without limits', () => {
+  const text = rateLimitsFile(undefined, 2_000, { usd: 0 })
+  expect(JSON.parse(text as string)).toEqual({
+    saved_at: 2,
+    rate_limits: {},
+    cost_usd: 0,
+    cost_saved_at: 2,
+  })
+})
+
+test('no cost is saved when the session has none (no ledger)', () => {
+  const limits = [{ kind: 'five_hour', percentUsed: 5 }]
+  for (const cost of [undefined, null, {}, { usd: 'x' }, { usd: Number.NaN }]) {
+    const text = rateLimitsFile(limits, 1_000, cost as never)
+    expect(JSON.parse(text as string)).not.toHaveProperty('cost_usd')
+  }
+  expect(rateLimitsFile(undefined, 0, undefined)).toBeNull()
+  expect(rateLimitsFile(undefined, 0, {} as never)).toBeNull()
+})
+
 test('nothing is saved without usable limits', () => {
   expect(rateLimitsFile([], 0)).toBeNull()
   expect(rateLimitsFile(undefined, 0)).toBeNull()

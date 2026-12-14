@@ -1,11 +1,17 @@
 // Pure helpers of the rate limit saver: no `$`, so tests call them directly.
 // The file is the one `deskil solo statusline` writes and `deskil solo loop` reads
-// (see `rate_limits_path` and `read_remaining` in shared/flow/solo_loop.py).
+// (see `rate_limits_path`, `read_remaining` and `read_cost` in shared/flow/solo_loop.py).
 
 export type RateLimit = {
   kind: string
   percentUsed: number
   resetsAt?: string | null
+}
+
+/** The session's estimated cost (`cost` of `session.measure`); absent without a ledger. */
+export type SessionCost = {
+  usd: number
+  hasUnknownPrice?: boolean
 }
 
 type Env = (name: string) => string | undefined
@@ -23,19 +29,31 @@ export function rateLimitsPath(env: Env): string | null {
 /**
  * The text of `rate-limits.json`, or null when there is nothing to save.
  * `nowMs` is the time in milliseconds; the file keeps epoch seconds.
+ * The cost (an estimate, not a bill) is saved only when the session has one.
  */
 export function rateLimitsFile(
   limits: readonly RateLimit[] | null | undefined,
   nowMs: number,
+  cost?: SessionCost | null,
 ): string | null {
-  if (!Array.isArray(limits) || limits.length === 0) return null
   const out: Record<string, { used_percentage: number }> = {}
-  for (const limit of limits) {
-    if (typeof limit?.kind !== 'string' || typeof limit.percentUsed !== 'number')
-      continue
-    out[limit.kind] = { used_percentage: limit.percentUsed }
+  if (Array.isArray(limits)) {
+    for (const limit of limits) {
+      if (typeof limit?.kind !== 'string' || typeof limit.percentUsed !== 'number')
+        continue
+      out[limit.kind] = { used_percentage: limit.percentUsed }
+    }
   }
-  if (Object.keys(out).length === 0) return null
+  const usd = cost?.usd
+  const hasCost = typeof usd === 'number' && Number.isFinite(usd)
+  if (Object.keys(out).length === 0 && !hasCost) return null
 
-  return JSON.stringify({ saved_at: nowMs / 1000, rate_limits: out })
+  const savedAt = nowMs / 1000
+  const record: Record<string, unknown> = { saved_at: savedAt, rate_limits: out }
+  if (hasCost) {
+    record.cost_usd = usd
+    record.cost_saved_at = savedAt
+  }
+
+  return JSON.stringify(record)
 }

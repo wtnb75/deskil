@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import subprocess
@@ -46,6 +47,9 @@ class LoopRun:
     overrides: dict[str, int] = field(
         default_factory=dict
     )  # `[loop]` values given to `loop start`, valid for this run only
+    start_cost_usd: float | None = (
+        None  # the session's estimated cost when the run started
+    )
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -149,7 +153,12 @@ def start_run(
     while run_id in existing:
         n += 1
         run_id = f"{base}-{n}"
-    run = LoopRun(id=run_id, started=now.isoformat(timespec="seconds"), overrides=given)
+    run = LoopRun(
+        id=run_id,
+        started=now.isoformat(timespec="seconds"),
+        overrides=given,
+        start_cost_usd=read_cost(now.timestamp())[0],
+    )
     save_run(cfg, run)
     return run
 
@@ -238,6 +247,7 @@ def report(cfg: Config, run: LoopRun) -> str:
 # --- rate limits (from the status line input) ---
 
 RATE_LIMIT_MAX_AGE = 1800  # seconds; an older reading is not trusted
+COST_KEYS = ("cost_usd", "cost_saved_at")
 WINDOWS = ("five_hour", "seven_day")
 
 
@@ -267,11 +277,19 @@ def save_rate_limits(stdin_text: str, now: float) -> bool:
     if not isinstance(limits, dict):
         return False
     path = rate_limits_path()
+    record: dict = {"saved_at": now, "rate_limits": limits}
+    try:  # keep the cost the mod saved: the status line input does not carry it
+        old = json.loads(path.read_text(encoding="utf-8"))
+        for key in COST_KEYS:
+            if key in old:
+                record[key] = old[key]
+    except (OSError, ValueError, TypeError):
+        pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".rl-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"saved_at": now, "rate_limits": limits}, f)
+            json.dump(record, f)
         os.replace(tmp, path)
     except OSError:
         return False
@@ -316,6 +334,29 @@ def read_remaining(now: float) -> Remaining:
     return Remaining(left["five_hour"], left["seven_day"], warning)
 
 
+def read_cost(now: float) -> tuple[float | None, str | None]:
+    """`(estimated session cost in USD, None)`, or `(None, warning)` when unknown or stale."""
+    path = rate_limits_path()
+    if not path.is_file():
+        return None, "no cost reading yet (the solo mod saves it)"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if "cost_usd" not in data:
+            return (
+                None,
+                "the saved reading has no cost (the session has no cost ledger)",
+            )
+        usd = data["cost_usd"]
+        saved_at = float(data["cost_saved_at"])
+        if type(usd) not in (int, float) or not math.isfinite(usd):
+            raise TypeError("cost_usd")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, f"cost reading is unreadable: {path}"
+    if now - saved_at > RATE_LIMIT_MAX_AGE:
+        return None, "cost reading is stale (older than 30 minutes)"
+    return float(usd), None
+
+
 # --- loop next ---
 
 
@@ -352,6 +393,23 @@ def next_item(
             return stop(
                 "rate-limit", f"{window} window has {left}% left (minimum {loop[key]}%)"
             )
+    max_cost = loop.get("max_cost_usd")
+    if max_cost is not None:  # an estimate (not a bill); unset means no cost limit
+        cost, cost_warning = read_cost(now)
+        if cost_warning is None and run.start_cost_usd is None:
+            cost_warning = (
+                "no cost reading when the loop started: the cost limit is ignored"
+            )
+        if cost_warning:
+            warn(f"solo: warning: {cost_warning}")
+        elif cost is not None and run.start_cost_usd is not None:
+            spent = cost - run.start_cost_usd
+            if spent >= float(max_cost):  # type: ignore[arg-type]
+                return stop(
+                    "cost",
+                    f"estimated cost since the loop started is {spent:.2f} USD "
+                    f"(maximum {max_cost} USD)",
+                )
     try:
         solo_publish.git(cfg.root, "fetch", "origin")
         prs = open_impl_prs(cfg)
