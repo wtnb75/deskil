@@ -34,6 +34,7 @@ from pathlib import Path
 
 import timeline as timeline_mod
 import usage
+from atomic import write_atomic
 
 try:
     import fcntl
@@ -1667,31 +1668,6 @@ def load_run(state_dir: Path, run_id: str) -> Run:
         )
     except (ValueError, KeyError, TypeError) as e:
         raise FlowError(f"{path}: run file is corrupt ({e})") from e
-
-
-def write_atomic(path: Path, text: str) -> None:
-    """Write `text` to a temp file next to the real target, then os.replace it into place.
-
-    A symlink is resolved first so the link itself is kept and its target is replaced. The
-    permission bits of the existing file are carried over to the new one. Same behavior as
-    `write_atomic` in backlog.py (this script is stdlib-only, so it keeps its own copy)."""
-    target = Path(os.path.realpath(path))
-    try:
-        mode: int | None = target.stat().st_mode & 0o7777
-    except FileNotFoundError:
-        mode = None
-    fd, tmp_name = tempfile.mkstemp(
-        dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-        if mode is not None:
-            os.chmod(tmp_name, mode)
-        os.replace(tmp_name, target)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
 
 
 def save_run(state_dir: Path, run: Run) -> None:

@@ -10,12 +10,12 @@ from __future__ import annotations
 import fnmatch
 import os
 import posixpath
-import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import solo_proc
+from atomic import write_atomic
 from solo_config import CACHE_DIR, Config, SoloError
 
 AREAS_FILE = "full-review-areas.toml"
@@ -162,14 +162,7 @@ def save(cfg: Config, data: Areas) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_symlink():
         raise SoloError(f"refusing to write through a symlink: {target.name}")
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".areas-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(render(data))
-        os.replace(tmp, target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_atomic(target, render(data))
 
 
 def load(cfg: Config) -> Areas:
