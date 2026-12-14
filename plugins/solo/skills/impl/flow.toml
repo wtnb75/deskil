@@ -20,10 +20,15 @@ always = [
 [states.pick]
 prompt = """Mode: {{arg.mode}}. Item argument: `{{arg.item}}`.
 In `loop` mode the item is `{{arg.item}}` (the loop checked that it is ready): choose `found` at once. Its current text is read
-later, in the plan step. Never ask anything in loop mode.
+later, in the plan step. Never ask anything in loop mode. If the item is a `todo` (not `ready`), do not implement it: choose `none`
+(in `loop` mode only a ready item is implemented).
 In `interactive` mode: if the user named an item, use it. Otherwise run `deskil solo list --status ready --unblocked` and take the first one
-(highest priority). Run `deskil solo show <ID>` and read its decision and its `## Acceptance` section: they are what to implement
-and how it is judged. The item must be ready and not blocked."""
+(highest priority). If there is no ready item, run `deskil solo list --status todo --unblocked` (an item whose `depends` are not done is not
+listed, so it is never a candidate), propose the first one (highest priority) to the user as a candidate and wait for the answer;
+if the user declines, choose `none`. Run `deskil solo show <ID>` and read its decision and its `## Acceptance` section: they are what to
+implement and how it is judged.
+If the chosen item is `ready` and not blocked, choose `found`. If it is a `todo` item (named by the user, or the confirmed candidate) and
+not blocked, choose `todo`: the next step makes it ready with the refine flow. Any other state (done, dropped, blocked) is `none`."""
 
 [[states.pick.choices]]
 label = "found"
@@ -31,8 +36,32 @@ when = "A ready, unblocked item was chosen and its decision and acceptance crite
 goto = "check_unpublished"
 
 [[states.pick.choices]]
+label = "todo"
+when = "Interactive mode only: the chosen item is an unblocked todo item (named by the user or the confirmed candidate)"
+goto = "refine_todo"
+
+[[states.pick.choices]]
 label = "none"
 when = "No ready and unblocked item exists, or the named item cannot be implemented now"
+goto = "report_none"
+
+[states.refine_todo]
+prompt = """(Only in interactive mode.) The item `<ID>` is a `todo`. Make it ready with the refine flow, as its own run (like the loop flow starts
+this flow): run `deskil flow start <plugin root>/skills/refine/flow.toml` (with the real path for `<plugin root>`, given in SKILL.md).
+The refine flow has no argument for the item, so in its first step tell it that the target is `<ID>` and nothing else. Follow that flow to its
+end with its own run id, answering its questions with the user. Then run `deskil solo show <ID>` and read the status.
+If it is `ready`, go on: the item's decision and `## Acceptance` section are now written. The refine flow leaves its backlog changes
+uncommitted, so the next step checks for them. If the status is anything else (dropped, deferred, still todo, or the refine flow failed),
+choose `not_ready`: nothing is implemented."""
+
+[[states.refine_todo.choices]]
+label = "ready"
+when = "The item is now ready"
+goto = "check_unpublished"
+
+[[states.refine_todo.choices]]
+label = "not_ready"
+when = "The item is not ready after the refine flow (dropped, still todo, or the flow failed)"
 goto = "report_none"
 
 [states.check_unpublished]

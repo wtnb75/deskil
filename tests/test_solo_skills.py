@@ -326,6 +326,39 @@ def test_impl_none_ready(tmp_path):
 
 
 @IMPL
+def test_impl_todo_is_refined_then_implemented(tmp_path):
+    out = path_of(
+        "impl",
+        [
+            "todo",
+            "ready",
+            "clean",
+            "ok",
+            "ok",
+            "pass",
+            "not_fixed",
+            "not_fixed",
+            "skip",
+        ],
+        tmp_path,
+    )
+    assert out == ["pick", "refine_todo", "check_unpublished", *IMPL_MIDDLE]
+
+
+@IMPL
+def test_impl_todo_not_ready_after_refine_ends_without_implementing(tmp_path):
+    out = path_of("impl", ["todo", "not_ready"], tmp_path)
+    assert out == ["pick", "refine_todo", "report_none"]
+
+
+@IMPL
+def test_impl_prompts_distinguish_loop_and_todo_candidates():
+    text = (SKILLS_DIR / "impl" / "flow.toml").read_text()
+    assert "In `loop` mode" in text and "--status todo --unblocked" in text
+    assert "skills/refine/flow.toml" in text
+
+
+@IMPL
 def test_impl_test_failures_end_in_report_fail(tmp_path):
     out = path_of(
         "impl", ["found", "clean", "ok", "ok", "fail", "fail", "fail"], tmp_path
