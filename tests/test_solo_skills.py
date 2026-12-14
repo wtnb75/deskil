@@ -1122,3 +1122,18 @@ def test_wiki_worker_agent_file():
         "never ask",
     ):
         assert needle in body or needle in body.lower(), needle
+
+
+def test_impl_documents_that_flow_edits_do_not_reach_the_running_run_and_force_is_needed():
+    # B-123: a change to a flow definition or script does not affect the running run; after
+    # editing the running impl definition itself, `deskil flow next` needs --force.
+    texts = {
+        "SKILL.md": (SKILLS_DIR / "impl" / "SKILL.md").read_text(encoding="utf-8"),
+        "flow.toml": flow_path("impl").read_text(encoding="utf-8"),
+        "impl-worker.md": AGENT.read_text(encoding="utf-8"),
+    }
+    for name, text in texts.items():
+        assert "--force" in text, name
+    for name in ("SKILL.md", "flow.toml"):
+        assert "next run" in texts[name], name
+        assert "does not affect the running run" in texts[name], name
