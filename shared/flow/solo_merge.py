@@ -151,13 +151,13 @@ class _LocalChecks:
             self._proc = proc
         # Only the end of the output is kept: a command that prints without end must not fill memory.
         tail_box: list[bytes] = []
-        assert proc.stdout is not None
-        reader = threading.Thread(
-            target=lambda: tail_box.append(
-                solo_proc.read_tail(proc.stdout, TAIL_BYTES)
-            ),  # type: ignore[arg-type]
-            daemon=True,
-        )
+        stream = proc.stdout
+        assert stream is not None
+
+        def collect() -> None:
+            tail_box.append(solo_proc.read_tail(stream, TAIL_BYTES))
+
+        reader = threading.Thread(target=collect, daemon=True)
         reader.start()
         limit = int(self._cfg.loop["local_check_timeout"])
         timed_out = False

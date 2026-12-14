@@ -802,7 +802,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         metavar="key=value",
         help="numeric [loop] values for this run only "
         "(max_items, max_open_prs, max_consecutive_failures, min_remaining_5h, "
-        "min_remaining_weekly, ci_appear_timeout, ci_timeout)",
+        "min_remaining_weekly, ci_appear_timeout, ci_timeout, local_check_timeout, git_timeout)",
     )
     q = lsub.add_parser("next", help="print `next <ID>` or `stop <code>: <message>`")
     q.add_argument("--run", metavar="ID", help="default: the latest run")

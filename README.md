@@ -327,8 +327,8 @@ runs on `pull_request`, `always` waits for all checks anyway, and `never` does n
 The wait is `loop.ci_appear_timeout` seconds (default 120) for the first check to appear, `loop.ci_timeout` seconds (default 1800) to finish.
 CI that reports only through the status API is not read yet.
 Each local build / test / lint command of the merge may run `loop.local_check_timeout` seconds (default 1800); a command that runs over
-is killed with its children and the merge is refused. Only the end of its output is kept. Every `git` and `gh` call of solo has no
-terminal input and a limit of `loop.git_timeout` seconds (default 120; `push`, `fetch`, `clone`, `pull` and `ls-remote` get five times that).
+is killed with its children and the merge is refused. Only the end of its output is kept. The `git` and `gh` calls of the loop and merge
+code have no terminal input and a limit of `loop.git_timeout` seconds (default 120; `push`, `fetch`, `clone`, `pull` and `ls-remote` get five times that).
 A pull request that changes `.github/workflows/` or `.github/actions/` is refused unless `loop.allow_workflow_changes = true`.
 The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance
 conditions are self-reported by the AI: only build, test, lint and CI are verified mechanically. With branch protection that

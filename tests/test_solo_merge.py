@@ -619,7 +619,7 @@ def test_a_local_check_over_its_time_is_killed_and_refused(tmp_path, fake_gh):
     assert merge_calls(fake_gh) == []
 
 
-def test_a_local_check_keeps_only_the_end_of_its_output(tmp_path, fake_gh):
+def test_a_local_check_keeps_only_the_end_of_its_output(tmp_path, fake_gh, monkeypatch):
     config = (
         "[loop]\nci_timeout = 100000\n"
         "[commands]\ntest = \"head -c 5000000 /dev/zero | tr '\\\\0' x; echo; echo the-end; exit 1\"\n"
@@ -628,8 +628,18 @@ def test_a_local_check_keeps_only_the_end_of_its_output(tmp_path, fake_gh):
     fake_gh.on(
         "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
     )
+    kept: list[int] = []
+    real = sm.solo_proc.read_tail
+
+    def spy(stream, limit):
+        data = real(stream, limit)
+        kept.append(len(data))
+        return data
+
+    monkeypatch.setattr(sm.solo_proc, "read_tail", spy)
     with pytest.raises(sm.MergeRefused, match="test failed.*the-end"):
         run_merge(cfg, SlowClock())
+    assert kept and max(kept) <= sm.TAIL_BYTES
 
 
 def test_read_tail_is_bounded():

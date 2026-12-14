@@ -74,7 +74,8 @@ def current_git_timeout() -> int:
 def _remember_git_timeout(loop: dict[str, object]) -> None:
     global _git_timeout
     value = loop.get("git_timeout")
-    if type(value) is int:
+    low, high = LOOP_INT_RANGES["git_timeout"]
+    if type(value) is int and low <= value <= high:
         _git_timeout = value
 
 

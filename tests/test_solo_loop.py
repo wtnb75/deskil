@@ -136,6 +136,7 @@ def test_timeouts_of_local_checks_and_git_are_loop_keys(repo):
     assert sc.current_git_timeout() == 120
     with pytest.raises(sc.SoloError, match="git_timeout"):
         cfg_with(repo.work, "[loop]\ngit_timeout = 0\n")
+    assert sc.current_git_timeout() == 120  # an invalid value is never remembered
 
 
 # --- load / save ---
