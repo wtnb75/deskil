@@ -94,7 +94,14 @@ when = "Among the chosen items of `pick`, none is left that has not been recorde
 goto = "lint"
 
 [states.write_deferred]
-prompt = """Write what was found and what is still undecided in the item's body. Leave its status as todo."""
+prompt = """Ask why the item has to wait (when several items are refined, ask for each item: the reasons differ), and propose one change that records it:
+- the reason is another item: add that item to `depends` (`deskil solo set <ID> depends ...`);
+- the reason is an external factor that is not an item yet (for example a check on a real device): create a new item for it the way
+  `solo:idea` does (`deskil solo next-id`, the usual format), then add it to `depends` of this item;
+- the item is only not urgent: lower its priority (for example P3) with `deskil solo set <ID> priority P3`.
+In the item's body write what was found, what is still undecided, the reason it waits and the condition to resume.
+Leave its status as todo. The change is a proposal, not a rule: if the user says to change nothing, leave the item as todo as it is,
+and say in the report that nothing was changed."""
 
 [[states.write_deferred.choices]]
 label = "next"
