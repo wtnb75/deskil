@@ -6,10 +6,11 @@ Standard library only; independent of flow.py.
 import json
 import os
 import re
-import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+
+from atomic import write_atomic
 
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
 _RUN_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -758,16 +759,7 @@ def save_usage(state_dir: Path, run_id: str, data: dict) -> Path:
     run_dir = state_dir / run_id
     run_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = run_dir / "usage.json"
-    # Write a temp file in the same directory, then replace: never a partial file.
-    fd, tmp = tempfile.mkstemp(dir=run_dir, prefix="usage.", suffix=".tmp")
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(data, indent=2) + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_atomic(path, json.dumps(data, indent=2) + "\n")
     return path
 
 

@@ -13,7 +13,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -22,6 +21,7 @@ import solo_branch
 import solo_items
 import solo_proc
 import solo_publish
+from atomic import write_atomic
 from solo_config import (
     Config,
     SoloError,
@@ -87,14 +87,9 @@ def _runs_dir(cfg: Config) -> Path:
 def save_run(cfg: Config, run: LoopRun) -> None:
     d = _runs_dir(cfg)
     d.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".run-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(asdict(run), f, ensure_ascii=False, indent=2)
-        os.replace(tmp, d / f"{run.id}.json")
-    except BaseException:
-        os.unlink(tmp)
-        raise
+    write_atomic(
+        d / f"{run.id}.json", json.dumps(asdict(run), ensure_ascii=False, indent=2)
+    )
 
 
 def load_run(cfg: Config, run_id: str | None) -> LoopRun:
@@ -288,10 +283,7 @@ def save_rate_limits(stdin_text: str, now: float) -> bool:
         pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".rl-")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(record, f)
-        os.replace(tmp, path)
+        write_atomic(path, json.dumps(record))
     except OSError:
         return False
     return True

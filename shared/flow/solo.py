@@ -11,7 +11,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Collection
 from pathlib import Path
@@ -27,6 +26,7 @@ import solo_merge
 import solo_publish
 import solo_security
 import solo_wiki
+from atomic import write_atomic
 from solo_config import (
     COMMAND_NAMES,
     Config,
@@ -258,19 +258,6 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
-def _write(path: Path, text: str) -> None:
-    """Replace a file atomically, keeping line endings exactly as given."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".solo-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except BaseException:
-        os.unlink(tmp)
-        raise
-
-
 def _depends_text(
     it: solo_items.Item, items: list[solo_items.Item], deps: list[str]
 ) -> str:
@@ -294,7 +281,7 @@ def cmd_depend(args: argparse.Namespace) -> int:
         if dep not in it.depends:
             raise SoloError(f"{it.id} does not depend on {dep}")
         deps = [d for d in it.depends if d != dep]
-    _write(it.path, _depends_text(it, items, deps))
+    write_atomic(it.path, _depends_text(it, items, deps))
     print(f"{it.id}: depends {args.action} {dep}")
     return 0
 
@@ -304,11 +291,11 @@ def cmd_set(args: argparse.Namespace) -> int:
     it = solo_items.find_item(items, args.id)
     if args.key == "depends":
         deps = solo_items.parse_depends_arg(args.value, cfg.id_prefix)
-        _write(it.path, _depends_text(it, items, deps))
+        write_atomic(it.path, _depends_text(it, items, deps))
         print(f"{it.id}: {args.key} set")
         return 0
     text = solo_items.set_field(it, args.key, args.value, datetime.date.today())
-    _write(it.path, text)
+    write_atomic(it.path, text)
     if (
         args.key == "status"
         and args.value in ("todo", "ready")
@@ -342,7 +329,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     _, items = _load()
     it = solo_items.find_item(items, args.id)
     text = solo_items.check_criterion(it, args.number)
-    _write(it.path, text)
+    write_atomic(it.path, text)
     print(f"{it.id}: criterion {args.number} checked")
     return 0
 
