@@ -33,8 +33,11 @@ goto = "review"
 
 [states.review]
 prompt = """Review the areas one after another, in this session (do not hand them to subagents). For each area look at:
-correctness, safety (with `docs/security.md` as the premise), missing tests, and duplication or needless complexity.
-If the `code-review` or `security-review` skill is available, use it; otherwise read the code with these four views yourself.
+correctness, safety (with `docs/security.md` as the premise), missing tests, duplication or needless complexity, and these three views that need the whole picture:
+refactoring room (duplication, mixed responsibilities, files or functions that are too large, too much or too little abstraction),
+performance and usability as a whole (needless work, token use, error messages, `--help` matching the behavior, inconsistent command names or output),
+and consistency with the documents (README, design documents and skill descriptions that disagree with the code).
+If the `code-review` or `security-review` skill is available, use it; otherwise read the code with these seven views yourself.
 For each problem keep: the area, the file and line, what is wrong and why it matters (a concrete failure), and a severity (high, medium, low).
 Report only real problems, not matters of taste."""
 goto = "dedupe"
