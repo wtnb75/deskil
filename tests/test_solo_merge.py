@@ -516,3 +516,17 @@ def test_both_passing_merges(tmp_path, fake_gh):
     _repo, cfg = setup(tmp_path, fake_gh, config='[commands]\ntest = "true"\n')
     assert run_merge(cfg, SlowClock()) == PR_URL
     assert len(merge_calls(fake_gh)) == 1
+
+
+def test_merge_uses_the_overrides_of_the_run(tmp_path, fake_gh, clock):
+    import solo_loop
+
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
+    )
+    run = solo_loop.LoopRun(id="r1", started="x", overrides={"ci_timeout": 60})
+    solo_loop.save_run(cfg, run)
+    with pytest.raises(sm.MergeRefused, match="CI did not finish"):
+        run_merge(cfg, clock, "r1")
+    assert clock.t < 1000.0 + 300  # the default ci_timeout is 1800

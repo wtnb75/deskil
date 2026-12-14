@@ -650,3 +650,90 @@ def test_cli_finish_prints_the_message_and_exits_0(repo, monkeypatch, capsys):
     assert capsys.readouterr().out.startswith("detached at origin/main")
     assert solo.main(["loop", "finish"]) == 0  # again: already detached
     assert capsys.readouterr().out.startswith("stayed")
+
+
+# --- overrides of [loop] for one run ---
+
+
+def test_start_saves_overrides_in_the_record(repo):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW, ["max_items=5", "min_remaining_5h=0"])
+    assert run.overrides == {"max_items": 5, "min_remaining_5h": 0}
+    data = json.loads((sl.state_dir(cfg) / "loop" / f"{run.id}.json").read_text())
+    assert data["overrides"] == {"max_items": 5, "min_remaining_5h": 0}
+    assert sl.load_run(cfg, run.id).overrides == run.overrides
+    assert cfg.loop["max_items"] == 10  # the config itself is not changed
+
+
+@pytest.mark.parametrize(
+    "word, match",
+    [
+        ("bogus=1", "unknown loop key"),
+        ("require_ci=never", "cannot be overridden"),
+        ("allow_workflow_changes=1", "cannot be overridden"),
+        ("merge_method=merge", "cannot be overridden"),
+        ("max_items=0", "between 1 and 100"),
+        ("max_items=101", "between 1 and 100"),
+        ("min_remaining_5h=101", "between 0 and 100"),
+        ("max_items=abc", "must be an integer"),
+        ("max_items=-1", "must be an integer"),
+        ("max_items=1.5", "must be an integer"),
+        ("max_items", "key=value"),
+    ],
+)
+def test_start_rejects_bad_overrides(repo, word, match):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    with pytest.raises(sc.SoloError, match=match):
+        sl.start_run(cfg, NOW, [word])
+    runs = sl.state_dir(cfg) / "loop"
+    assert not runs.exists() or not list(runs.glob("*.json"))
+
+
+def test_start_rejects_a_duplicate_override(repo):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    with pytest.raises(sc.SoloError, match="twice"):
+        sl.start_run(cfg, NOW, ["max_items=2", "max_items=3"])
+
+
+def test_without_overrides_the_run_is_unchanged(repo):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW)
+    assert run.overrides == {}
+    assert sl.effective_config(cfg, run) is cfg
+    assert "overrides" not in sl.report(cfg, run)
+
+
+def test_next_uses_the_overrides(repo, fake_gh):
+    cfg, run = next_setup(
+        repo, fake_gh, {"docs/backlog/B-010.md": ready()}, "[loop]\nmax_items = 10\n"
+    )
+    run.overrides = {"max_items": 1}
+    run.processed = 1
+    sl.save_run(cfg, run)
+    (item, msg), _ = run_next(cfg, run)
+    assert item is None and msg.startswith("max-items:")
+    assert cfg.loop["max_items"] == 10
+    assert "max_items = 10" in (repo.work / ".solo/config.toml").read_text()
+
+
+def test_report_shows_the_overrides(repo):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW, ["max_items=3"])
+    assert "overrides: max_items=3" in sl.report(cfg, run)
+
+
+def test_cli_start_takes_overrides(repo, monkeypatch, capsys):
+    cfg_with(repo.work)
+    settle(repo.work)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "start", "max_items=3"]) == 0
+    run_id = capsys.readouterr().out.split()[1]
+    assert solo.main(["loop", "report", "--run", run_id]) == 0
+    assert "overrides: max_items=3" in capsys.readouterr().out
+    assert solo.main(["loop", "start", "require_ci=never"]) == 1
+    assert "cannot be overridden" in capsys.readouterr().err

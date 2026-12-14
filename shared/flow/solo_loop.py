@@ -20,7 +20,13 @@ from pathlib import Path
 import solo_branch
 import solo_items
 import solo_publish
-from solo_config import Config, SoloError, read_cache_text
+from solo_config import (
+    Config,
+    SoloError,
+    parse_loop_overrides,
+    read_cache_text,
+    with_loop_overrides,
+)
 from solo_gh import GhError, open_impl_prs  # noqa: F401  (open_impl_prs is re-exported)
 
 
@@ -37,6 +43,9 @@ class LoopRun:
     refusals: dict[str, str] = field(
         default_factory=dict
     )  # item -> why `merge` refused it
+    overrides: dict[str, int] = field(
+        default_factory=dict
+    )  # `[loop]` values given to `loop start`, valid for this run only
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -100,8 +109,20 @@ def load_run(cfg: Config, run_id: str | None) -> LoopRun:
         raise SoloError(f"corrupt loop record: {path} ({exc})") from exc
 
 
-def start_run(cfg: Config, now: datetime.datetime) -> LoopRun:
-    """Create a run record, or refuse to start when the working tree has uncommitted changes."""
+def effective_config(cfg: Config, run: LoopRun) -> Config:
+    """The config with the `[loop]` overrides of the run applied (the file is not changed)."""
+    return with_loop_overrides(cfg, run.overrides)
+
+
+def start_run(
+    cfg: Config, now: datetime.datetime, overrides: list[str] | None = None
+) -> LoopRun:
+    """Create a run record, or refuse to start when the working tree has uncommitted changes.
+
+    `overrides` are `key=value` words that replace numeric `[loop]` values for this run only.
+    """
+    given = parse_loop_overrides(overrides or [])
+    cfg = with_loop_overrides(cfg, given)
     if _bad_max_items(cfg):
         raise SoloError(
             f"loop.max_items must be between 1 and 100 (it is {cfg.loop.get('max_items')})"
@@ -128,7 +149,7 @@ def start_run(cfg: Config, now: datetime.datetime) -> LoopRun:
     while run_id in existing:
         n += 1
         run_id = f"{base}-{n}"
-    run = LoopRun(id=run_id, started=now.isoformat(timespec="seconds"))
+    run = LoopRun(id=run_id, started=now.isoformat(timespec="seconds"), overrides=given)
     save_run(cfg, run)
     return run
 
@@ -185,6 +206,10 @@ def finish(cfg: Config) -> str:
 def report(cfg: Config, run: LoopRun) -> str:
     """What the run did: merged and failed items, why it stopped, and the (manual) conditions left."""
     lines = [f"loop run {run.id}: {run.processed} item(s) processed"]
+    if run.overrides:
+        lines.append(
+            "overrides: " + ", ".join(f"{k}={v}" for k, v in run.overrides.items())
+        )
     lines.append("merged: " + (", ".join(run.merged) if run.merged else "none"))
     if run.failed:
         lines.append("failed:")
@@ -310,7 +335,7 @@ def next_item(
         save_run(cfg, run)
         return None, run.stop
 
-    loop = cfg.loop
+    loop = effective_config(cfg, run).loop
     if run.consecutive_failures >= int(loop["max_consecutive_failures"]):
         return stop("failures", f"{run.consecutive_failures} failures in a row")
     if run.processed >= int(loop["max_items"]):

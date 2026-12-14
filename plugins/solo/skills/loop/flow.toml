@@ -1,6 +1,9 @@
 schema = 1
 start = "start"
 
+[args.overrides]
+default = ""
+
 [notes]
 always = [
   "Never ask the user anything: nobody answers while this runs. When something goes wrong, take the failure branch of the step, never wait.",
@@ -12,7 +15,9 @@ run_id = "Keep the record id that `deskil solo loop start` prints (`run: <record
 merge_only = "Merge only with `deskil solo merge <ID>`, which checks every merge condition. Never merge a pull request any other way, never push to the default branch, never edit code or backlog files yourself: implementing is the subagent's job, recording failures is `deskil solo loop fail`'s job."
 
 [states.start]
-prompt = """Run `deskil solo loop start`. It creates the record of this run and prints `run: <record id>`; remember the record id.
+prompt = """Overrides of the loop settings for this run (key=value words, empty means none): `{{arg.overrides}}`.
+Run `deskil solo loop start` followed by those words (nothing when empty). It creates the record of this run and prints `run: <record id>`; remember the record id.
+It rejects an unknown key, a key that cannot be overridden and a bad value: then choose `refused`.
 It refuses (and prints why) when the working tree has uncommitted changes: then choose `refused`."""
 
 [[states.start.choices]]

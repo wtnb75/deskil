@@ -253,7 +253,7 @@ deskil solo push                     # push the checked-out solo/<ID> branch (ch
 deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
 deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
-deskil solo loop start | next | fail <ID> --reason T | report   # the loop's run record and decisions
+deskil solo loop start [key=value ...] | next | fail <ID> --reason T | report   # the loop's run record and decisions
 deskil solo loop finish              # leave the item branch: detach at origin's default branch (clean tree only)
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
 deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F | diff | push | enabled   # the project's wiki
@@ -297,7 +297,10 @@ requires reviews the merge fails and the item is recorded as failed.
 
 A failed item becomes a draft pull request (if it has changes) with the reason as a comment, goes back to `todo` with a record
 (`## Failure record`) and is published to the default branch; `refine` takes it from there. `loop start` refuses to begin when
-the working tree has uncommitted changes. The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
+the working tree has uncommitted changes. `loop start max_items=3 min_remaining_5h=10` overrides the numeric `[loop]` values
+(`max_items`, `max_open_prs`, `max_consecutive_failures`, `min_remaining_5h`, `min_remaining_weekly`, `ci_appear_timeout`,
+`ci_timeout`) for that run only; they are kept in the run record, used by `loop next` and `merge`, and shown by `loop report`.
+Other keys are rejected. The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
 `<git common dir>/solo/`). At its end the loop runs `deskil solo loop finish`: with a clean tree on an item branch (`solo/<ID>`),
 it detaches at `origin/<default branch>` (this also works in a worktree, where another checkout holds the default branch), so that
 the next `publish` starts from the current state. The merged item branches are kept.
