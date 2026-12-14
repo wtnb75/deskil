@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import re
-import signal
 import subprocess
 import threading
 import time
@@ -21,6 +19,7 @@ from pathlib import Path
 
 import solo_items
 import solo_loop
+import solo_proc
 import solo_publish
 from solo_config import (
     CONFIG_PATH,
@@ -31,6 +30,7 @@ from solo_config import (
     with_loop_overrides,
 )
 
+TAIL_BYTES = 65536  # how much of the end of a local check's output is kept
 CI_POLL = 5.0  # seconds between two looks at the checks
 CI_SETTLE = 10.0  # seconds to wait after all checks passed, for late workflows
 PULL_REQUEST_RE = re.compile(r"\bpull_request(_target)?\b")
@@ -45,11 +45,9 @@ class MergeRefused(SoloError):
 
 def _gh(cfg: Config, *args: str) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
-            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
-        )
-    except OSError as exc:
-        raise MergeRefused(f"cannot run gh: {exc}") from exc
+        return solo_proc.run_gh(cfg.root, *args)
+    except solo_proc.ProcError as exc:
+        raise MergeRefused(str(exc)) from exc
 
 
 def _first_line(res: subprocess.CompletedProcess[str]) -> str:
@@ -106,7 +104,7 @@ class _LocalChecks:
         self.error: MergeRefused | None = None
         self._stopped = threading.Event()
         self._lock = threading.Lock()
-        self._proc: subprocess.Popen[str] | None = None
+        self._proc: subprocess.Popen[bytes] | None = None
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> None:
@@ -122,17 +120,8 @@ class _LocalChecks:
         with self._lock:
             self._stopped.set()
             if self._proc is not None:
-                self._kill(self._proc)
+                solo_proc.kill_group(self._proc)
         self._thread.join()
-
-    @staticmethod
-    def _kill(proc: subprocess.Popen[str]) -> None:
-        if proc.poll() is not None:
-            return  # already reaped: its pid may be reused
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
 
     def _run(self) -> None:
         try:
@@ -154,17 +143,38 @@ class _LocalChecks:
                     cwd=self._wt,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
-                    text=True,
+                    stdin=subprocess.DEVNULL,
                     start_new_session=True,  # its own group: stop kills the children too
                 )
             except OSError as exc:
                 raise MergeRefused(f"{name} could not run: {exc}") from exc
             self._proc = proc
-        out, _ = proc.communicate()
+        # Only the end of the output is kept: a command that prints without end must not fill memory.
+        tail_box: list[bytes] = []
+        stream = proc.stdout
+        assert stream is not None
+
+        def collect() -> None:
+            tail_box.append(solo_proc.read_tail(stream, TAIL_BYTES))
+
+        reader = threading.Thread(target=collect, daemon=True)
+        reader.start()
+        limit = int(self._cfg.loop["local_check_timeout"])
+        timed_out = False
+        try:
+            proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            solo_proc.kill_group(proc)
+            proc.wait()
+        reader.join(timeout=10)  # a child that left the group may still hold the pipe
         with self._lock:
             self._proc = None
         if self._stopped.is_set():
             return
+        if timed_out:
+            raise MergeRefused(f"{name} timed out on the branch (over {limit}s)")
+        out = tail_box[0].decode(errors="replace") if tail_box else ""
         if proc.returncode != 0:
             tail = out.strip().splitlines()[-1:] or [""]
             raise MergeRefused(

@@ -326,6 +326,9 @@ optional check does not refuse the merge. Without required checks, `auto` waits 
 runs on `pull_request`, `always` waits for all checks anyway, and `never` does not wait at all (not even for required checks).
 The wait is `loop.ci_appear_timeout` seconds (default 120) for the first check to appear, `loop.ci_timeout` seconds (default 1800) to finish.
 CI that reports only through the status API is not read yet.
+Each local build / test / lint command of the merge may run `loop.local_check_timeout` seconds (default 1800); a command that runs over
+is killed with its children and the merge is refused. Only the end of its output is kept. The `git` and `gh` calls of the loop and merge
+code have no terminal input and a limit of `loop.git_timeout` seconds (default 120; `push`, `fetch`, `clone`, `pull` and `ls-remote` get five times that).
 A pull request that changes `.github/workflows/` or `.github/actions/` is refused unless `loop.allow_workflow_changes = true`.
 The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance
 conditions are self-reported by the AI: only build, test, lint and CI are verified mechanically. With branch protection that
@@ -335,7 +338,7 @@ A failed item becomes a draft pull request (if it has changes) with the reason a
 (`## Failure record`) and is published to the default branch; `refine` takes it from there. `loop start` refuses to begin when
 the working tree has uncommitted changes. `loop start max_items=3 min_remaining_5h=10` overrides the numeric `[loop]` values
 (`max_items`, `max_open_prs`, `max_consecutive_failures`, `min_remaining_5h`, `min_remaining_weekly`, `ci_appear_timeout`,
-`ci_timeout`, `review_min_lines`) for that run only; they are kept in the run record, used by `loop next` and `merge`, and shown by `loop report`.
+`ci_timeout`, `local_check_timeout`, `git_timeout`, `review_min_lines`) for that run only; they are kept in the run record, used by `loop next` and `merge`, and shown by `loop report`.
 Other keys are rejected. The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
 `<git common dir>/solo/`). At its end the loop runs `deskil solo loop finish`: with a clean tree on an item branch (`solo/<ID>`),
 it detaches at `origin/<default branch>` (this also works in a worktree, where another checkout holds the default branch), so that

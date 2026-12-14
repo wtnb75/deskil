@@ -21,6 +21,8 @@ LOOP_DEFAULTS: dict[str, object] = {
     "state_dir": "",
     "ci_appear_timeout": 120,  # seconds to wait for the first CI check to be registered
     "ci_timeout": 1800,  # seconds to wait for the CI checks to finish
+    "local_check_timeout": 1800,  # seconds each build / test / lint command may run before merge
+    "git_timeout": 120,  # seconds a git / gh call may run (network git commands: 5 times that)
     # The loop runs an independent review of an item's change that has at least this many
     # changed lines (or that the security signals flag).
     "review_min_lines": 200,
@@ -41,6 +43,8 @@ LOOP_INT_RANGES: dict[str, tuple[int, int]] = {
     "min_remaining_weekly": (0, 100),
     "ci_appear_timeout": (0, 604800),
     "ci_timeout": (0, 604800),
+    "local_check_timeout": (1, 604800),
+    "git_timeout": (1, 3600),
     "review_min_lines": (0, 1000000),
 }
 
@@ -57,6 +61,22 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "wiki": {"remote"},
     "security": {"sensitive_paths", "patterns"},
 }
+
+
+_git_timeout: int = 120
+
+
+def current_git_timeout() -> int:
+    """`[loop] git_timeout` of the config loaded last (the default before any is loaded)."""
+    return _git_timeout
+
+
+def _remember_git_timeout(loop: dict[str, object]) -> None:
+    global _git_timeout
+    value = loop.get("git_timeout")
+    low, high = LOOP_INT_RANGES["git_timeout"]
+    if type(value) is int and low <= value <= high:
+        _git_timeout = value
 
 
 class SoloError(Exception):
@@ -236,7 +256,9 @@ def with_loop_overrides(cfg: Config, overrides: dict[str, int]) -> Config:
     """A copy of the config whose `[loop]` values are replaced by the overrides of a run."""
     if not overrides:
         return cfg
-    return replace(cfg, loop={**cfg.loop, **overrides})
+    merged = {**cfg.loop, **overrides}
+    _remember_git_timeout(merged)
+    return replace(cfg, loop=merged)
 
 
 def config_problems(root: Path) -> list[str]:
@@ -265,6 +287,8 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
             commands[name] = Command(value, None)
         else:
             commands[name] = Command(value["run"], value.get("image"))
+    loop = {**LOOP_DEFAULTS, **raw.get("loop", {})}
+    _remember_git_timeout(loop)
     return Config(
         root=root,
         id_prefix=project.get("id_prefix", "B"),
@@ -273,7 +297,7 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         image=env.get("image"),
         prefix=env.get("prefix"),
         commands=commands,
-        loop={**LOOP_DEFAULTS, **raw.get("loop", {})},
+        loop=loop,
         wiki_remote=raw.get("wiki", {}).get("remote", ""),
         sensitive_paths=list(raw.get("security", {}).get("sensitive_paths", [])),
         security_patterns=dict(raw.get("security", {}).get("patterns", {})),

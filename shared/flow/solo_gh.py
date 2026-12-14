@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 
+import solo_proc
 from solo_config import Config, SoloError
 
 
@@ -15,11 +15,9 @@ class GhError(SoloError):
 
 def gh_json(cfg: Config, *args: str) -> list[dict]:
     try:
-        res = subprocess.run(
-            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
-        )
-    except OSError as exc:
-        raise GhError(f"cannot run gh: {exc}") from exc
+        res = solo_proc.run_gh(cfg.root, *args)
+    except solo_proc.ProcError as exc:
+        raise GhError(str(exc)) from exc
     if res.returncode != 0:
         first = (res.stderr or res.stdout).strip().splitlines()[:1]
         raise GhError(
