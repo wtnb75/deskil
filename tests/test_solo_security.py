@@ -128,10 +128,28 @@ def test_no_changes_skip(repo):
         ("src/a.py", "docs/*", False),
         (".github/w.yml", ".github/", True),
         ("src/a.py", "", False),
+        ("plugins/solo/hooks/register.ts", "plugins/*/hooks/", True),
+        ("plugins/solo/hooks/register.ts", "plugins/*/hooks", True),
+        ("plugins/solo/hooks/register.ts", "plugins/*/hooks/*", True),
+        ("plugins/solo/hooks/a/b.ts", "plugins/*/hooks/", True),
+        ("plugins/solo/skills/x.md", "plugins/*/hooks/", False),
+        ("plugins/solo/hooksx/a.ts", "plugins/*/hooks/", False),
+        ("shared/flow/a.py", "shared/flow/", True),
+        ("shared/flowx/a.py", "shared/flow/", False),
+        ("x/y/hooks/a.ts", "**/hooks/a.ts", True),
+        ("x/y/hooks/a.ts", "**/hooks/", True),
+        ("x/y/src/a.ts", "**/hooks/", False),
     ],
 )
 def test_matches_glob(path, pattern, hit):
     assert ss.matches_glob(path, pattern) is hit
+
+
+def test_wildcard_directory_change_runs_the_review(repo):
+    write(repo, "plugins/solo/hooks/register.ts", "export const a = 1;\n")
+    s = signals(repo, '[security]\nsensitive_paths = ["plugins/*/hooks/"]\n')
+    assert s.paths == ["plugins/solo/hooks/register.ts"]
+    assert s.verdict("loop")[0] is True
 
 
 def test_command_prints_the_verdict_last(repo, capsys, monkeypatch):

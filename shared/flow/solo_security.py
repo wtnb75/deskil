@@ -142,9 +142,13 @@ def matches_glob(path: str, pattern: str) -> bool:
     base = pat.rstrip("/")
     if path == base or path.startswith(base + "/"):
         return True
-    if fnmatch.fnmatchcase(path, pat):
-        return True
-    return pat.startswith("**/") and fnmatch.fnmatchcase(path, pat[3:])
+    variants = [pat, pat[3:]] if pat.startswith("**/") else [pat]
+    # A pattern with `*` also covers what is below it (`*` crosses `/`).
+    return any(
+        fnmatch.fnmatchcase(path, v)
+        or ("*" in v and fnmatch.fnmatchcase(path, v.rstrip("/") + "/*"))
+        for v in variants
+    )
 
 
 def scan_added(path: str, number: int, text: str, signals: Signals) -> None:
