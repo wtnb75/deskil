@@ -471,6 +471,22 @@ def test_summary_distinguishes_added_removed_updated_and_field_changes(repo):
     assert s.counts == {"added": 2, "updated": 2, "removed": 0}
 
 
+def test_summary_uses_the_configured_id_prefix(repo):
+    import dataclasses
+
+    from solo_helpers import item_text
+
+    cfg = dataclasses.replace(repo.cfg, id_prefix="T")
+    changes = [
+        sp.Change("docs/backlog/T-004.md", "add", item_text(title="four").encode()),
+        sp.Change("docs/backlog/B-005.md", "add", item_text(title="five").encode()),
+    ]
+    s = sp.summarize(cfg, changes, "HEAD")
+    assert s.lines == ["T-004 (added): four"]
+    assert s.other == ["docs/backlog/B-005.md"]
+    assert s.title() == "solo: update backlog (1 added, 1 other)"
+
+
 def test_summary_removed_body_only_and_depends(repo):
     backlog = repo.work / "docs/backlog"
     (backlog / "B-001.md").unlink()
