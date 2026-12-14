@@ -2,6 +2,7 @@ import re
 import subprocess
 import sys
 
+import deskil
 import pytest
 
 DEF = """\
@@ -202,32 +203,66 @@ def _solo_repo(tmp_path, config):
     return repo
 
 
-def test_solo_loop_state_dir_holds_the_flow_records(flow, env, tmp_path, monkeypatch):
+def test_solo_loop_state_dir_holds_the_flow_records(env, tmp_path, monkeypatch):
     monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
     target = tmp_path / "solo-state"
     repo = _solo_repo(tmp_path, f'[loop]\nstate_dir = "{target}"\n')
     monkeypatch.chdir(repo)
-    assert flow.main(["start", str(env[0])]) == 0
+    assert deskil.main(["flow", "start", str(env[0])]) == 0
     assert list(target.glob("*.json"))
     assert not (repo / ".flow").exists()
 
 
-def test_flow_state_dir_wins_over_the_solo_config(flow, env, tmp_path, monkeypatch):
+def test_flow_state_dir_wins_over_the_solo_config(env, tmp_path, monkeypatch):
     monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
     repo = _solo_repo(tmp_path, f'[loop]\nstate_dir = "{tmp_path / "solo-state"}"\n')
     explicit = tmp_path / "explicit"
     monkeypatch.setenv("FLOW_STATE_DIR", str(explicit))
     monkeypatch.chdir(repo)
-    assert flow.main(["start", str(env[0])]) == 0
+    assert deskil.main(["flow", "start", str(env[0])]) == 0
     assert list(explicit.glob("*.json"))
     assert not (tmp_path / "solo-state").exists()
 
 
-def test_without_solo_config_records_stay_in_dot_flow(flow, env, tmp_path, monkeypatch):
+def test_without_solo_config_records_stay_in_dot_flow(env, tmp_path, monkeypatch):
     monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
     repo = tmp_path / "plain"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     monkeypatch.chdir(repo)
+    assert deskil.main(["flow", "start", str(env[0])]) == 0
+    assert list((repo / ".flow" / "runs").glob("*.json"))
+
+
+def test_flow_alone_does_not_know_the_solo_config(flow, env, tmp_path, monkeypatch):
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    repo = _solo_repo(tmp_path, f'[loop]\nstate_dir = "{tmp_path / "solo-state"}"\n')
+    monkeypatch.chdir(repo)
     assert flow.main(["start", str(env[0])]) == 0
     assert list((repo / ".flow" / "runs").glob("*.json"))
+    assert not (tmp_path / "solo-state").exists()
+
+
+def test_broken_solo_config_warns_and_keeps_dot_flow(
+    env, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    repo = _solo_repo(tmp_path, "[loop\nstate_dir = 1\n")
+    monkeypatch.chdir(repo)
+    assert deskil.main(["flow", "start", str(env[0])]) == 0
+    captured = capsys.readouterr()
+    assert "warning" in captured.err
+    assert ".solo/config.toml" in captured.err
+    assert list((repo / ".flow" / "runs").glob("*.json"))
+
+
+def test_explicit_state_dir_skips_the_solo_config_warning(
+    env, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    repo = _solo_repo(tmp_path, "[loop\n")
+    monkeypatch.chdir(repo)
+    sd = tmp_path / "explicit"
+    assert deskil.main(["flow", "start", str(env[0]), "--state-dir", str(sd)]) == 0
+    assert "warning" not in capsys.readouterr().err
+    assert list(sd.glob("*.json"))

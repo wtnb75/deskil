@@ -12,6 +12,7 @@ can be added as `deskil <name> ...` later.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 # subcommand -> one-line description. Add a tool here and in `_run`.
 SUBCOMMANDS: dict[str, str] = {
@@ -26,12 +27,42 @@ def _usage() -> str:
     return "\n".join(lines) + "\n"
 
 
+def solo_state_dir() -> Path | None:
+    """Where `deskil flow` keeps its runs in a solo project: the solo state dir.
+
+    That is $SOLO_STATE_DIR, `[loop] state_dir`, or the default place, so the runs are where the
+    `solo` commands look for them. None outside a solo project (no `.solo/config.toml`): the
+    flow engine then keeps `.flow/runs`. A config that cannot be used gives a warning on stderr
+    (the runs then go to `.flow/runs`, not to the place `solo` expects) and None.
+    """
+    import solo_config
+    import solo_loop
+
+    try:
+        root = solo_config.find_root(Path.cwd())
+    except solo_config.SoloError:
+        return None
+    try:
+        return solo_loop.state_dir(solo_config.load_config(root))
+    except (solo_config.SoloError, OSError) as exc:
+        sys.stderr.write(
+            f"deskil: warning: cannot use {root / solo_config.CONFIG_PATH}: {exc}; "
+            "keeping the flow runs in .flow/runs, not in the solo state directory\n"
+        )
+        return None
+
+
 def _run(command: str, args: list[str]) -> int:
     # Imported here so that --version and the usage do not load a tool they do not use.
     if command == "flow":
         import flow
 
-        return flow.main(args, prog="deskil flow", cmd="deskil flow")
+        return flow.main(
+            args,
+            prog="deskil flow",
+            cmd="deskil flow",
+            default_state_dir=solo_state_dir,
+        )
     if command == "solo":
         import solo
 

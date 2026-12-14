@@ -5,7 +5,9 @@
 # ///
 """flow: a deterministic state-machine runner for step-by-step skills.
 
-Single file, standard library only (Python 3.11+).
+Python 3.11+, standard library only. It uses the sibling modules `atomic`, `timeline` and
+`usage` in this directory, and does not know about solo: the entry point (`deskil.py`) may pass
+`default_state_dir` to `main` to say where the runs go when no option or variable names a place.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import tempfile
 import time
 import tomllib
 from collections import Counter, deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -3529,32 +3532,20 @@ def _default_cmd(cmd: str | None = None) -> str:
     )
 
 
-def _resolve_state_dir(arg: Path | None) -> Path:
+def _resolve_state_dir(
+    arg: Path | None, default_state_dir: Callable[[], Path | None] | None = None
+) -> Path:
     if arg is not None:
         return arg.expanduser()
     env = os.environ.get("FLOW_STATE_DIR")
     if env:
         # The shell does not expand "~" inside a quoted or dotenv-style value.
         return Path(env).expanduser()
-    solo = _solo_state_dir()
-    if solo is not None:
-        return solo
+    if default_state_dir is not None:
+        chosen = default_state_dir()
+        if chosen is not None:
+            return chosen
     return _state_root() / ".flow" / "runs"
-
-
-def _solo_state_dir() -> Path | None:
-    """The solo state dir ($SOLO_STATE_DIR, `[loop] state_dir`, the default place) in a repository with .solo/config.toml.
-
-    None when there is no config (or it cannot be used): the caller keeps `.flow/runs`.
-    """
-    try:
-        import solo_config
-        import solo_loop
-
-        cfg = solo_config.load_config(solo_config.find_root(Path.cwd()))
-        return solo_loop.state_dir(cfg)
-    except Exception:  # noqa: BLE001  (any failure means: no solo config, keep the default)
-        return None
 
 
 def _state_root() -> Path:
@@ -3784,9 +3775,17 @@ def _build_parser(prog: str = "flow") -> argparse.ArgumentParser:
 
 
 def main(
-    argv: list[str] | None = None, *, prog: str = "flow", cmd: str | None = None
+    argv: list[str] | None = None,
+    *,
+    prog: str = "flow",
+    cmd: str | None = None,
+    default_state_dir: Callable[[], Path | None] | None = None,
 ) -> int:
-    """Run the CLI. `prog` names the command in the usage; `cmd` is the prefix of the 'next' hints."""
+    """Run the CLI. `prog` names the command in the usage; `cmd` is the prefix of the 'next' hints.
+
+    `default_state_dir` is asked for the state directory when neither `--state-dir` nor
+    $FLOW_STATE_DIR is given; None (or a None answer) keeps `<git root>/.flow/runs`.
+    """
     args = _build_parser(prog).parse_args(argv)
     try:
         if args.command == "lint":
@@ -3805,7 +3804,7 @@ def main(
         if args.command == "graph":
             agg = None
             if args.usage:
-                sd = _resolve_state_dir(args.state_dir)
+                sd = _resolve_state_dir(args.state_dir, default_state_dir)
                 agg = usage.aggregate([load_run_usage(rid, sd) for rid in args.usage])
                 extra = sorted(
                     set(agg["states"]) - set(load_definition(args.definition).states)
@@ -3818,7 +3817,9 @@ def main(
                     )
             position = None
             if args.run is not None:
-                run = load_run(_resolve_state_dir(args.state_dir), args.run)
+                run = load_run(
+                    _resolve_state_dir(args.state_dir, default_state_dir), args.run
+                )
                 for warning in _run_warnings(args.definition, run):
                     print(f"warning: {warning}", file=sys.stderr)
                 position = (run.current, set(run.visits))
@@ -3856,7 +3857,7 @@ def main(
                 dry_run(args.definition, results, _default_cmd(cmd), args.brief)
             )
             return 0
-        state_dir = _resolve_state_dir(args.state_dir)
+        state_dir = _resolve_state_dir(args.state_dir, default_state_dir)
         if args.command == "start":
             out = start_run(
                 args.definition,
