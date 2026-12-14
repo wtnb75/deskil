@@ -65,7 +65,7 @@ def test_archived_items_stay_visible(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert solo.main(["show", "B-001"]) == 0
     assert 'status = "done"' in capsys.readouterr().out
-    assert solo.main(["list", "--all"]) == 0
+    assert solo.main(["list", "--all", "--archived"]) == 0
     assert "B-001" in capsys.readouterr().out
     assert solo.main(["list", "--unblocked"]) == 0
     assert "B-002" in capsys.readouterr().out
@@ -73,6 +73,39 @@ def test_archived_items_stay_visible(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "B-003"
     assert solo.main(["lint"]) == 0
     assert capsys.readouterr().out == ""
+
+
+def test_list_all_leaves_out_archived_by_default(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch)
+    make(tmp_path, "B-001.md", "done", "closed = 2026-12-02\n")
+    make(tmp_path, "B-002.md", "done", "closed = 2026-12-02\n")
+    make(tmp_path, "B-003.md", "ready")
+    assert solo.main(["archive", "--older-than", "0"]) == 0
+    make(tmp_path, "B-004.md", "done", "closed = 2026-12-02\n")
+    capsys.readouterr()
+    assert solo.main(["list", "--all", "--quiet"]) == 0
+    out = capsys.readouterr().out
+    assert "B-004" in out and "B-003" in out
+    assert "B-001" not in out and "B-002" not in out
+    assert solo.main(["list", "--all", "--archived", "--quiet"]) == 0
+    out = capsys.readouterr().out
+    assert all(i in out for i in ("B-001", "B-002", "B-003", "B-004"))
+    assert solo.main(["list", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["B-003\tready\tP2\tt"]
+
+
+def test_board_leaves_out_archived_by_default(tmp_path, monkeypatch):
+    project(tmp_path, monkeypatch)
+    make(tmp_path, "B-001.md", "done", "closed = 2026-12-02\n")
+    make(tmp_path, "B-002.md", "ready")
+    assert solo.main(["archive"]) == 0
+    out = tmp_path / "board.html"
+    assert solo.main(["board", "--out", str(out)]) == 0
+    html = out.read_text(encoding="utf-8")
+    assert "B-002" in html and "B-001" not in html
+    assert solo.main(["board", "--out", str(out), "--archived"]) == 0
+    html = out.read_text(encoding="utf-8")
+    assert "B-002" in html and "B-001" in html
 
 
 def test_set_todo_moves_back(tmp_path, monkeypatch):

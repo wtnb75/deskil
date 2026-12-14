@@ -694,6 +694,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     group.add_argument("--status", help="comma-separated states to show")
     p_list.add_argument(
+        "--archived",
+        action="store_true",
+        help="accepted for parity with `deskil solo list`; this backlog is one file, so nothing is hidden",
+    )
+    p_list.add_argument(
         "--priority",
         help="show only this priority or higher (P1 to P3); items without one are hidden",
     )

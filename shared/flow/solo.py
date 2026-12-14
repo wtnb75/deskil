@@ -126,6 +126,8 @@ def cmd_list(args: argparse.Namespace) -> int:
     statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
     rows = []
     for it in items:
+        if solo_items.is_archived(it) and not args.archived:
+            continue
         if statuses and it.status not in statuses:
             continue
         if args.priority and it.priority not in args.priority:
@@ -170,6 +172,7 @@ def cmd_browse(args: argparse.Namespace) -> int:
                 unblocked=False,
                 depends_on=None,
                 all=False,
+                archived=False,
                 quiet=True,
             )
         )
@@ -217,7 +220,8 @@ def cmd_board(args: argparse.Namespace) -> int:
     out = Path(args.out) if args.out else cfg.root / ".solo" / "cache" / "board.html"
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(solo_board.render(items), encoding="utf-8")
+        shown = [it for it in items if args.archived or not solo_items.is_archived(it)]
+        out.write_text(solo_board.render(shown), encoding="utf-8")
     except OSError as exc:
         raise SoloError(f"cannot write {out}: {exc.strerror}") from exc
     print(out)
@@ -629,6 +633,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("--depends-on", metavar="ID", help="items that depend on ID")
     p.add_argument("--all", action="store_true", help="include done and dropped")
     p.add_argument(
+        "--archived",
+        action="store_true",
+        help="also list the items in archive/ (by default they are left out)",
+    )
+    p.add_argument(
         "--quiet", action="store_true", help="omit the unchecked (manual) note"
     )
     p = sub.add_parser(
@@ -649,8 +658,14 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "Write one static HTML page with a lane per status (todo, ready, done, "
             "dropped) and a card per item (id, title, priority). Clicking a card shows "
             "the item text; blocked items show the blocking ids; done and dropped are "
-            "collapsed. Prints the path it wrote."
+            "collapsed. Items in archive/ are left out unless --archived is given. "
+            "Prints the path it wrote."
         ),
+    )
+    p.add_argument(
+        "--archived",
+        action="store_true",
+        help="also draw the items in archive/ (by default they are left out)",
     )
     p.add_argument(
         "--out",
@@ -689,7 +704,8 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="move done and dropped items to <backlog_dir>/archive/",
         description=(
             "Move done and dropped items to archive/ under the backlog directory. "
-            "show, list --all, next-id, depends and lint still read archive/. "
+            "show, next-id, depends and lint still read archive/; list and board read it "
+            "only with --archived. "
             "Setting an archived item to todo or ready moves it back."
         ),
     )

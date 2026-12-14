@@ -27,7 +27,7 @@ goto = "report_none"
 [states.propose]
 prompt = """For each finding decide: valid (worth a backlog item: a real problem, with a concrete failure) or invalid (a false positive,
 or a matter of taste). Merge findings that describe the same problem. Write a one-line reason for each decision and the proposed title
-of each new item. Check `deskil solo list --all` so that you do not file something that already exists."""
+of each new item. Check `deskil solo list --all --archived` so that you do not file something that already exists."""
 goto = "confirm"
 max_visits = 3
 on_exceed = "report_unchanged"

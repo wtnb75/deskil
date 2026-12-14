@@ -9,7 +9,7 @@ always = [
 
 [states.read]
 prompt = """Read docs/REVIEW-REJECTED.md. If the file does not exist or has no entries, there is nothing to triage.
-Also run `backlog.py list --all` so that you can tell which findings the backlog already covers."""
+Also run `backlog.py list --all --archived` so that you can tell which findings the backlog already covers."""
 
 [[states.read.choices]]
 label = "entries"

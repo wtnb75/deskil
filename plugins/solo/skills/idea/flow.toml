@@ -18,7 +18,7 @@ with `depends` between them where one cannot start before another)."""
 goto = "check_dup"
 
 [states.check_dup]
-prompt = """Run `deskil solo list --all` and compare the idea with the existing items, including done and dropped ones.
+prompt = """Run `deskil solo list --all --archived` and compare the idea with the existing items, including done and dropped ones.
 If a similar item exists, read it with `deskil solo show <ID>`."""
 
 [[states.check_dup.choices]]

@@ -248,15 +248,15 @@ The `deskil solo` command (update `deskil` first; `deskil solo --version` succee
 ```
 deskil solo next-id                  # next free id; also looks at origin branches
 deskil solo new --title T [--priority P2] [--depends B-1,B-2]  # create <ID>.md (todo) with the next id, never overwriting a file, and print the id; the body is a template in docs.language, written afterwards with Edit
-deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all] [--quiet]
+deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all] [--archived] [--quiet]
 deskil solo show <ID>
 deskil solo browse [--status S]      # pick a title with fzf, read the item with treemd (else less, else plain) and return to the picker when the viewer closes; todo / ready by default; without fzf it prints `list` and exits non-zero
-deskil solo board [--out PATH]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed
+deskil solo board [--out PATH] [--archived]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed; items in archive/ are left out unless `--archived` is given
 deskil solo stats [--archived] [--quiet]   # counts per status and priority; items in archive/ are not counted unless `--archived` is given
 deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
 deskil solo depend <ID> add|remove <DEP>   # add or remove one dependency; checked like lint (missing item, itself, cycle); `set <ID> depends B-100,B-101` replaces all (comma separated, not an array)
 deskil solo check <ID> <number>      # mark an acceptance criterion
-deskil solo archive [--older-than DAYS]   # move done / dropped items to <backlog_dir>/archive/ (still read by show, list --all, next-id, depends, lint; `set <ID> status todo` moves one back)
+deskil solo archive [--older-than DAYS]   # move done / dropped items to <backlog_dir>/archive/ (still read by show, next-id, depends, lint; list and board read it only with `--archived`, so `list --all` no longer shows archived items (breaking change: use `list --all --archived`); `set <ID> status todo` moves one back)
 deskil solo pending                  # unchecked (manual) criteria of done items; `list` and `stats` end with a count when there are any (`--quiet` hides it); after trying one on a device, mark it with `check <ID> <n>`
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)

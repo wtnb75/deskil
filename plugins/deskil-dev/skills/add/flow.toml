@@ -21,7 +21,7 @@ not from the local one:
 goto = "check_dup"
 
 [states.check_dup]
-prompt = """Run `backlog.py --ref origin/<default branch> list --all` and compare the idea the user wants to add with the existing items.
+prompt = """Run `backlog.py --ref origin/<default branch> list --all --archived` and compare the idea the user wants to add with the existing items.
 If a similar item exists, read it with `backlog.py --ref origin/<default branch> show <ID>`."""
 
 [[states.check_dup.choices]]

@@ -40,7 +40,7 @@ Report only real problems, not matters of taste."""
 goto = "dedupe"
 
 [states.dedupe]
-prompt = """Run `deskil solo list --all` and compare the problems with the titles of the existing items, including done and dropped ones.
+prompt = """Run `deskil solo list --all --archived` and compare the problems with the titles of the existing items, including done and dropped ones.
 Read an item with `deskil solo show <ID>` when its title is close. Remove every problem that an item already covers
 (note which item covers it). Merge problems with the same cause.
 Group small findings into one item. Order the rest by severity. Map severity to priority: high to P1, medium to P2, low to P3.
