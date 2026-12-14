@@ -125,7 +125,13 @@ def sync(cfg: Config) -> WikiState | None:
     if not (target / ".git").is_dir():
         target.parent.mkdir(parents=True, exist_ok=True)
         res = solo_publish.git(
-            cfg.root, "clone", "--quiet", wiki_remote(cfg), str(target), check=False
+            cfg.root,
+            "clone",
+            "--quiet",
+            "--",
+            wiki_remote(cfg),
+            str(target),
+            check=False,
         )
         if res.returncode != 0:
             err = res.stderr.decode(errors="replace")

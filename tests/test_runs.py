@@ -371,3 +371,15 @@ def test_usage_failure_does_not_fail_next(flow, env, monkeypatch, capsys):
     assert flow.load_run(env[1], rid).status == "ended"
     err = capsys.readouterr().err
     assert f"warning: could not save usage for run {rid}: no way" in err
+
+
+@pytest.mark.parametrize("ref", ["-x", "--upload-pack=x", "-"])
+def test_start_refuses_a_ref_that_looks_like_an_option(flow, env, ref):
+    with pytest.raises(flow.FlowError, match="--ref"):
+        flow.start_run(env[0], env[1], cmd="flow", ref=ref)
+    assert not env[1].exists() or list(env[1].iterdir()) == []
+
+
+def test_ref_check_refuses_a_ref_that_looks_like_an_option(flow, env):
+    defn = flow.load_definition(env[0])
+    assert "--ref" in flow._ref_check(defn, "-x")

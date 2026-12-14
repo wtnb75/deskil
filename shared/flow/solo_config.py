@@ -154,6 +154,8 @@ def _problems(raw: dict) -> list[str]:
     wiki = raw.get("wiki", {})
     if isinstance(wiki, dict) and not isinstance(wiki.get("remote", ""), str):
         out.append("wiki.remote must be a string")
+    elif isinstance(wiki, dict) and wiki.get("remote", "").startswith("-"):
+        out.append("wiki.remote must not start with '-'")
     security = raw.get("security", {})
     if (
         isinstance(security, dict)
