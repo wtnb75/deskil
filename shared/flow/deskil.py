@@ -52,6 +52,32 @@ def solo_state_dir() -> Path | None:
         return None
 
 
+def skill_overlay(raw: dict, path: Path) -> tuple[dict, str, list[str]]:
+    """The flow engine's overlay: the overrides of `[skills]` in the project's config.
+
+    It changes only the flows of the solo plugin, and only in a solo project. Overrides that
+    cannot be used stop the command (a flow is not run with half of what the project asked for).
+    """
+    import flow
+    import solo_config
+    import solo_skills
+
+    if not solo_skills.is_solo_skill_flow(path):
+        return raw, "", []
+    try:
+        root = solo_config.find_root(Path.cwd())
+    except solo_config.SoloError:
+        return raw, "", []
+    try:
+        return solo_skills.make_overlay(lambda: solo_config.read_skills(root))(
+            raw, path
+        )
+    except ValueError as exc:
+        raise flow.FlowError(
+            f"{root / solo_config.CONFIG_PATH}: {exc} (see `deskil solo lint`)"
+        ) from exc
+
+
 def _run(command: str, args: list[str]) -> int:
     # Imported here so that --version and the usage do not load a tool they do not use.
     if command == "flow":
@@ -62,6 +88,7 @@ def _run(command: str, args: list[str]) -> int:
             prog="deskil flow",
             cmd="deskil flow",
             default_state_dir=solo_state_dir,
+            overlay=skill_overlay,
         )
     if command == "solo":
         import solo

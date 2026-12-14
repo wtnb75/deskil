@@ -7,7 +7,8 @@
 
 Python 3.11+, standard library only. It uses the sibling modules `atomic`, `timeline` and
 `usage` in this directory, and does not know about solo: the entry point (`deskil.py`) may pass
-`default_state_dir` to `main` to say where the runs go when no option or variable names a place.
+`default_state_dir` to `main` to say where the runs go when no option or variable names a place,
+and an `overlay` to change a definition after it is read (see `set_overlay`).
 """
 
 from __future__ import annotations
@@ -120,6 +121,27 @@ def parse_toml(path: Path, data: bytes) -> dict:
 def read_toml(path: Path) -> dict:
     """Parse a TOML file, converting I/O and syntax errors into FlowError."""
     return parse_toml(path, read_source(path))
+
+
+# An overlay changes the root file of a definition after it is parsed and before it is linted,
+# so that lint, dry-run and runs all see the changed definition. It gets the parsed definition and
+# its resolved path and returns (the definition to use, a fingerprint of the change, warnings). The
+# fingerprint is "" when nothing was changed; otherwise it is mixed into the definition hash, so a
+# change of the overlay is noticed like a change of the file. The engine knows nothing else about it.
+Overlay = Callable[[dict, Path], tuple[dict, str, list[str]]]
+_overlay: Overlay | None = None
+
+
+def set_overlay(overlay: Overlay | None) -> None:
+    """Install (or, with None, remove) the overlay applied to every definition that is read."""
+    global _overlay
+    _overlay = overlay
+
+
+def _apply_overlay(raw: dict, path: Path) -> tuple[dict, str, list[str]]:
+    if _overlay is None:
+        return raw, "", []
+    return _overlay(raw, Path(path).resolve())
 
 
 # ---------------------------------------------------------------------------
@@ -1210,7 +1232,10 @@ def expand_includes(raw: dict, path: Path, read=read_toml) -> tuple[dict, list[I
 
 def lint(path: Path) -> list[Issue]:
     """Lint a definition file. Graph checks run only if the schema is clean."""
-    return lint_raw(read_toml(path), path)
+    raw, _, warnings = _apply_overlay(read_toml(path), path)
+    issues = lint_raw(raw, path)
+    issues += [Issue("warning", "overlay", "(overlay)", w) for w in warnings]
+    return issues
 
 
 def lint_raw(raw: dict, path: Path, read=read_toml) -> list[Issue]:
@@ -1324,6 +1349,7 @@ class Definition:
         default_factory=dict
     )  # declared start arguments: name -> {"required", "default"}
     text_files: frozenset[Path] = frozenset()  # the sources that are { file } texts
+    warnings: tuple[str, ...] = ()  # what the overlay warned about
 
 
 def read_text_value(
@@ -1358,9 +1384,14 @@ def _text_files(raw: dict, merged: dict) -> list[str]:
     return sorted({v["file"] for v in items if isinstance(v, dict)})
 
 
-def _definition_hash(path: Path, sources: dict[Path, bytes]) -> str:
-    """sha256 of the root file; with more files (parts, { file } texts), of all (names included)."""
+def _definition_hash(path: Path, sources: dict[Path, bytes], salt: str = "") -> str:
+    """sha256 of the root file; with more files (parts, { file } texts), of all (names included).
+
+    A non-empty `salt` (the fingerprint of an overlay) is part of the hash.
+    """
     h = hashlib.sha256(sources[path])
+    if salt:
+        h.update(b"\0overlay\0" + salt.encode())
     for part in sorted(p for p in sources if p != path):
         h.update(
             b"\0"
@@ -1382,7 +1413,7 @@ def load_definition(path: Path) -> Definition:
             sources[p] = read_source(p)
         return parse_toml(p, sources[p])
 
-    raw = read(path)
+    raw, salt, warnings = _apply_overlay(read(path), path)
     issues, merged = _lint_expanded(raw, path, read, sources)
     errors = [i for i in issues if i.level == "error"]
     if errors or merged is None:
@@ -1426,9 +1457,10 @@ def load_definition(path: Path) -> Definition:
         common=dict(merged["notes"]["common"]),
         states=states,
         sources=sources,
-        hash=_definition_hash(path, sources),
+        hash=_definition_hash(path, sources, salt),
         args={n: dict(spec) for n, spec in raw.get("args", {}).items()},
         text_files=frozenset(texts),
+        warnings=tuple(warnings),
     )
 
 
@@ -2058,6 +2090,8 @@ def start_run(
     if bad:
         raise FlowError(bad)
     defn = load_definition(defn_path)
+    for warning in defn.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     resolved = resolve_args(defn, args or {})
     with contextlib.ExitStack() as stack:
         run = Run(
@@ -3780,12 +3814,15 @@ def main(
     prog: str = "flow",
     cmd: str | None = None,
     default_state_dir: Callable[[], Path | None] | None = None,
+    overlay: Overlay | None = None,
 ) -> int:
     """Run the CLI. `prog` names the command in the usage; `cmd` is the prefix of the 'next' hints.
 
     `default_state_dir` is asked for the state directory when neither `--state-dir` nor
     $FLOW_STATE_DIR is given; None (or a None answer) keeps `<git root>/.flow/runs`.
+    `overlay` changes every definition that is read (see `set_overlay`); None means none.
     """
+    set_overlay(overlay)
     args = _build_parser(prog).parse_args(argv)
     try:
         if args.command == "lint":

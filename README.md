@@ -232,6 +232,32 @@ strong = ['getRuntime\(\)\.exec']
 
 `javascript` is an alias of `typescript`. `deskil solo lint` reports an invalid regex or a malformed table as an error.
 
+Skill overrides: a project can add to or change one state of a solo skill without copying the plugin, with
+`[skills.<skill>.<state>]` in `.solo/config.toml`. What it does not override follows the plugin when it is updated.
+
+```toml
+[skills.impl.review]
+prompt_append = "Also check the migration scripts."   # added to the end of the plugin's prompt
+max_visits = 3                                        # change the plugin's limit (1 to 100)
+
+[skills.impl.plan]
+prompt = "..."                                        # replace the whole prompt
+prompt_base_sha256 = "<SHA-256 of the plugin's prompt you replaced>"
+```
+
+- Keys: `prompt_append`, `prompt`, `prompt_base_sha256` and `max_visits`; nothing else. `prompt` and `prompt_append` cannot be
+  set together, and `prompt` needs `prompt_base_sha256` (the SHA-256 of the plugin's prompt text, UTF-8, without the final newline).
+  When the plugin's prompt changes and the value no longer matches, `deskil solo lint` reports an error (with the new value)
+  and starting a flow prints a warning; the replaced prompt is still used.
+- Not overridable: a state with `run` or `delegate` takes no `prompt` or `prompt_append`; `max_visits` only changes a limit the
+  state already has (it cannot be removed or added, and `on_exceed` stays); the `[security]` checks cannot be changed from here;
+  states that come from an `include` cannot be overridden.
+- `deskil solo lint` reports unknown skills, states and keys and out-of-range values. `deskil flow lint` and `dry-run` check the
+  definition with the overrides applied. Unknown skills, unknown states and a stale `prompt_base_sha256` are checked only when
+  the solo plugin can be found (the project's `plugins/solo`, `$CLAUDE_PLUGIN_ROOT` or the plugin cache); otherwise `lint`
+  checks only the shape and the problem shows when the flow starts. Overrides that cannot be used stop the flow with an error. The flow engine (`flow.py`)
+  does not know about solo: `deskil.py` applies the overrides when it reads a solo skill's definition.
+
 Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 
 | Skill | What it does |
