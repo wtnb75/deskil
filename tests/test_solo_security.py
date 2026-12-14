@@ -218,3 +218,81 @@ def test_review_commands_print_the_verdict_last_and_the_diff(repo, capsys, monke
     assert capsys.readouterr().out.splitlines()[-1].startswith("skip: ")
     assert solo.main(["diff"]) == 0
     assert "+a = 1" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "path, line",
+    [
+        ("src/a.go", 'cmd := exec.Command("ls")'),
+        ("src/a.go", 'v := os.Getenv("HOME")'),
+        ("src/a.rs", "let c = std::process::Command::new(x);"),
+        ("src/a.rs", 'let v = std::env::var("HOME");'),
+        ("src/a.ts", "import cp from 'child_process';"),
+        ("src/a.js", "const e = process.env.HOME;"),
+        ("src/a.ts", "fs.writeFile(p, data, cb);"),
+    ],
+)
+def test_language_patterns_hit_their_extension(repo, path, line):
+    write(repo, path, f"x\n{line}\n")
+    s = signals(repo)
+    assert any(x.startswith(f"{path}:2:") for x in s.lines + s.weak)
+
+
+def test_python_pattern_does_not_hit_other_languages(repo):
+    write(repo, "src/a.go", "// subprocess shell=True pickle os.system\n")
+    write(repo, "src/b.rs", "// subprocess eval(x) open(f)\n")
+    s = signals(repo)
+    assert s.lines == [] and s.weak == []
+
+
+def test_common_patterns_hit_every_extension(repo):
+    write(repo, "a.go", "chmod\n")
+    write(repo, "b.xyz", "symlink\n")
+    write(repo, "noext", "chmod\n")
+    s = signals(repo)
+    assert sorted(x.split(":")[0] for x in s.lines) == ["a.go", "b.xyz", "noext"]
+
+
+def test_unknown_extension_gets_only_common_patterns(repo):
+    write(repo, "a.xyz", "import subprocess\nopen(f)\n")
+    s = signals(repo)
+    assert s.lines == [] and s.weak == []
+
+
+def test_config_adds_patterns_for_a_language(repo):
+    write(repo, "src/A.java", "Runtime.getRuntime().exec(c);\nint x;\n")
+    write(repo, "src/a.go", "Runtime.getRuntime()\n")
+    cfg = '[security.patterns.java]\nextensions = [".java"]\nstrong = ["getRuntime"]\n'
+    s = signals(repo, cfg)
+    assert [x.split(": ")[0] for x in s.lines] == ["src/A.java:1"]
+
+
+def test_config_adds_to_a_builtin_language(repo):
+    write(repo, "src/a.go", "danger()\nexec.Command(x)\n")
+    s = signals(repo, '[security.patterns.go]\nweak = ["danger"]\n')
+    assert s.weak == ["src/a.go:1: config: danger"]
+    assert s.lines == ["src/a.go:2: exec"]
+
+
+def test_config_cannot_replace_builtin_patterns(repo):
+    write(repo, "src/a.go", "exec.Command(x)\n")
+    s = signals(repo, "[security.patterns.go]\nstrong = []\n")
+    assert s.lines == ["src/a.go:1: exec"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'strong = ["("]',
+        'weak = ["[a"]',
+    ],
+)
+def test_bad_regex_is_a_config_problem(repo, body):
+    write(repo, ".solo/config.toml", f"[security.patterns.go]\n{body}\n")
+    problems = sc.config_problems(repo.work)
+    assert any("invalid regex" in p for p in problems)
+
+
+def test_new_language_needs_extensions(repo):
+    write(repo, ".solo/config.toml", '[security.patterns.java]\nstrong = ["x"]\n')
+    assert any("needs extensions" in p for p in sc.config_problems(repo.work))

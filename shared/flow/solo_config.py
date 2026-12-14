@@ -55,7 +55,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "commands": set(COMMAND_NAMES),
     "loop": set(LOOP_DEFAULTS),
     "wiki": {"remote"},
-    "security": {"sensitive_paths"},
+    "security": {"sensitive_paths", "patterns"},
 }
 
 
@@ -81,6 +81,7 @@ class Config:
     loop: dict[str, object] = field(default_factory=dict)
     wiki_remote: str = ""
     sensitive_paths: list[str] = field(default_factory=list)
+    security_patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
 
 
 def find_root(start: Path) -> Path:
@@ -133,6 +134,10 @@ def _problems(raw: dict) -> list[str]:
         and not _is_str_list(security["sensitive_paths"])
     ):
         out.append("security.sensitive_paths must be a list of strings")
+    if isinstance(security, dict) and "patterns" in security:
+        import solo_security  # late: solo_security imports this module
+
+        out.extend(solo_security.pattern_problems(security["patterns"]))
     docs = raw.get("docs", {})
     if isinstance(docs, dict) and not isinstance(docs.get("language", ""), str):
         out.append("docs.language must be a string")
@@ -252,6 +257,7 @@ def load_config(root: Path) -> Config:
         loop={**LOOP_DEFAULTS, **raw.get("loop", {})},
         wiki_remote=raw.get("wiki", {}).get("remote", ""),
         sensitive_paths=list(raw.get("security", {}).get("sensitive_paths", [])),
+        security_patterns=dict(raw.get("security", {}).get("patterns", {})),
     )
 
 
