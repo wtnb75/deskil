@@ -168,6 +168,41 @@ def test_command_skips_for_a_docs_change(repo, capsys, monkeypatch):
     assert capsys.readouterr().out.splitlines()[-1].startswith("skip: ")
 
 
+def test_unmatched_glob_prints_a_note_before_the_verdict(repo, capsys, monkeypatch):
+    write(repo, "docs/a.md", "text\n")
+    write(repo, ".solo/config.toml", '[security]\nsensitive_paths = ["nope/*/x/"]\n')
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["security-signals"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2].startswith("note: ") and "nope/*/x/" in lines[-2]
+    assert lines[-1].startswith("skip: ")
+
+
+def test_note_does_not_change_the_verdict(repo):
+    write(repo, "docs/a.md", "text\n")
+    plain = signals(repo)
+    with_note = signals(repo, '[security]\nsensitive_paths = ["nope/"]\n')
+    assert with_note.notes and not plain.notes
+    assert with_note.verdict("loop") == plain.verdict("loop")
+    assert with_note.report("loop")[-1] == plain.report("loop")[-1]
+
+
+def test_no_note_when_every_glob_matches(repo, capsys, monkeypatch):
+    write(repo, "src/auth/login.py", "x = 1\n")
+    commit_all(repo)
+    write(repo, ".solo/config.toml", '[security]\nsensitive_paths = ["src/auth/"]\n')
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["security-signals"]) == 0
+    assert not any(x.startswith("note:") for x in capsys.readouterr().out.splitlines())
+
+
+def test_untracked_file_does_not_satisfy_a_glob_for_the_note(repo):
+    write(repo, "src/auth/login.py", "x = 1\n")  # untracked
+    s = signals(repo, '[security]\nsensitive_paths = ["src/auth/"]\n')
+    assert s.paths == ["src/auth/login.py"]
+    assert s.notes and "src/auth/" in s.notes[0]
+
+
 def commit_all(repo, msg="change"):
     git(repo.work, "add", "-A")
     git(repo.work, "commit", "-qm", msg)
