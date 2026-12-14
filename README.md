@@ -305,7 +305,7 @@ Other keys are rejected. The run record is kept outside the worktree (`$SOLO_STA
 it detaches at `origin/<default branch>` (this also works in a worktree, where another checkout holds the default branch), so that
 the next `publish` starts from the current state. The merged item branches are kept.
 
-The usage limit comes from the status line input. Set the status line command to `deskil solo statusline -- <your current command>`
+The usage limit is saved by the `solo` plugin's mod at every `session.measure` (no setup; it needs Claude Code with mods). Where the mod is not loaded, it comes from the status line input instead: set the status line command to `deskil solo statusline -- <your current command>`
 (it saves `rate_limits` and passes the input and output through). Without it the loop warns and ignores the limit.
 The flows do their git and gh work through `deskil solo` (which checks the arguments itself), so the permissions that `init` lists
 are only `deskil solo:*`, `deskil flow:*`, your build, test and lint commands and `Agent`: no rule for `git` or `gh`, and none

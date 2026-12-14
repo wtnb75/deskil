@@ -17,6 +17,8 @@ tasks:
     cmds:
       - claude plugin validate plugins/deskil-panel
       - claude plugin test plugins/deskil-panel
+      - claude plugin validate plugins/solo
+      - claude plugin test plugins/solo
 
   backlog:stats:
     desc: Show backlog counts per state and priority
