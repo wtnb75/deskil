@@ -370,6 +370,7 @@ def next_item(
     run: LoopRun,
     now: float,
     warn: Callable[[str], object] = lambda m: sys.stderr.write(m + "\n"),
+    module: str | None = None,
 ) -> tuple[str | None, str]:
     """`(ID, "")` for the next item, or `(None, "<code>: <message>")` when the loop must stop.
 
@@ -433,6 +434,7 @@ def next_item(
         and not solo_items.blocked_by(items, i)
         and i.id not in run.tried
         and i.id not in with_pr
+        and solo_items.in_module(i, module)
     ]
     if not candidates:
         return stop("no-ready", "no ready item can be implemented now")

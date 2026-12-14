@@ -326,12 +326,30 @@ def matches_glob(path: str, pattern: str) -> bool:
     )
 
 
+def sensitive_globs(cfg: Config, modules: list[str] | None = None) -> list[str]:
+    """The top-level `sensitive_paths` and those of the given modules (all when None).
+
+    A module's globs are relative to its `path`; they are returned relative to the project.
+    """
+    names = list(cfg.modules) if modules is None else modules
+    globs = list(cfg.sensitive_paths)
+    for name in dict.fromkeys(names):
+        mod = cfg.modules.get(name)
+        if mod is None:
+            continue
+        for g in mod.sensitive_paths:
+            g = g.strip().removeprefix("./")
+            globs.append(g if mod.path == "." else f"{mod.path}/{g}")
+    return globs
+
+
 def unmatched_globs(cfg: Config) -> list[str]:
     """The `sensitive_paths` globs that match no tracked file (`git ls-files`).
 
     Untracked files do not count. When the tracked files cannot be listed, nothing is reported.
     """
-    if not cfg.sensitive_paths:
+    globs = sensitive_globs(cfg)
+    if not globs:
         return []
     try:
         out = solo_publish.git(cfg.root, "ls-files", "-z").stdout
@@ -340,9 +358,7 @@ def unmatched_globs(cfg: Config) -> list[str]:
     tracked = [
         n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n
     ]
-    return [
-        g for g in cfg.sensitive_paths if not any(matches_glob(t, g) for t in tracked)
-    ]
+    return [g for g in globs if not any(matches_glob(t, g) for t in tracked)]
 
 
 def scan_added(
@@ -381,8 +397,11 @@ def parse_diff(diff: str, signals: Signals, rules: Rules = DEFAULT_RULES) -> Non
             number += 1
 
 
-def collect(cfg: Config) -> Signals:
-    """Read the change of the working tree against `origin/<default branch>`."""
+def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
+    """Read the change of the working tree against `origin/<default branch>`.
+
+    `modules` are the modules of the item: their `sensitive_paths` count with the top-level ones.
+    """
     signals = Signals()
     signals.notes = [
         f"sensitive_paths {g!r} matches no file" for g in unmatched_globs(cfg)
@@ -407,10 +426,9 @@ def collect(cfg: Config) -> Signals:
     changed = sorted({n for n in names if n} | set(untracked))
     changed = [p for p in changed if not _is_backlog_file(cfg, p)]
     signals.changed = len(changed)
+    globs = sensitive_globs(cfg, modules)
     for path in changed:
-        if is_owner_path(path) or any(
-            matches_glob(path, g) for g in cfg.sensitive_paths
-        ):
+        if is_owner_path(path) or any(matches_glob(path, g) for g in globs):
             signals.paths.append(path)
         if is_dependency_file(path):
             signals.deps.append(path)

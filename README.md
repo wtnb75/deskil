@@ -232,6 +232,40 @@ strong = ['getRuntime\(\)\.exec']
 
 `javascript` is an alias of `typescript`. `deskil solo lint` reports an invalid regex or a malformed table as an error.
 
+Modules: a repository with several directories (modules) can say which module an item belongs to, with its own test / lint
+commands and sensitive paths. Declare each module in `.solo/config.toml`, then list the modules of an item in its front
+matter (one line, like every key):
+
+```toml
+[modules.api]
+path = "services/api"                  # relative to the project root (no `..`)
+test = "go test ./..."                 # optional; a string or { run = "...", image = "..." }
+lint = "golangci-lint run"             # optional
+sensitive_paths = ["auth/"]            # optional; globs relative to `path`
+
+[modules.web]
+path = "web"
+test = "pnpm test"
+```
+
+```toml
+modules = ["api", "web"]               # in the front matter of docs/backlog/B-NNN.md
+```
+
+- `modules` takes only names declared as `[modules.<name>]`; `deskil solo lint` reports any other name, and a value that is
+  not an array of names. An item may belong to several modules. Items without `modules` and a config without `[modules]`
+  work as before, with the top-level `[commands]` and `[security]`. There is still one `backlog_dir`, one order of
+  priorities and `depends`, and the limits of the loop count the whole repository.
+- `list`, `browse`, `board`, `stats` and `loop next` take `--module <name>`; an item of several modules shows up under each
+  of them. `board --module` still reads the `depends` of an item from all items.
+- `deskil solo run <test|lint> [--item ID]` runs, for each module of the item that declares the command, that command in
+  the `path` of the module (in the container with `-w /work/<path>` when an image is set). A module that does not declare it,
+  and an item without modules, use the top-level `[commands]` once, in the project root. It stops at the first failure.
+  Without `--item` it takes the item of the checked-out `solo/<ID>[-N]` branch; `build` is always the top-level one.
+- `deskil solo security-signals [--item ID]` counts the `sensitive_paths` of the modules of the item (relative to the
+  module's `path`) together with `[security] sensitive_paths`. Without `--item` it uses the checked-out item branch.
+- Not handled: `deskil solo merge` still runs the top-level `build`, `test` and `lint` only.
+
 Skill overrides: a project can add to or change one state of a solo skill without copying the plugin, with
 `[skills.<skill>.<state>]` in `.solo/config.toml`. What it does not override follows the plugin when it is updated.
 
@@ -280,11 +314,11 @@ The `deskil solo` command (update `deskil` first; `deskil solo --version` succee
 ```
 deskil solo next-id                  # next free id; also looks at origin branches
 deskil solo new --title T [--priority P2] [--depends B-1,B-2]  # create <ID>.md (todo) with the next id, never overwriting a file, and print the id; the body is a template in docs.language, written afterwards with Edit
-deskil solo list [--status S] [--priority P] [--unblocked] [--depends-on ID] [--all] [--archived] [--quiet]
+deskil solo list [--status S] [--priority P] [--module M] [--unblocked] [--depends-on ID] [--all] [--archived] [--quiet]
 deskil solo show <ID>
-deskil solo browse [--status S]      # pick a title with fzf, read the item with treemd (else less, else plain) and return to the picker when the viewer closes; todo / ready by default; without fzf it prints `list` and exits non-zero
-deskil solo board [--out PATH] [--archived]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed; items in archive/ are left out unless `--archived` is given
-deskil solo stats [--archived] [--quiet]   # counts per status and priority; items in archive/ are not counted unless `--archived` is given
+deskil solo browse [--status S] [--module M]      # pick a title with fzf, read the item with treemd (else less, else plain) and return to the picker when the viewer closes; todo / ready by default; without fzf it prints `list` and exits non-zero
+deskil solo board [--out PATH] [--archived] [--module M]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed; items in archive/ are left out unless `--archived` is given
+deskil solo stats [--archived] [--quiet] [--module M]   # counts per status and priority; items in archive/ are not counted unless `--archived` is given
 deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
 deskil solo depend <ID> add|remove <DEP>   # add or remove one dependency; checked like lint (missing item, itself, cycle); `set <ID> depends B-100,B-101` replaces all (comma separated, not an array)
 deskil solo check <ID> <number>      # mark an acceptance criterion
@@ -292,7 +326,7 @@ deskil solo archive [--older-than DAYS]   # move done / dropped items to <backlo
 deskil solo pending                  # unchecked (manual) criteria of done items; `list` and `stats` end with a count when there are any (`--quiet` hides it); after trying one on a device, mark it with `check <ID> <n>`
 deskil solo lint                     # items and config; exit 1 on problems
 deskil solo doctor                   # check gh (2.50 or newer), git (2.23 or newer) and the OS; exit 1 when a tool is missing or too old, silent on success (init runs it first)
-deskil solo run <build|test|lint>    # run the command from the config (in its container, if set)
+deskil solo run <build|test|lint> [--item ID]   # run the command from the config (in its container, if set); test / lint use the modules of the item
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
 deskil solo status                   # changed files: `backlog ...` lines and `other ...` lines, or `clean`
 deskil solo branch <ID>              # cut solo/<ID> (or solo/<ID>-N) from origin's default branch

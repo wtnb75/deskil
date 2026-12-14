@@ -14,16 +14,16 @@ def cfg(tmp_path: Path, text: str) -> sc.Config:
 
 def test_argv_host(tmp_path):
     c = cfg(tmp_path, '[commands]\nbuild = "go build ./..."\n')
-    assert solo.build_argv(c, "build") == ["sh", "-c", "go build ./..."]
+    assert sc.build_argv(c, "build") == ["sh", "-c", "go build ./..."]
 
 
 def test_argv_unconfigured_is_none(tmp_path):
-    assert solo.build_argv(cfg(tmp_path, ""), "test") is None
+    assert sc.build_argv(cfg(tmp_path, ""), "test") is None
 
 
 def test_argv_env_image(tmp_path):
     c = cfg(tmp_path, '[env]\nimage = "golang:1.25"\n[commands]\ntest = "go test"\n')
-    assert solo.build_argv(c, "test") == [
+    assert sc.build_argv(c, "test") == [
         "docker", "run", "--rm", "-v", f"{tmp_path}:/work", "-w", "/work",
         "golang:1.25", "sh", "-c", "go test",
     ]  # fmt: skip
@@ -35,7 +35,7 @@ def test_argv_env_prefix(tmp_path):
         '[env]\nprefix = ["docker", "compose", "run", "--rm", "app"]\n'
         '[commands]\ntest = "t"\n',
     )
-    assert solo.build_argv(c, "test") == [
+    assert sc.build_argv(c, "test") == [
         "docker", "compose", "run", "--rm", "app", "sh", "-c", "t",
     ]  # fmt: skip
 
@@ -45,7 +45,7 @@ def test_argv_command_image_wins_over_env(tmp_path):
         tmp_path,
         '[env]\nimage = "a"\n[commands]\nlint = { run = "l", image = "b" }\n',
     )
-    argv = solo.build_argv(c, "lint")
+    argv = sc.build_argv(c, "lint")
     assert argv[argv.index("-w") + 2] == "b"
 
 

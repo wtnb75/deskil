@@ -83,7 +83,9 @@ def dependency_problems(item_id: str, deps: list[str], ids: set[str]) -> list[st
     return out
 
 
-def _lint_item(item: Item, rel: str, ids: set[str]) -> list[str]:
+def _lint_item(
+    item: Item, rel: str, ids: set[str], modules: set[str] | None = None
+) -> list[str]:
     out: list[str] = []
 
     def add(line: int, msg: str) -> None:
@@ -120,6 +122,19 @@ def _lint_item(item: Item, rel: str, ids: set[str]) -> list[str]:
         else:
             for msg in dependency_problems(item.id, deps, ids):
                 add(at("depends"), msg)
+    if "modules" in item.meta:
+        names = item.meta["modules"]
+        if not isinstance(names, list) or not all(isinstance(m, str) for m in names):
+            add(at("modules"), "modules must be an array of module names")
+        else:
+            declared = modules or set()
+            for name in dict.fromkeys(names):
+                if name not in declared:
+                    add(
+                        at("modules"),
+                        f"module {name!r} is not declared in [modules.<name>] of "
+                        f"{CONFIG_PATH.as_posix()}",
+                    )
     cs = criteria(item)
     if status == "ready" and not cs:
         add(1, f"ready items need at least one checkbox under {ACCEPTANCE_HEADING}")
@@ -164,7 +179,11 @@ def lint(root: Path, config: Config, items: list[Item]) -> list[str]:
                         f"{rel}: file name must look like {config.id_prefix}-NNN.md"
                     )
     for item in items:
-        out.extend(_lint_item(item, item.path.relative_to(root).as_posix(), ids))
+        out.extend(
+            _lint_item(
+                item, item.path.relative_to(root).as_posix(), ids, set(config.modules)
+            )
+        )
     by_id = {i.id: i for i in items}
     graph = {i.id: i.depends for i in items}
     for cycle in _cycles(graph):
