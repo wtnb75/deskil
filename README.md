@@ -266,6 +266,28 @@ modules = ["api", "web"]               # in the front matter of docs/backlog/B-N
   module's `path`) together with `[security] sensitive_paths`. Without `--item` it uses the checked-out item branch.
 - Not handled: `deskil solo merge` still runs the top-level `build`, `test` and `lint` only.
 
+Categories: an item can have one category (security, performance, feature, ...) for filtering and counting. Write it in the
+front matter (one key, one value) and, if the default list does not fit, declare the allowed names in `.solo/config.toml`:
+
+```toml
+[categories]
+names = ["security", "performance", "feature", "bugfix", "refactor", "docs"]   # the default list
+```
+
+```toml
+category = "security"                  # in the front matter of docs/backlog/B-NNN.md
+```
+
+- `category` takes only a name of `[categories] names` (without the table: the default list above); `deskil solo lint`
+  reports any other value. An item without `category` is "uncategorized": it is not an error, and existing items need no change.
+- `list`, `browse`, `board` and `stats` take `--category <name>`. `stats` adds a table with one row per category
+  (and an `uncategorized` row) as soon as one item has a category, so the rows add up to the number of items.
+- `deskil solo new --category <name>` and `deskil solo set <ID> category <name>` check the name too. The `idea`,
+  `full-review` and `triage` skills give each new item a category.
+- `deskil solo loop start --category <name>` records the category in the run, and `loop next` then picks only the ready
+  items of that category (every other condition is unchanged). A name that is not declared is refused by `loop start`.
+  Without `--category` the loop picks from all items, as before.
+
 Skill overrides: a project can add to or change one state of a solo skill without copying the plugin, with
 `[skills.<skill>.<state>]` in `.solo/config.toml`. What it does not override follows the plugin when it is updated.
 
@@ -313,12 +335,12 @@ The `deskil solo` command (update `deskil` first; `deskil solo --version` succee
 
 ```
 deskil solo next-id                  # next free id; also looks at origin branches
-deskil solo new --title T [--priority P2] [--depends B-1,B-2]  # create <ID>.md (todo) with the next id, never overwriting a file, and print the id; the body is a template in docs.language, written afterwards with Edit
-deskil solo list [--status S] [--priority P] [--module M] [--unblocked] [--depends-on ID] [--all] [--archived] [--quiet]
+deskil solo new --title T [--priority P2] [--depends B-1,B-2] [--category C]  # create <ID>.md (todo) with the next id, never overwriting a file, and print the id; the body is a template in docs.language, written afterwards with Edit
+deskil solo list [--status S] [--priority P] [--module M] [--category C] [--unblocked] [--depends-on ID] [--all] [--archived] [--quiet]
 deskil solo show <ID>
-deskil solo browse [--status S] [--module M]      # pick a title with fzf, read the item with treemd (else less, else plain) and return to the picker when the viewer closes; todo / ready by default; without fzf it prints `list` and exits non-zero
-deskil solo board [--out PATH] [--archived] [--module M]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed; items in archive/ are left out unless `--archived` is given
-deskil solo stats [--archived] [--quiet] [--module M]   # counts per status and priority; items in archive/ are not counted unless `--archived` is given
+deskil solo browse [--status S] [--module M] [--category C]      # pick a title with fzf, read the item with treemd (else less, else plain) and return to the picker when the viewer closes; todo / ready by default; without fzf it prints `list` and exits non-zero
+deskil solo board [--out PATH] [--archived] [--module M] [--category C]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed; items in archive/ are left out unless `--archived` is given
+deskil solo stats [--archived] [--quiet] [--module M] [--category C]   # counts per status and priority; items in archive/ are not counted unless `--archived` is given
 deskil solo set <ID> <key> <value>   # one front matter key; done / dropped also write `closed`
 deskil solo depend <ID> add|remove <DEP>   # add or remove one dependency; checked like lint (missing item, itself, cycle); `set <ID> depends B-100,B-101` replaces all (comma separated, not an array)
 deskil solo check <ID> <number>      # mark an acceptance criterion
@@ -339,7 +361,7 @@ deskil solo push                     # push the checked-out solo/<ID> branch (ch
 deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
 deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
-deskil solo loop start [key=value ...] | next | fail <ID> --reason T | report   # the loop's run record and decisions
+deskil solo loop start [--category C] [key=value ...] | next | fail <ID> --reason T | report   # the loop's run record and decisions
 deskil solo loop finish              # leave the item branch: detach at origin's default branch (clean tree only)
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
 deskil solo areas build [PATH...] | next | done | skip --reason R | check | report   # full-review's review areas (.solo/cache/full-review-areas.toml)

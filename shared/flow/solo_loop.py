@@ -51,6 +51,7 @@ class LoopRun:
     start_cost_usd: float | None = (
         None  # the session's estimated cost when the run started
     )
+    category: str | None = None  # `loop start --category`: only items of it are picked
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -115,13 +116,20 @@ def effective_config(cfg: Config, run: LoopRun) -> Config:
 
 
 def start_run(
-    cfg: Config, now: datetime.datetime, overrides: list[str] | None = None
+    cfg: Config,
+    now: datetime.datetime,
+    overrides: list[str] | None = None,
+    category: str | None = None,
 ) -> LoopRun:
     """Create a run record, or refuse to start when the working tree has uncommitted changes.
 
     `overrides` are `key=value` words that replace numeric `[loop]` values for this run only.
     """
     given = parse_loop_overrides(overrides or [])
+    if category is not None and category not in cfg.categories:
+        raise SoloError(
+            f"unknown category: {category} (declared: {', '.join(cfg.categories)})"
+        )
     cfg = with_loop_overrides(cfg, given)
     if _bad_max_items(cfg):
         raise SoloError(
@@ -154,6 +162,7 @@ def start_run(
         started=now.isoformat(timespec="seconds"),
         overrides=given,
         start_cost_usd=read_cost(now.timestamp())[0],
+        category=category,
     )
     save_run(cfg, run)
     return run
@@ -211,6 +220,8 @@ def finish(cfg: Config) -> str:
 def report(cfg: Config, run: LoopRun) -> str:
     """What the run did: merged and failed items, why it stopped, and the (manual) conditions left."""
     lines = [f"loop run {run.id}: {run.processed} item(s) processed"]
+    if run.category:
+        lines.append(f"category: {run.category}")
     if run.overrides:
         lines.append(
             "overrides: " + ", ".join(f"{k}={v}" for k, v in run.overrides.items())
@@ -435,6 +446,7 @@ def next_item(
         and i.id not in run.tried
         and i.id not in with_pr
         and solo_items.in_module(i, module)
+        and solo_items.in_category(i, run.category)
     ]
     if not candidates:
         return stop("no-ready", "no ready item can be implemented now")

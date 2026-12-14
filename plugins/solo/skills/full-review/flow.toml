@@ -113,7 +113,8 @@ when = "The user does not want any item created"
 goto = "report_none"
 
 [states.create]
-prompt = """For each approved candidate (at most 15 in total) run `deskil solo new --title "<title>"` (add `--priority P1|P3` when it is not P2) and write the
+prompt = """For each approved candidate (at most 15 in total) run `deskil solo new --title "<title>"` (add `--priority P1|P3` when it is not P2, and always `--category <name>`: the category that fits the review point the problem was
+found in, such as security, performance or refactor; the category names declared in `.solo/config.toml` when it declares them) and write the
 body of that file with Edit: the background (what is wrong, where, and why it matters), what to do, and what is still undecided.
 Do not write acceptance criteria: `refine` does that."""
 goto = "lint"
