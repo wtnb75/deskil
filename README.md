@@ -308,7 +308,11 @@ Nobody is asked anything. The loop stops, and reports what it merged and what fa
 The cost is the estimate that Claude Code keeps for the session (`cost.usd` of `session.measure`, priced at list prices), saved by the `solo` mod
 next to the usage limit. It is an estimate and not a bill: inside a subscription's allowance nothing is charged, but the estimate still grows.
 `loop start` records the session's total at that moment, and the limit is compared with the difference (the session total also holds the work done
-before the loop). Without a saved cost (no mod, or a session without a cost ledger) or with one older than 30 minutes, the loop warns and runs on its other conditions.
+before the loop). The saved cost is used only when its `session_id` equals `CLAUDE_CODE_SESSION_ID` of the loop's session.
+Without a saved cost (no mod, or a session without a cost ledger), with one older than 30 minutes, with one of another session, or with
+no `CLAUDE_CODE_SESSION_ID` or no saved `session_id` (a file written before the mod update), the loop warns and runs on its other conditions.
+The file is shared: when two sessions run the mod at once, the one that wrote last owns it, so the cost limit can switch on and off
+between checks (it never reads another session's cost).
 
 Between the implementation and the merge, the loop can run an independent review by a subagent that did not write the change
 (the author's own review in `impl` stays). It runs when `deskil solo security-signals` says `run` for the change, or when the change

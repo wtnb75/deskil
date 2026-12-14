@@ -52,6 +52,16 @@ test('the estimated cost is saved with its time', () => {
   })
 })
 
+test('the session id is saved with the cost, and only with it', () => {
+  const limits = [{ kind: 'five_hour', percentUsed: 5 }]
+  const text = rateLimitsFile(limits, 1_000, { usd: 1 }, 'sess-1')
+  expect(JSON.parse(text as string).session_id).toBe('sess-1')
+  const none = rateLimitsFile(limits, 1_000, { usd: 1 })
+  expect(JSON.parse(none as string)).not.toHaveProperty('session_id')
+  const noCost = rateLimitsFile(limits, 1_000, undefined, 'sess-1')
+  expect(JSON.parse(noCost as string)).not.toHaveProperty('session_id')
+})
+
 test('the cost is saved even without limits', () => {
   const text = rateLimitsFile(undefined, 2_000, { usd: 0 })
   expect(JSON.parse(text as string)).toEqual({
