@@ -299,7 +299,14 @@ Nobody is asked anything. The loop stops, and reports what it merged and what fa
 - `loop.max_items` items were processed (at most 100);
 - `loop.max_open_prs` implementation pull requests are open (earlier leftovers count);
 - `loop.max_consecutive_failures` items failed in a row;
-- the usage limit is low: less than `loop.min_remaining_5h` or `loop.min_remaining_weekly` percent is left, or `gh` or `git` fails.
+- the usage limit is low: less than `loop.min_remaining_5h` or `loop.min_remaining_weekly` percent is left, or `gh` or `git` fails;
+- `loop.max_cost_usd` (a number of US dollars, unset by default: no limit) is reached: the estimated session cost has grown by that much since `loop start`.
+
+`loop.max_cost_usd` is checked only by `loop next`, before an item starts (never in the middle of an implementation, so no pull request is left hanging).
+The cost is the estimate that Claude Code keeps for the session (`cost.usd` of `session.measure`, priced at list prices), saved by the `solo` mod
+next to the usage limit. It is an estimate and not a bill: inside a subscription's allowance nothing is charged, but the estimate still grows.
+`loop start` records the session's total at that moment, and the limit is compared with the difference (the session total also holds the work done
+before the loop). Without a saved cost (no mod, or a session without a cost ledger) or with one older than 30 minutes, the loop warns and runs on its other conditions.
 
 Between the implementation and the merge, the loop can run an independent review by a subagent that did not write the change
 (the author's own review in `impl` stays). It runs when `deskil solo security-signals` says `run` for the change, or when the change

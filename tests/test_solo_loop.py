@@ -330,6 +330,99 @@ def test_rate_limit_unknown_warns_and_continues(repo, fake_gh):
     assert item == "B-010" and any("rate limit" in w for w in warnings)
 
 
+# --- cost limit (max_cost_usd) ---
+
+
+def write_cost(usd, saved_at, limits=None):
+    path = sl.rate_limits_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"saved_at": saved_at, "rate_limits": limits or {}}
+    if usd is not None:
+        data.update({"cost_usd": usd, "cost_saved_at": saved_at})
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def cost_setup(repo, fake_gh, start_usd, loop_toml="[loop]\nmax_cost_usd = 5\n"):
+    push_to_main(repo, {"docs/backlog/B-010.md": ready()})
+    cfg = cfg_with(repo.work, loop_toml)
+    settle(repo.work)
+    fake_gh.on("pr list", stdout="[]")
+    t = NOW.timestamp()
+    if start_usd is not None:
+        write_cost(start_usd, t)
+    return cfg, sl.start_run(cfg, NOW), t
+
+
+def test_start_records_the_cost_at_the_start(repo, fake_gh):
+    cfg, run, _ = cost_setup(repo, fake_gh, 12.5)
+    assert run.start_cost_usd == 12.5
+    assert sl.load_run(cfg, run.id).start_cost_usd == 12.5
+
+
+def test_start_without_a_cost_reading_records_none(repo, fake_gh):
+    _cfg, run, _ = cost_setup(repo, fake_gh, None)
+    assert run.start_cost_usd is None
+
+
+def test_stop_when_the_cost_since_the_start_reaches_the_limit(repo, fake_gh):
+    cfg, run, t = cost_setup(repo, fake_gh, 12.5)
+    write_cost(16.0, t + 60)
+    (item, _), _w = run_next(cfg, run, now=t + 65)
+    assert item == "B-010"  # 3.5 spent: below 5
+    write_cost(17.5, t + 120)  # exactly 5.0 since the start
+    (item, msg), _w = run_next(cfg, run, now=t + 125)
+    assert item is None and msg.startswith("cost:")
+    assert sl.load_run(cfg, run.id).stop == msg
+
+
+def test_cost_limit_unset_changes_nothing(repo, fake_gh):
+    cfg, run, t = cost_setup(repo, fake_gh, 1.0, loop_toml="")
+    write_cost(999.0, t + 60)
+    (item, _), warnings = run_next(cfg, run, now=t + 65)
+    assert item == "B-010" and not any("cost" in w for w in warnings)
+
+
+def test_cost_reading_missing_or_stale_warns_and_continues(repo, fake_gh):
+    cfg, run, t = cost_setup(repo, fake_gh, 1.0)
+    write_cost(None, t + 60)  # no cost in the file
+    (item, _), warnings = run_next(cfg, run, now=t + 65)
+    assert item == "B-010" and any("cost" in w for w in warnings)
+    write_cost(100.0, t + 60)
+    run.tried.clear()
+    (item, _), warnings = run_next(cfg, run, now=t + 60 + sl.RATE_LIMIT_MAX_AGE + 1)
+    assert item == "B-010" and any("cost" in w and "stale" in w for w in warnings)
+
+
+def test_cost_without_a_start_reading_warns_and_continues(repo, fake_gh):
+    cfg, run, t = cost_setup(repo, fake_gh, None)
+    write_cost(100.0, t + 60)
+    (item, _), warnings = run_next(cfg, run, now=t + 65)
+    assert item == "B-010" and any("loop started" in w for w in warnings)
+
+
+def test_statusline_save_keeps_the_saved_cost(repo, fake_gh):
+    _cfg, _run, t = cost_setup(repo, fake_gh, 3.0)
+    status = {"rate_limits": {"five_hour": {"used_percentage": 5}}}
+    assert sl.save_rate_limits(json.dumps(status), now=t + 10)
+    data = json.loads(sl.rate_limits_path().read_text())
+    assert data["cost_usd"] == 3.0 and data["cost_saved_at"] == t
+    assert data["rate_limits"]["five_hour"]["used_percentage"] == 5
+
+
+@pytest.mark.parametrize("value", ["0", "-1", '"5"', "true"])
+def test_config_rejects_a_bad_max_cost_usd(repo, value):
+    (repo.work / ".solo/config.toml").write_text(f"[loop]\nmax_cost_usd = {value}\n")
+    assert any("max_cost_usd" in p for p in sc.config_problems(repo.work))
+
+
+def test_config_accepts_an_int_or_float_max_cost_usd(repo):
+    for value in ("5", "2.5"):
+        (repo.work / ".solo/config.toml").write_text(
+            f"[loop]\nmax_cost_usd = {value}\n"
+        )
+        assert sc.config_problems(repo.work) == []
+
+
 def test_gh_failure_stops_instead_of_continuing(repo, fake_gh):
     cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()}, prs=None)
     fake_gh.on("pr list", stderr="HTTP 502", rc=1)
