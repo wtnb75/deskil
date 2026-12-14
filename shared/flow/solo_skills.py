@@ -213,6 +213,12 @@ def make_overlay(skills_table):
     return run
 
 
+def _version_key(path: Path) -> tuple:
+    """Sort key of a plugin cache directory: numeric parts compare as numbers ("0.10" > "0.9")."""
+    parts = re.split(r"(\d+)", path.name)
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts)
+
+
 def find_skills_dir(root: Path) -> Path | None:
     """The `skills` directory of the solo plugin, as far as it can be found, else None.
 
@@ -227,7 +233,7 @@ def find_skills_dir(root: Path) -> Path | None:
     candidates.append(Path(__file__).resolve().parents[2] / "plugins" / SOLO_PLUGIN)
     cache = Path.home() / ".claude" / "plugins" / "cache"
     try:
-        found = sorted(cache.glob(f"*/{SOLO_PLUGIN}/*"), key=lambda p: p.name)
+        found = sorted(cache.glob(f"*/{SOLO_PLUGIN}/*"), key=_version_key)
     except OSError:
         found = []
     candidates.extend(reversed(found))
