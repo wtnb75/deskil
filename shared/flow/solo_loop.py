@@ -20,6 +20,7 @@ from pathlib import Path
 
 import solo_branch
 import solo_items
+import solo_proc
 import solo_publish
 from solo_config import (
     Config,
@@ -445,12 +446,7 @@ RECORD_HEADING_DEFAULT = "## Failure record"
 
 
 def _gh_plain(cfg: Config, *args: str) -> subprocess.CompletedProcess[str]:
-    try:
-        return subprocess.run(
-            ["gh", *args], cwd=cfg.root, capture_output=True, text=True, check=False
-        )
-    except OSError as exc:
-        raise SoloError(f"cannot run gh: {exc}") from exc
+    return solo_proc.run_gh(cfg.root, *args)
 
 
 def _find_branch(cfg: Config, item_id: str, default: str) -> tuple[str, bool] | None:

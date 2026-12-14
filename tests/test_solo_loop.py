@@ -127,6 +127,17 @@ def test_ci_timeouts_are_known_loop_keys(repo):
     assert cfg_with(repo.work).loop["ci_appear_timeout"] == 120
 
 
+def test_timeouts_of_local_checks_and_git_are_loop_keys(repo):
+    cfg = cfg_with(repo.work, "[loop]\nlocal_check_timeout = 7\ngit_timeout = 9\n")
+    assert cfg.loop["local_check_timeout"] == 7 and cfg.loop["git_timeout"] == 9
+    assert sc.current_git_timeout() == 9
+    cfg = cfg_with(repo.work)
+    assert cfg.loop["local_check_timeout"] == 1800 and cfg.loop["git_timeout"] == 120
+    assert sc.current_git_timeout() == 120
+    with pytest.raises(sc.SoloError, match="git_timeout"):
+        cfg_with(repo.work, "[loop]\ngit_timeout = 0\n")
+
+
 # --- load / save ---
 
 

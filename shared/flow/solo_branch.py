@@ -7,10 +7,10 @@ command itself, so no argument can be chosen by (or smuggled in through) the mod
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import solo_gh
+import solo_proc
 import solo_publish
 from solo_config import CONFIG_PATH, Config, SoloError, read_cache_text
 
@@ -219,27 +219,21 @@ def create_pr(cfg: Config, item_id: str, title_file: Path, body_file: Path) -> s
         raise SoloError(f"{branch} has no commits beyond origin/{default}")
     push_current_branch(cfg)
     try:
-        res = subprocess.run(
-            [
-                "gh",
-                "pr",
-                "create",
-                "--base",
-                default,
-                "--head",
-                branch,
-                "--title",
-                title,
-                "--body",
-                body,
-            ],
-            cwd=cfg.root,
-            capture_output=True,
-            text=True,
-            check=False,
+        res = solo_proc.run_gh(
+            cfg.root,
+            "pr",
+            "create",
+            "--base",
+            default,
+            "--head",
+            branch,
+            "--title",
+            title,
+            "--body",
+            body,
         )
-    except OSError as exc:
-        raise SoloError(f"cannot run gh: {exc}") from exc
+    except solo_proc.ProcError as exc:
+        raise SoloError(str(exc)) from exc
     if res.returncode != 0:
         first = (res.stderr or res.stdout).strip().splitlines()[:1]
         raise SoloError(f"gh pr create failed: {first[0] if first else res.returncode}")
@@ -268,15 +262,9 @@ def close_pr(cfg: Config, item_id: str, number: int) -> None:
     if number not in mine:
         raise SoloError(f"#{number} is not an open pull request of {item_id}")
     try:
-        res = subprocess.run(
-            ["gh", "pr", "close", str(number)],
-            cwd=cfg.root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError as exc:
-        raise SoloError(f"cannot run gh: {exc}") from exc
+        res = solo_proc.run_gh(cfg.root, "pr", "close", str(number))
+    except solo_proc.ProcError as exc:
+        raise SoloError(str(exc)) from exc
     if res.returncode != 0:
         first = (res.stderr or res.stdout).strip().splitlines()[:1]
         raise SoloError(f"gh pr close failed: {first[0] if first else res.returncode}")

@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import os
 import time
 
 import pytest
@@ -588,3 +589,53 @@ def test_merge_uses_the_overrides_of_the_run(tmp_path, fake_gh, clock):
     with pytest.raises(sm.MergeRefused, match="CI did not finish"):
         run_merge(cfg, clock, "r1")
     assert clock.t < 1000.0 + 300  # the default ci_timeout is 1800
+
+
+def test_a_local_check_over_its_time_is_killed_and_refused(tmp_path, fake_gh):
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    pidfile = marks / "pid"
+    # A child in the same group: killing only the shell would leave it running.
+    config = (
+        "[loop]\nci_timeout = 100000\nlocal_check_timeout = 1\n"
+        f'[commands]\ntest = "sleep 60 & echo $! > {pidfile}; wait"\n'
+    )
+    _repo, cfg = setup(tmp_path, fake_gh, config=config)
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="test timed out"):
+        run_merge(cfg, SlowClock())
+    pid = int(pidfile.read_text())
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(pid, 9)
+        pytest.fail("the child of the timed-out check is still running")
+    assert merge_calls(fake_gh) == []
+
+
+def test_a_local_check_keeps_only_the_end_of_its_output(tmp_path, fake_gh):
+    config = (
+        "[loop]\nci_timeout = 100000\n"
+        "[commands]\ntest = \"head -c 5000000 /dev/zero | tr '\\\\0' x; echo; echo the-end; exit 1\"\n"
+    )
+    _repo, cfg = setup(tmp_path, fake_gh, config=config)
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="test failed.*the-end"):
+        run_merge(cfg, SlowClock())
+
+
+def test_read_tail_is_bounded():
+    import io
+
+    import solo_proc
+
+    data = b"a" * 300000 + b"tail"
+    assert solo_proc.read_tail(io.BytesIO(data), 100) == b"a" * 96 + b"tail"

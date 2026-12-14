@@ -14,6 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+import solo_proc
 from solo_config import CONFIG_PATH, Config, SoloError
 from solo_items import Item, parse_item
 
@@ -41,17 +42,7 @@ def git(
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run git. A failure becomes a SoloError carrying the first line of stderr."""
-    try:
-        res = subprocess.run(
-            ["git", *args],
-            cwd=cwd,
-            capture_output=True,
-            check=False,
-            input=input,
-            env={**os.environ, **env} if env else None,
-        )
-    except OSError as exc:
-        raise SoloError(f"cannot run git: {exc}") from exc
+    res = solo_proc.run_git(cwd, *args, input=input, env=env)
     if check and res.returncode != 0:
         first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
         raise SoloError(
@@ -319,12 +310,7 @@ def _gh_path() -> str | None:
 
 
 def _gh(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    try:
-        return subprocess.run(
-            ["gh", *args], cwd=root, capture_output=True, text=True, check=False
-        )
-    except OSError as exc:
-        raise SoloError(f"cannot run gh: {exc}") from exc
+    return solo_proc.run_gh(root, *args)
 
 
 def _gh_error(res: subprocess.CompletedProcess[str]) -> str:

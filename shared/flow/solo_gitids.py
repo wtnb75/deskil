@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
+
+import solo_proc
+from solo_config import SoloError
 
 
 def _git(root: Path, *args: str) -> list[str] | None:
     """The output lines of a git command, or None when it fails (no git, no origin, ...)."""
     try:
-        res = subprocess.run(
-            ["git", *args], cwd=root, capture_output=True, text=True, check=False
-        )
-    except OSError:
+        res = solo_proc.run_git(root, *args, text=True)
+    except SoloError:
         return None
     if res.returncode != 0:
         return None
