@@ -1,0 +1,122 @@
+schema = 1
+start = "scope"
+
+[args.paths]
+default = ""
+
+[notes]
+always = [
+  "Paths given by the user: `{{arg.paths}}` (empty means the whole repository).",
+  "Items are created like idea does: with `deskil solo new --title \"<title>\"` (one call for each item; it prints the id and creates the file with `status = \"todo\"`, `priority = \"P2\"`, `created` today and a body template in the language of the config's `docs.language`; add `--priority P1|P3` for another priority). Never guess an id and never write the front matter by hand. Then the body is written with Edit.",
+  "Review only: do not change source code, tests or other documents. The only files this skill writes are `docs/security.md` and the new backlog items.",
+  "Never create an item before the user has approved the list of candidates.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch (never run it yourself unless the user asks).",
+]
+
+[states.scope]
+prompt = """Survey the repository (the paths given above, or all tracked files) and split it into review areas: one per directory or module,
+and split a large file into several areas. Skip generated files, vendored code and lock files.
+Write the list of areas (path and a few words on its role) in your reply."""
+goto = "security_memo"
+
+[states.security_memo]
+prompt = """Take care of the attack-surface memo `docs/security.md` before the area reviews, because the reviews and the `impl` skill's
+security review read it as their premise. Write it in the language of the config's `docs.language`.
+Its headings are: Entry points (where outside values come in), Trust boundaries, Existing defenses, What to protect, Out of scope
+(in the project's language, for example the Japanese headings of an existing memo; keep the headings of an existing memo).
+- If it does not exist: read the whole repository and create it.
+- If it exists: compare it with the actual code. Check that every listed defense still exists, and that no new entry point is missing.
+  Fix the outdated parts with Edit and leave the rest as it is.
+Use the `security-review` skill for this if it is available."""
+goto = "review"
+
+[states.review]
+prompt = """Review the areas one after another, in this session (do not hand them to subagents). For each area look at:
+correctness, safety (with `docs/security.md` as the premise), missing tests, and duplication or needless complexity.
+If the `code-review` or `security-review` skill is available, use it; otherwise read the code with these four views yourself.
+For each problem keep: the area, the file and line, what is wrong and why it matters (a concrete failure), and a severity (high, medium, low).
+Report only real problems, not matters of taste."""
+goto = "dedupe"
+
+[states.dedupe]
+prompt = """Run `deskil solo list --all` and compare the problems with the titles of the existing items, including done and dropped ones.
+Read an item with `deskil solo show <ID>` when its title is close. Remove every problem that an item already covers
+(note which item covers it). Merge problems with the same cause.
+Group small findings into one item. Order the rest by severity. Map severity to priority: high to P1, medium to P2, low to P3.
+At most 15 items are created in one run: if there are more, keep the most important ones and list the rest as left out."""
+max_visits = 3
+on_exceed = "report_none"
+
+[[states.dedupe.choices]]
+label = "found"
+when = "At least one new candidate item remains"
+goto = "confirm"
+
+[[states.dedupe.choices]]
+label = "none"
+when = "No new problem remains after removing duplicates"
+goto = "report_none"
+
+[states.confirm]
+prompt = """Show the candidates as a table (number, proposed title, priority, area, one-line reason) with at most 15 rows, the problems that were
+dropped as duplicates (with the item that covers them), and the ones left out because of the limit.
+Say what happened to `docs/security.md` (created, fixed or unchanged). Ask the user to approve or correct the list, and wait for the answer.
+Do not create any item yet."""
+
+[[states.confirm.choices]]
+label = "approved"
+when = "The user approved the list (any corrections they made are already folded in; at most 15 items)"
+goto = "create"
+
+[[states.confirm.choices]]
+label = "revise"
+when = "The user wants a different list"
+goto = "dedupe"
+
+[[states.confirm.choices]]
+label = "cancel"
+when = "The user does not want any item created"
+goto = "report_none"
+
+[states.create]
+prompt = """For each approved candidate (at most 15 in total) run `deskil solo new --title "<title>"` (add `--priority P1|P3` when it is not P2) and write the
+body of that file with Edit: the background (what is wrong, where, and why it matters), what to do, and what is still undecided.
+Do not write acceptance criteria: `refine` does that."""
+goto = "lint"
+
+[states.lint]
+prompt = """Run `deskil solo lint`: exit code 0 and no output mean the backlog is clean."""
+
+[[states.lint.choices]]
+label = "ok"
+when = "lint exited 0 and printed nothing"
+goto = "report"
+
+[[states.lint.choices]]
+label = "errors"
+when = "lint printed one or more problems or exited non-zero"
+goto = "fix"
+
+[states.fix]
+prompt = """Read the problems that `deskil solo lint` printed (path:line: message) and fix their causes with Edit.
+Do not change anything else."""
+goto = "lint"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.report]
+prompt = """Report the items that were created (ID, title, priority) and whether `docs/security.md` was created or fixed.
+Say that the changes are uncommitted in the working tree: they reach the default branch only when the user runs
+`deskil solo publish`, which opens a pull request, merges it and deletes the work branch."""
+end = true
+
+[states.report_none]
+prompt = """Tell the user that no item was created. Say whether `docs/security.md` was created or fixed: that change is uncommitted in the working tree,
+and it reaches the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch."""
+end = true
+
+[states.report_fail]
+prompt = """Tell the user that the backlog still fails lint after two fix attempts, and list the remaining problems.
+The changes made so far (items and `docs/security.md`) are uncommitted in the working tree."""
+end = true

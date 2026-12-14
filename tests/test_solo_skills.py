@@ -11,7 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "plugins" / "solo" / "skills"
 ENGINE = ROOT / "shared" / "flow" / "flow.py"
-SKILLS = ["idea", "prio", "refine", "impl", "triage", "loop", "wiki"]
+SKILLS = ["idea", "prio", "refine", "impl", "triage", "loop", "wiki", "full-review"]
 PRESENT = [s for s in SKILLS if (SKILLS_DIR / s).is_dir()]
 ALLOWED_TOOLS = "Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)"
 
@@ -564,6 +564,35 @@ def test_triage_lint_failures_end_in_report_fail(tmp_path):
 def test_triage_files_new_items_with_solo_new():
     text = flow_path("triage").read_text(encoding="utf-8")
     assert "deskil solo new" in text and "next-id" not in text and "rejected" in text
+
+
+def test_full_review_paths(tmp_path):
+    assert path_of("full-review", ["found", "approved", "ok"], tmp_path) == [
+        "scope",
+        "security_memo",
+        "review",
+        "dedupe",
+        "confirm",
+        "create",
+        "lint",
+        "report",
+    ]
+    assert path_of("full-review", ["none"], tmp_path)[-1] == "report_none"
+    assert path_of("full-review", ["found", "cancel"], tmp_path)[-1] == "report_none"
+
+
+def test_full_review_memo_precedes_review_and_dedupe_follows():
+    text = flow_path("full-review").read_text(encoding="utf-8")
+    assert text.index("[states.security_memo]") < text.index("[states.review]")
+    assert text.index("[states.review]") < text.index("[states.dedupe]")
+    assert "docs/security.md" in text
+
+
+def test_full_review_creates_items_only_after_approval_with_a_limit():
+    text = flow_path("full-review").read_text(encoding="utf-8")
+    assert "deskil solo new" in text and "next-id" not in text and "15" in text
+    before_create = text[: text.index("[states.create]")]
+    assert 'label = "approved"' in before_create
 
 
 DIRECT_GIT_AND_GH = (
