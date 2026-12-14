@@ -63,7 +63,12 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "wiki": {"remote"},
     "security": {"sensitive_paths", "patterns"},
     "skills": set(),  # skill names: checked by solo_skills
+    "modules": set(),  # module names: checked by _module_problems
 }
+
+MODULE_COMMAND_NAMES = ("test", "lint")
+MODULE_KEYS = {"path", "sensitive_paths", *MODULE_COMMAND_NAMES}
+MODULE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 _git_timeout: int = 120
@@ -93,6 +98,15 @@ class Command:
 
 
 @dataclass
+class Module:
+    """A `[modules.<name>]` table: a directory with its own test / lint and sensitive paths."""
+
+    path: str  # relative to the project root, with `/`
+    commands: dict[str, Command] = field(default_factory=dict)
+    sensitive_paths: list[str] = field(default_factory=list)  # relative to `path`
+
+
+@dataclass
 class Config:
     root: Path
     id_prefix: str = "B"
@@ -106,6 +120,7 @@ class Config:
     sensitive_paths: list[str] = field(default_factory=list)
     security_patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     skills: dict[str, dict[str, dict]] = field(default_factory=dict)
+    modules: dict[str, Module] = field(default_factory=dict)
 
 
 def find_root(start: Path) -> Path:
@@ -148,6 +163,9 @@ def _problems(raw: dict) -> list[str]:
         if section == "skills":
             out.extend(solo_skills.shape_problems(table))
             continue
+        if section == "modules":
+            out.extend(_module_problems(table))
+            continue
         for key in table:
             if key not in KNOWN_KEYS[section]:
                 out.append(f"unknown key: {section}.{key}")
@@ -188,20 +206,8 @@ def _problems(raw: dict) -> list[str]:
     commands = raw.get("commands", {})
     if isinstance(commands, dict):
         for name, value in commands.items():
-            if name not in COMMAND_NAMES:
-                continue
-            if isinstance(value, str):
-                continue
-            if (
-                isinstance(value, dict)
-                and isinstance(value.get("run"), str)
-                and set(value) <= {"run", "image"}
-                and isinstance(value.get("image", ""), str)
-            ):
-                continue
-            out.append(
-                f'commands.{name} must be a string or {{ run = "...", image = "..." }}'
-            )
+            if name in COMMAND_NAMES and not _command_ok(value):
+                out.append(f"commands.{name} must be {_COMMAND_SHAPE}")
     loop = raw.get("loop", {})
     if isinstance(loop, dict):
         for key, default in LOOP_DEFAULTS.items():
@@ -218,6 +224,62 @@ def _problems(raw: dict) -> list[str]:
             problem = loop_range_problem(key, loop.get(key))
             if problem:
                 out.append(f"loop.{problem}")
+    return out
+
+
+_COMMAND_SHAPE = 'a string or { run = "...", image = "..." }'
+
+
+def _command_ok(value: object) -> bool:
+    if isinstance(value, str):
+        return True
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("run"), str)
+        and set(value) <= {"run", "image"}
+        and isinstance(value.get("image", ""), str)
+    )
+
+
+def _relative_dir_problem(value: str) -> str | None:
+    """Why `value` is not a directory inside the project (relative, no `..`), or None."""
+    parts = value.replace("\\", "/").split("/")
+    if (
+        not value.strip()
+        or value.startswith(("/", "-"))
+        or re.match(r"[A-Za-z]:", value)
+    ):
+        return "must be a relative path inside the project"
+    if ".." in parts:
+        return "must not contain '..'"
+    return None
+
+
+def _module_problems(table: dict) -> list[str]:
+    out: list[str] = []
+    for name, mod in table.items():
+        label = f"modules.{name}"
+        if not MODULE_NAME_RE.fullmatch(name):
+            out.append(f"{label}: the name must match {MODULE_NAME_RE.pattern}")
+        if not isinstance(mod, dict):
+            out.append(f"{label} must be a table")
+            continue
+        for key in mod:
+            if key not in MODULE_KEYS:
+                out.append(f"unknown key: {label}.{key}")
+        path = mod.get("path")
+        if not isinstance(path, str):
+            out.append(f"{label}.path is required and must be a string")
+        else:
+            why = _relative_dir_problem(path)
+            if why:
+                out.append(f"{label}.path {why}")
+        for key in MODULE_COMMAND_NAMES:
+            if key in mod and not _command_ok(mod[key]):
+                out.append(f"{label}.{key} must be {_COMMAND_SHAPE}")
+        sens = mod.get("sensitive_paths", [])
+        if not _is_str_list(sens):
+            out.append(f"{label}.sensitive_paths must be a list of strings")
     return out
 
 
@@ -300,12 +362,9 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         raise SoloError("; ".join(problems))
     project = raw.get("project", {})
     env = raw.get("env", {})
-    commands: dict[str, Command] = {}
-    for name, value in raw.get("commands", {}).items():
-        if isinstance(value, str):
-            commands[name] = Command(value, None)
-        else:
-            commands[name] = Command(value["run"], value.get("image"))
+    commands = {
+        name: _command(value) for name, value in raw.get("commands", {}).items()
+    }
     loop = {**LOOP_DEFAULTS, **raw.get("loop", {})}
     _remember_git_timeout(loop)
     return Config(
@@ -321,23 +380,75 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         sensitive_paths=list(raw.get("security", {}).get("sensitive_paths", [])),
         security_patterns=dict(raw.get("security", {}).get("patterns", {})),
         skills=dict(raw.get("skills", {})),
+        modules=_build_modules(raw.get("modules", {})),
     )
 
 
-def build_argv(cfg: Config, name: str) -> list[str] | None:
-    """The argv that runs build / test / lint as configured, or None when it is not set."""
-    cmd = cfg.commands.get(name)
+def _command(value: str | dict) -> Command:
+    if isinstance(value, str):
+        return Command(value, None)
+    return Command(value["run"], value.get("image"))
+
+
+def _build_modules(table: dict) -> dict[str, Module]:
+    return {
+        name: Module(
+            path=mod["path"].replace("\\", "/").strip("/") or ".",
+            commands={k: _command(mod[k]) for k in MODULE_COMMAND_NAMES if k in mod},
+            sensitive_paths=list(mod.get("sensitive_paths", [])),
+        )
+        for name, mod in table.items()
+    }
+
+
+def build_argv(cfg: Config, name: str, module: str | None = None) -> list[str] | None:
+    """The argv that runs build / test / lint as configured, or None when it is not set.
+
+    With `module`, the command of `[modules.<module>]`; the caller runs it in `module_cwd`.
+    """
+    mod = cfg.modules.get(module) if module else None
+    cmd = (mod.commands if mod else cfg.commands).get(name)
     if cmd is None:
         return None
     image = cmd.image or cfg.image
     if image:
+        workdir = "/work" if mod is None else f"/work/{mod.path}"
         return [
-            "docker", "run", "--rm", "-v", f"{cfg.root}:/work", "-w", "/work",
+            "docker", "run", "--rm", "-v", f"{cfg.root}:/work", "-w", workdir,
             image, "sh", "-c", cmd.run,
         ]  # fmt: skip
     if cfg.prefix:
         return [*cfg.prefix, "sh", "-c", cmd.run]
     return ["sh", "-c", cmd.run]
+
+
+def module_cwd(cfg: Config, module: str | None = None) -> Path:
+    """The directory a command runs in: the project root, or the path of the module."""
+    mod = cfg.modules.get(module) if module else None
+    return cfg.root if mod is None else cfg.root / mod.path
+
+
+def check_runs(
+    cfg: Config, name: str, modules: list[str]
+) -> list[tuple[list[str], Path]]:
+    """Every `(argv, cwd)` that `name` (test / lint) needs for an item of the given modules.
+
+    A module that declares the command runs it in its own path. A module without one, and an
+    item without modules, use the top-level `[commands]` (once, in the project root).
+    """
+    runs: list[tuple[list[str], Path]] = []
+    fallback = False
+    for mod in dict.fromkeys(modules):
+        argv = build_argv(cfg, name, mod) if mod in cfg.modules else None
+        if argv is None:
+            fallback = True
+        else:
+            runs.append((argv, module_cwd(cfg, mod)))
+    if fallback or not modules:
+        argv = build_argv(cfg, name)
+        if argv is not None:
+            runs.insert(0, (argv, cfg.root))
+    return runs
 
 
 CACHE_DIR = Path(".solo") / "cache"

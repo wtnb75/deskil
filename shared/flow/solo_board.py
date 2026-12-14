@@ -244,9 +244,10 @@ def _lane(
     status: str,
     items: list[solo_items.Item],
     pending: dict[str, list[solo_items.Criterion]],
+    shown: list[solo_items.Item],
 ) -> str:
     rows = sorted(
-        (i for i in items if i.status == status),
+        (i for i in shown if i.status == status),
         key=lambda i: (i.priority or "~", i.id),
     )
     cards = "".join(_card(i, items, pending.get(i.id, [])) for i in rows)
@@ -264,14 +265,16 @@ def _lane(
     )
 
 
-def render(items: list[solo_items.Item]) -> str:
+def render(items: list[solo_items.Item], module: str | None = None) -> str:
+    """The page. With `module`, only its items get a card; blockers are still read from all."""
+    shown = [i for i in items if solo_items.in_module(i, module)]
     buttons = '<button data-priority="">all</button>' + "".join(
         f'<button data-priority="{p}">{p}</button>' for p in (*PRIORITIES, "-")
     )
     pending: dict[str, list[solo_items.Criterion]] = {}
-    for it, c in solo_items.pending_manual(items):
+    for it, c in solo_items.pending_manual(shown):
         pending.setdefault(it.id, []).append(c)
-    lanes = "".join(_lane(s, items, pending) for s in LANES)
+    lanes = "".join(_lane(s, items, pending, shown) for s in LANES)
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         "<title>solo board</title>"

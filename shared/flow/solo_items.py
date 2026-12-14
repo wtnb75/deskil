@@ -56,6 +56,14 @@ class Item:
             return [v for v in value if isinstance(v, str)]
         return []
 
+    @property
+    def modules(self) -> list[str]:
+        """The `modules` of the item (names of `[modules.<name>]`); [] when it has none."""
+        value = self.meta.get("modules")
+        if isinstance(value, list):
+            return [v for v in value if isinstance(v, str)]
+        return []
+
 
 @dataclass
 class Criterion:
@@ -178,6 +186,11 @@ def find_item(items: list[Item], item_id: str) -> Item:
         if item.id == item_id:
             return item
     raise SoloError(f"unknown item: {item_id}")
+
+
+def in_module(item: Item, module: str | None) -> bool:
+    """Whether the item belongs to `module` (every item when no module is given)."""
+    return module is None or module in item.modules
 
 
 def blocked_by(items: list[Item], item: Item) -> list[str]:

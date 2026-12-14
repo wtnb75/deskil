@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,12 +33,17 @@ from solo_config import (
     COMMAND_NAMES,
     Config,
     SoloError,
-    build_argv,
+    check_runs,
     find_root,
     load_config,
 )
 
 VERSION = 1
+
+MODULE_HELP = (
+    "only the items of this module (`modules` of the item; see [modules.<name>])"
+)
+ITEM_HELP = "the item whose `modules` apply (default: the item of the checked-out solo/<ID> branch)"
 
 # command name -> handler. Later tasks register their commands here and in `_build_parser`.
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {}
@@ -114,6 +120,15 @@ def _load(warn: bool = True) -> tuple[Config, list[solo_items.Item]]:
     return cfg, items
 
 
+def _module_arg(cfg: Config, args: argparse.Namespace) -> str | None:
+    """The `--module` of the command; it must be declared in `[modules.<name>]`."""
+    name = getattr(args, "module", None)
+    if name is not None and name not in cfg.modules:
+        declared = ", ".join(cfg.modules) or "none"
+        raise SoloError(f"unknown module: {name} (declared: {declared})")
+    return name
+
+
 def _print_pending_note(items: list[solo_items.Item], args: argparse.Namespace) -> None:
     """End `list` and `stats` with a hint when `(manual)` criteria are unchecked."""
     if args.quiet:
@@ -124,7 +139,8 @@ def _print_pending_note(items: list[solo_items.Item], args: argparse.Namespace) 
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    _, items = _load()
+    cfg, items = _load()
+    module = _module_arg(cfg, args)
     statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
     rows = []
     for it in items:
@@ -137,6 +153,8 @@ def cmd_list(args: argparse.Namespace) -> int:
         if args.unblocked and solo_items.blocked_by(items, it):
             continue
         if args.depends_on and args.depends_on not in it.depends:
+            continue
+        if not solo_items.in_module(it, module):
             continue
         rows.append(it)
     rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
@@ -173,6 +191,7 @@ def cmd_browse(args: argparse.Namespace) -> int:
                 priority=None,
                 unblocked=False,
                 depends_on=None,
+                module=args.module,
                 all=False,
                 archived=False,
                 quiet=True,
@@ -180,11 +199,16 @@ def cmd_browse(args: argparse.Namespace) -> int:
         )
         return 1
     statuses = set(args.status or ["todo", "ready"])
+    module = _module_arg(_config(), args)
     last = ""
     while True:
         _, items = _load()  # reread on every round, so new items show up
         rows = sorted(
-            (i for i in items if i.status in statuses),
+            (
+                i
+                for i in items
+                if i.status in statuses and solo_items.in_module(i, module)
+            ),
             key=lambda i: (i.priority or "~", i.id),
         )
         lines = "".join(
@@ -219,11 +243,12 @@ def cmd_browse(args: argparse.Namespace) -> int:
 def cmd_board(args: argparse.Namespace) -> int:
     """Write the backlog as one static HTML page: a lane per status, a card per item."""
     cfg, items = _load()
+    module = _module_arg(cfg, args)
     out = Path(args.out) if args.out else cfg.root / ".solo" / "cache" / "board.html"
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         shown = [it for it in items if args.archived or not solo_items.is_archived(it)]
-        out.write_text(solo_board.render(shown), encoding="utf-8")
+        out.write_text(solo_board.render(shown, module), encoding="utf-8")
     except OSError as exc:
         raise SoloError(f"cannot write {out}: {exc.strerror}") from exc
     print(out)
@@ -231,11 +256,14 @@ def cmd_board(args: argparse.Namespace) -> int:
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
-    _, items = _load()
+    cfg, items = _load()
+    module = _module_arg(cfg, args)
     rows = (*PRIORITIES, "-")
     counts = {p: dict.fromkeys(STATUSES, 0) for p in rows}
     for it in items:
         if solo_items.is_archived(it) and not args.archived:
+            continue
+        if not solo_items.in_module(it, module):
             continue
         if it.status in STATUSES:
             counts[it.priority if it.priority in PRIORITIES else "-"][it.status] += 1
@@ -356,16 +384,41 @@ def cmd_lint(args: argparse.Namespace) -> int:
 COMMANDS["lint"] = cmd_lint
 
 
+def _item_modules(cfg: Config, item_id: str | None) -> list[str]:
+    """The modules of the item `item_id`, or of the item whose branch is checked out.
+
+    `[]` when no item is named and the checked-out branch is not an item branch.
+    """
+    if item_id is None and not cfg.modules:
+        return []
+    items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
+    if item_id is not None:
+        return solo_items.find_item(items, item_id).modules
+    try:
+        branch = solo_branch.current_branch(cfg)
+    except SoloError:
+        return []
+    m = re.fullmatch(rf"solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?", branch)
+    found = [i for i in items if m and i.id == m.group(1)]
+    return found[0].modules if found else []
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     cfg = _config()
-    argv = build_argv(cfg, args.name)
-    if argv is None:
+    runs = check_runs(cfg, args.name, _item_modules(cfg, args.item))
+    if not runs:
         sys.stderr.write(f"solo: {args.name} is not configured, skipped\n")
         return 0
-    try:
-        return subprocess.run(argv, cwd=cfg.root, check=False).returncode
-    except OSError as exc:
-        raise SoloError(f"cannot run {argv[0]}: {exc}") from exc
+    for argv, cwd in runs:
+        if not Path(cwd).is_dir():
+            raise SoloError(f"the directory of the module does not exist: {cwd}")
+        try:
+            code = subprocess.run(argv, cwd=cwd, check=False).returncode
+        except OSError as exc:
+            raise SoloError(f"cannot run {argv[0]}: {exc}") from exc
+        if code != 0:
+            return code
+    return 0
 
 
 COMMANDS["run"] = cmd_run
@@ -404,7 +457,9 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_security_signals(args: argparse.Namespace) -> int:
-    print("\n".join(solo_security.collect(_config()).report(args.mode)))
+    cfg = _config()
+    modules = _item_modules(cfg, args.item)
+    print("\n".join(solo_security.collect(cfg, modules).report(args.mode)))
     return 0
 
 
@@ -554,7 +609,9 @@ def cmd_loop(args: argparse.Namespace) -> int:
         return 0
     if args.loop_command == "next":
         run = solo_loop.load_run(cfg, args.run)
-        item, message = solo_loop.next_item(cfg, run, time.time())
+        item, message = solo_loop.next_item(
+            cfg, run, time.time(), module=_module_arg(cfg, args)
+        )
         print(f"next {item}" if item else f"stop {message}")
         return 0
     if args.loop_command == "fail":
@@ -660,6 +717,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("--priority", choices=PRIORITIES, default="P2")
     p.add_argument("--depends", metavar="IDS", help="comma separated item ids")
     p = sub.add_parser("list", help="list items (todo and ready by default)")
+    p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
     p.add_argument("--status", action="append", choices=STATUSES)
     p.add_argument("--priority", action="append", choices=PRIORITIES)
     p.add_argument("--unblocked", action="store_true", help="hide blocked items")
@@ -684,6 +742,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         ),
     )
     p.add_argument("--status", action="append", choices=STATUSES)
+    p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
     p = sub.add_parser(
         "board",
         help="write the backlog as an HTML page, one lane per status",
@@ -700,6 +759,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         action="store_true",
         help="also draw the items in archive/ (by default they are left out)",
     )
+    p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
     p.add_argument(
         "--out",
         metavar="PATH",
@@ -790,6 +850,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="signals that decide whether the security review runs (last line: run or skip)",
     )
     p.add_argument("--mode", choices=("interactive", "loop"), default="interactive")
+    p.add_argument("--item", metavar="ID", help=ITEM_HELP)
     p = sub.add_parser(
         "review-signals",
         help="whether the loop runs an independent review of the change (last line: run or skip)",
@@ -863,6 +924,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     q = lsub.add_parser("next", help="print `next <ID>` or `stop <code>: <message>`")
     q.add_argument("--run", metavar="ID", help="default: the latest run")
+    q.add_argument("--module", metavar="NAME", help="only pick items of this module")
     q = lsub.add_parser(
         "fail", help="give up on an item: draft PR, back to todo, record"
     )
@@ -896,14 +958,24 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument(
         "--run", metavar="ID", help="the loop run to update (default: the latest)"
     )
-    p = sub.add_parser("run", help="run the configured build, test or lint command")
+    p = sub.add_parser(
+        "run",
+        help="run the configured build, test or lint command",
+        description=(
+            "Run the build, test or lint command of `[commands]`. For an item with "
+            "`modules`, test and lint run the command of each module that declares one, "
+            "in the path of that module (a module without one uses `[commands]`, once)."
+        ),
+    )
     p.add_argument("name", choices=COMMAND_NAMES)
+    p.add_argument("--item", metavar="ID", help=ITEM_HELP)
     sub.add_parser("lint", help="check the items and the config")
     sub.add_parser("pending", help="unchecked (manual) criteria of done items")
     p = sub.add_parser(
         "stats",
         help="count items per status and priority (archive/ is not counted by default)",
     )
+    p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
     p.add_argument(
         "--archived",
         action="store_true",
