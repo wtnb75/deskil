@@ -84,7 +84,11 @@ def dependency_problems(item_id: str, deps: list[str], ids: set[str]) -> list[st
 
 
 def _lint_item(
-    item: Item, rel: str, ids: set[str], modules: set[str] | None = None
+    item: Item,
+    rel: str,
+    ids: set[str],
+    modules: set[str] | None = None,
+    categories: list[str] | None = None,
 ) -> list[str]:
     out: list[str] = []
 
@@ -135,6 +139,18 @@ def _lint_item(
                         f"module {name!r} is not declared in [modules.<name>] of "
                         f"{CONFIG_PATH.as_posix()}",
                     )
+    if "category" in item.meta:
+        value = item.meta["category"]
+        declared_categories = categories if categories is not None else []
+        if not isinstance(value, str):
+            add(at("category"), "category must be a string (one category)")
+        elif value not in declared_categories:
+            add(
+                at("category"),
+                f"category {value!r} is not one of the categories "
+                f"({', '.join(declared_categories)}; see [categories] of "
+                f"{CONFIG_PATH.as_posix()})",
+            )
     cs = criteria(item)
     if status == "ready" and not cs:
         add(1, f"ready items need at least one checkbox under {ACCEPTANCE_HEADING}")
@@ -181,7 +197,11 @@ def lint(root: Path, config: Config, items: list[Item]) -> list[str]:
     for item in items:
         out.extend(
             _lint_item(
-                item, item.path.relative_to(root).as_posix(), ids, set(config.modules)
+                item,
+                item.path.relative_to(root).as_posix(),
+                ids,
+                set(config.modules),
+                config.categories,
             )
         )
     by_id = {i.id: i for i in items}

@@ -43,6 +43,10 @@ VERSION = 1
 MODULE_HELP = (
     "only the items of this module (`modules` of the item; see [modules.<name>])"
 )
+CATEGORY_HELP = (
+    "only the items of this category (`category` of the item; see [categories])"
+)
+UNCATEGORIZED = "uncategorized"
 ITEM_HELP = "the item whose `modules` apply (default: the item of the checked-out solo/<ID> branch)"
 
 # command name -> handler. Later tasks register their commands here and in `_build_parser`.
@@ -82,6 +86,7 @@ def cmd_new(args: argparse.Namespace) -> int:
         if args.depends
         else []
     )
+    category = _category_arg(cfg, args)
     items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
     cfg.backlog_dir.mkdir(parents=True, exist_ok=True)
     tried: list[str] = []
@@ -91,7 +96,12 @@ def cmd_new(args: argparse.Namespace) -> int:
         if problems:
             raise SoloError("; ".join(problems))
         text = solo_items.new_item_text(
-            args.title, args.priority, deps, datetime.date.today(), cfg.language
+            args.title,
+            args.priority,
+            deps,
+            datetime.date.today(),
+            cfg.language,
+            category,
         )
         try:
             # "x": never overwrite a file that appeared after the id was chosen
@@ -129,6 +139,16 @@ def _module_arg(cfg: Config, args: argparse.Namespace) -> str | None:
     return name
 
 
+def _category_arg(cfg: Config, args: argparse.Namespace) -> str | None:
+    """The `--category` of the command; it must be one of the declared categories."""
+    name = getattr(args, "category", None)
+    if name is not None and name not in cfg.categories:
+        raise SoloError(
+            f"unknown category: {name} (declared: {', '.join(cfg.categories)})"
+        )
+    return name
+
+
 def _print_pending_note(items: list[solo_items.Item], args: argparse.Namespace) -> None:
     """End `list` and `stats` with a hint when `(manual)` criteria are unchecked."""
     if args.quiet:
@@ -141,6 +161,7 @@ def _print_pending_note(items: list[solo_items.Item], args: argparse.Namespace) 
 def cmd_list(args: argparse.Namespace) -> int:
     cfg, items = _load()
     module = _module_arg(cfg, args)
+    category = _category_arg(cfg, args)
     statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
     rows = []
     for it in items:
@@ -155,6 +176,8 @@ def cmd_list(args: argparse.Namespace) -> int:
         if args.depends_on and args.depends_on not in it.depends:
             continue
         if not solo_items.in_module(it, module):
+            continue
+        if not solo_items.in_category(it, category):
             continue
         rows.append(it)
     rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
@@ -192,6 +215,7 @@ def cmd_browse(args: argparse.Namespace) -> int:
                 unblocked=False,
                 depends_on=None,
                 module=args.module,
+                category=args.category,
                 all=False,
                 archived=False,
                 quiet=True,
@@ -200,6 +224,7 @@ def cmd_browse(args: argparse.Namespace) -> int:
         return 1
     statuses = set(args.status or ["todo", "ready"])
     module = _module_arg(_config(), args)
+    category = _category_arg(_config(), args)
     last = ""
     while True:
         _, items = _load()  # reread on every round, so new items show up
@@ -207,7 +232,9 @@ def cmd_browse(args: argparse.Namespace) -> int:
             (
                 i
                 for i in items
-                if i.status in statuses and solo_items.in_module(i, module)
+                if i.status in statuses
+                and solo_items.in_module(i, module)
+                and solo_items.in_category(i, category)
             ),
             key=lambda i: (i.priority or "~", i.id),
         )
@@ -244,11 +271,12 @@ def cmd_board(args: argparse.Namespace) -> int:
     """Write the backlog as one static HTML page: a lane per status, a card per item."""
     cfg, items = _load()
     module = _module_arg(cfg, args)
+    category = _category_arg(cfg, args)
     out = Path(args.out) if args.out else cfg.root / ".solo" / "cache" / "board.html"
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         shown = [it for it in items if args.archived or not solo_items.is_archived(it)]
-        out.write_text(solo_board.render(shown, module), encoding="utf-8")
+        out.write_text(solo_board.render(shown, module, category), encoding="utf-8")
     except OSError as exc:
         raise SoloError(f"cannot write {out}: {exc.strerror}") from exc
     print(out)
@@ -258,15 +286,24 @@ def cmd_board(args: argparse.Namespace) -> int:
 def cmd_stats(args: argparse.Namespace) -> int:
     cfg, items = _load()
     module = _module_arg(cfg, args)
+    category = _category_arg(cfg, args)
     rows = (*PRIORITIES, "-")
     counts = {p: dict.fromkeys(STATUSES, 0) for p in rows}
+    by_category = {
+        c: dict.fromkeys(STATUSES, 0) for c in (*cfg.categories, UNCATEGORIZED)
+    }
     for it in items:
         if solo_items.is_archived(it) and not args.archived:
             continue
         if not solo_items.in_module(it, module):
             continue
+        if not solo_items.in_category(it, category):
+            continue
         if it.status in STATUSES:
             counts[it.priority if it.priority in PRIORITIES else "-"][it.status] += 1
+            # an undeclared value is a `lint` error; it is counted as uncategorized here
+            key = it.category if it.category in cfg.categories else UNCATEGORIZED
+            by_category[key][it.status] += 1
     width = len("priority")
     print(
         f"{'priority':<{width}}"
@@ -283,6 +320,22 @@ def cmd_stats(args: argparse.Namespace) -> int:
     print(
         f"{'total':<{width}}" + "".join(f"{n:>8}" for n in totals) + f"{sum(totals):>7}"
     )
+    # The per-category table is for backlogs that use categories: without any it would be
+    # one "uncategorized" row that repeats the total.
+    if category is not None or any(i.category for i in items):
+        width = max(len("category"), *(len(c) for c in by_category))
+        print()
+        print(
+            f"{'category':<{width}}"
+            + "".join(f"{s:>8}" for s in STATUSES)
+            + f"{'total':>7}"
+        )
+        for c, row in by_category.items():
+            print(
+                f"{c:<{width}}"
+                + "".join(f"{row[s]:>8}" for s in STATUSES)
+                + f"{sum(row.values()):>7}"
+            )
     _print_pending_note(items, args)
     return 0
 
@@ -331,6 +384,10 @@ def cmd_set(args: argparse.Namespace) -> int:
         _write(it.path, _depends_text(it, items, deps))
         print(f"{it.id}: {args.key} set")
         return 0
+    if args.key == "category" and args.value not in cfg.categories:
+        raise SoloError(
+            f"unknown category: {args.value} (declared: {', '.join(cfg.categories)})"
+        )
     text = solo_items.set_field(it, args.key, args.value, datetime.date.today())
     _write(it.path, text)
     if (
@@ -612,7 +669,9 @@ COMMANDS["areas"] = cmd_areas
 def cmd_loop(args: argparse.Namespace) -> int:
     cfg = _config()
     if args.loop_command == "start":
-        run = solo_loop.start_run(cfg, datetime.datetime.now(), args.overrides)
+        run = solo_loop.start_run(
+            cfg, datetime.datetime.now(), args.overrides, args.category
+        )
         print(f"run: {run.id}")
         return 0
     if args.loop_command == "next":
@@ -724,8 +783,12 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("--title", required=True)
     p.add_argument("--priority", choices=PRIORITIES, default="P2")
     p.add_argument("--depends", metavar="IDS", help="comma separated item ids")
+    p.add_argument(
+        "--category", metavar="NAME", help="the category of the item (see [categories])"
+    )
     p = sub.add_parser("list", help="list items (todo and ready by default)")
     p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
+    p.add_argument("--category", metavar="NAME", help=CATEGORY_HELP)
     p.add_argument("--status", action="append", choices=STATUSES)
     p.add_argument("--priority", action="append", choices=PRIORITIES)
     p.add_argument("--unblocked", action="store_true", help="hide blocked items")
@@ -751,6 +814,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     p.add_argument("--status", action="append", choices=STATUSES)
     p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
+    p.add_argument("--category", metavar="NAME", help=CATEGORY_HELP)
     p = sub.add_parser(
         "board",
         help="write the backlog as an HTML page, one lane per status",
@@ -768,6 +832,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="also draw the items in archive/ (by default they are left out)",
     )
     p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
+    p.add_argument("--category", metavar="NAME", help=CATEGORY_HELP)
     p.add_argument(
         "--out",
         metavar="PATH",
@@ -923,6 +988,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     q = lsub.add_parser("start", help="create a run record (refuses on a dirty tree)")
     q.add_argument(
+        "--category",
+        metavar="NAME",
+        help="pick only the items of this category in this run (see [categories])",
+    )
+    q.add_argument(
         "overrides",
         nargs="*",
         metavar="key=value",
@@ -984,6 +1054,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="count items per status and priority (archive/ is not counted by default)",
     )
     p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
+    p.add_argument("--category", metavar="NAME", help=CATEGORY_HELP)
     p.add_argument(
         "--archived",
         action="store_true",

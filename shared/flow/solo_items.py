@@ -57,6 +57,12 @@ class Item:
         return []
 
     @property
+    def category(self) -> str | None:
+        """The `category` of the item; None when it has none (uncategorized)."""
+        value = self.meta.get("category")
+        return value if isinstance(value, str) else None
+
+    @property
     def modules(self) -> list[str]:
         """The `modules` of the item (names of `[modules.<name>]`); [] when it has none."""
         value = self.meta.get("modules")
@@ -193,13 +199,26 @@ def in_module(item: Item, module: str | None) -> bool:
     return module is None or module in item.modules
 
 
+def in_category(item: Item, category: str | None) -> bool:
+    """Whether the item has `category` (every item when no category is given)."""
+    return category is None or item.category == category
+
+
 def blocked_by(items: list[Item], item: Item) -> list[str]:
     """The dependencies of `item` that are not `done` (a missing item counts as not done)."""
     by_id = {i.id: i for i in items}
     return [d for d in item.depends if d not in by_id or by_id[d].status != "done"]
 
 
-SETTABLE_KEYS = ("title", "status", "priority", "depends", "created", "closed")
+SETTABLE_KEYS = (
+    "title",
+    "status",
+    "priority",
+    "depends",
+    "created",
+    "closed",
+    "category",
+)
 STATUS_VALUES = ("todo", "ready", "done", "dropped")
 PRIORITY_VALUES = ("P1", "P2", "P3")
 
@@ -317,7 +336,12 @@ NEW_HEADINGS = {
 
 
 def new_item_text(
-    title: str, priority: str, deps: list[str], today: datetime.date, language: str
+    title: str,
+    priority: str,
+    deps: list[str],
+    today: datetime.date,
+    language: str,
+    category: str | None = None,
 ) -> str:
     """The text of a new `todo` item: front matter and a body template."""
     lines = [
@@ -326,6 +350,8 @@ def new_item_text(
         'status = "todo"',
         f"priority = {_toml_string(priority)}",
     ]
+    if category:
+        lines.append(f"category = {_toml_string(category)}")
     if deps:
         lines.append("depends = [" + ", ".join(_toml_string(d) for d in deps) + "]")
     lines += [f"created = {today.isoformat()}", "+++", ""]

@@ -265,9 +265,17 @@ def _lane(
     )
 
 
-def render(items: list[solo_items.Item], module: str | None = None) -> str:
-    """The page. With `module`, only its items get a card; blockers are still read from all."""
-    shown = [i for i in items if solo_items.in_module(i, module)]
+def render(
+    items: list[solo_items.Item],
+    module: str | None = None,
+    category: str | None = None,
+) -> str:
+    """The page. With `module` or `category`, only its items get a card; blockers are read from all."""
+    shown = [
+        i
+        for i in items
+        if solo_items.in_module(i, module) and solo_items.in_category(i, category)
+    ]
     buttons = '<button data-priority="">all</button>' + "".join(
         f'<button data-priority="{p}">{p}</button>' for p in (*PRIORITIES, "-")
     )

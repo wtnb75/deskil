@@ -39,7 +39,9 @@ goto = "lint"
 [states.write]
 prompt = """For each new item, run `deskil solo new --title "<title>"` (it prints the new id and creates `<ID>.md` in the backlog directory
 with `status = "todo"`, `priority = "P2"`, `created` today and a body template; add `--priority` for another priority, and
-`--depends <ID>,<ID>` only when the item cannot start before another item is done). Then fill the body of that file with Edit:
+`--depends <ID>,<ID>` only when the item cannot start before another item is done). Always give the item one category with
+`--category <name>` (security, performance, feature, bugfix, refactor or docs by default; the category names declared in
+`.solo/config.toml` when it declares them). Then fill the body of that file with Edit:
 the background (why it matters, or why it is not done now), what to do, and what is still undecided."""
 goto = "lint"
 

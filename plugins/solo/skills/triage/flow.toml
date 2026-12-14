@@ -47,7 +47,7 @@ when = "The user wants a different proposal"
 goto = "propose"
 
 [states.apply]
-prompt = """Create each approved item with `deskil solo new --title \"<title>\"` (once per item) and write its body with Edit. Then remove every processed file of the
+prompt = """Create each approved item with `deskil solo new --title \"<title>\" --category <name>` (once per item; the category is one of security, performance, feature, bugfix, refactor or docs, or of the category names declared in `.solo/config.toml` when it declares them) and write its body with Edit. Then remove every processed file of the
 `rejected` directory with `deskil solo rejected remove <ID>...` (its history stays in git; it removes only files of that directory).
 Process a file only if every finding in it was either filed or judged invalid."""
 goto = "lint"

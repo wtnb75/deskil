@@ -64,7 +64,19 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "security": {"sensitive_paths", "patterns"},
     "skills": set(),  # skill names: checked by solo_skills
     "modules": set(),  # module names: checked by _module_problems
+    "categories": {"names"},
 }
+
+# The categories an item may have when `[categories] names` is not declared.
+DEFAULT_CATEGORIES = (
+    "security",
+    "performance",
+    "feature",
+    "bugfix",
+    "refactor",
+    "docs",
+)
+CATEGORY_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 MODULE_COMMAND_NAMES = ("test", "lint")
 MODULE_KEYS = {"path", "sensitive_paths", *MODULE_COMMAND_NAMES}
@@ -121,6 +133,7 @@ class Config:
     security_patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     skills: dict[str, dict[str, dict]] = field(default_factory=dict)
     modules: dict[str, Module] = field(default_factory=dict)
+    categories: list[str] = field(default_factory=lambda: list(DEFAULT_CATEGORIES))
 
 
 def find_root(start: Path) -> Path:
@@ -169,6 +182,9 @@ def _problems(raw: dict) -> list[str]:
         for key in table:
             if key not in KNOWN_KEYS[section]:
                 out.append(f"unknown key: {section}.{key}")
+    categories = raw.get("categories", {})
+    if isinstance(categories, dict) and "names" in categories:
+        out.extend(_category_problems(categories["names"]))
     project = raw.get("project", {})
     if isinstance(project, dict):
         prefix = project.get("id_prefix", "B")
@@ -283,6 +299,19 @@ def _module_problems(table: dict) -> list[str]:
     return out
 
 
+def _category_problems(names: object) -> list[str]:
+    if not _is_str_list(names) or not names:
+        return ["categories.names must be a non-empty list of strings"]
+    out = [
+        f"categories.names: {n!r} must match {CATEGORY_NAME_RE.pattern}"
+        for n in names
+        if not CATEGORY_NAME_RE.fullmatch(n)
+    ]
+    if len(set(names)) != len(names):
+        out.append("categories.names must not repeat a name")
+    return out
+
+
 def loop_range_problem(key: str, value: object) -> str | None:
     """`<key> must be between <lo> and <hi>` when an int value is out of its range."""
     bounds = LOOP_INT_RANGES.get(key)
@@ -381,6 +410,7 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         security_patterns=dict(raw.get("security", {}).get("patterns", {})),
         skills=dict(raw.get("skills", {})),
         modules=_build_modules(raw.get("modules", {})),
+        categories=list(raw.get("categories", {}).get("names", DEFAULT_CATEGORIES)),
     )
 
 
