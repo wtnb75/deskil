@@ -55,6 +55,26 @@ def _text(res: subprocess.CompletedProcess[bytes]) -> str:
     return res.stdout.decode(errors="replace")
 
 
+# Everything under these can change what CI runs: the workflows and the local actions.
+CI_PATH_PREFIXES = (".github/workflows/", ".github/actions/")
+
+# The Claude Code settings: its hooks run on the owner's machine after a merge.
+CLAUDE_PATH_PREFIX = ".claude/"
+
+# Paths that only a person may change in a pull request (shared with the loop's merge check).
+PROTECTED_PREFIXES = (*CI_PATH_PREFIXES, CLAUDE_PATH_PREFIX)
+
+
+def _is_protected(path: str) -> bool:
+    """True when `path` is, is inside, or contains (e.g. `.` or `.github`) a protected path."""
+    # Case-folded: a case-insensitive filesystem maps `.Claude/` to `.claude/`.
+    with_slash = "" if path == "." else path.casefold() + "/"
+    return any(
+        with_slash.startswith(prefix) or prefix.startswith(with_slash)
+        for prefix in PROTECTED_PREFIXES
+    )
+
+
 def _normalize_include(cfg: Config, raw: str) -> str:
     p = PurePosixPath(os.path.normpath(raw))
     if p.is_absolute() or ".." in p.parts:
@@ -62,6 +82,11 @@ def _normalize_include(cfg: Config, raw: str) -> str:
     parts = p.parts
     if parts[:1] == (".git",) or parts[:2] == (".solo", "cache"):
         raise SoloError(f"--include path is not allowed: {raw}")
+    if _is_protected(p.as_posix()):
+        raise SoloError(
+            f"--include path is not allowed (CI workflows and .claude/ need a pull "
+            f"request made by hand): {raw}"
+        )
     return p.as_posix()
 
 
@@ -112,6 +137,13 @@ def collect_changes(cfg: Config, allowed: list[str]) -> list[Change]:
             changes.append(Change(path, "delete"))
         else:
             changes.append(Change(path, "modify"))
+    # git expands wildcards in pathspecs (`.github/*`), so check what was actually found too.
+    for change in changes:
+        if change.path.casefold().startswith(PROTECTED_PREFIXES):
+            raise SoloError(
+                f"publish would carry a protected path (CI workflows and .claude/ "
+                f"need a pull request made by hand): {change.path}"
+            )
     return changes
 
 

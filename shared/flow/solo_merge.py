@@ -283,13 +283,13 @@ def _owner_config(cfg: Config, overrides: dict[str, int]) -> Config:
     return with_loop_overrides(owner, overrides)
 
 
-# Everything under these can change what CI runs: the workflows and the local actions.
-CI_PATH_PREFIXES = (".github/workflows/", ".github/actions/")
+# The lists live in solo_publish, which refuses the same paths in `publish --include`.
+CI_PATH_PREFIXES = solo_publish.CI_PATH_PREFIXES
 
 
 # A pull request must not change the settings of solo itself or of Claude Code (its hooks run
 # on the owner's machine after the merge): a person reviews and merges such a change.
-OWNER_PATHS = (CONFIG_PATH.as_posix(), ".claude/")
+OWNER_PATHS = (CONFIG_PATH.as_posix(), solo_publish.CLAUDE_PATH_PREFIX)
 
 
 def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
