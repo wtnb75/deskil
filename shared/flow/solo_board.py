@@ -33,6 +33,11 @@ box-shadow:0 1px 2px #0003}
 .prio-P1{background:#f4b6b6}.prio-P2{background:#f6dca0}.prio-P3{background:#c9e4c5}
 .blocked{font-size:.75rem;color:#a40;margin-left:.3rem}
 .card.is-blocked{border-left:4px solid #c60}
+.has-deps{font-size:.75rem;color:#357;margin-left:.3rem}
+.card.flash{outline:2px solid #38f}
+.meta{font-size:.8rem;margin:.5rem 0 0;color:#444}
+.meta ul{margin:.2rem 0;padding-left:1.2rem}
+.meta .st{font-size:.7rem;border-radius:3px;padding:0 .3rem;background:#ccd;margin-left:.2rem}
 pre.body{white-space:pre-wrap;word-break:break-word;font-size:.8rem;margin:.5rem 0 0}
 div.body{font-size:.85rem;margin:.5rem 0 0;word-break:break-word}
 div.body h1,div.body h2,div.body h3,div.body h4{font-size:.95rem;margin:.6rem 0 .2rem}
@@ -52,6 +57,19 @@ function filterPrio(p){
 }
 document.querySelectorAll('.filter button').forEach(function(b){
   b.addEventListener('click', function(){ filterPrio(b.dataset.priority); });
+});
+
+document.querySelectorAll('a.dep-link').forEach(function(a){
+  a.addEventListener('click', function(ev){
+    var target = document.getElementById(a.getAttribute('href').slice(1));
+    if (!target) return;
+    ev.preventDefault();
+    target.hidden = false;
+    target.open = true;
+    target.scrollIntoView({block: 'center'});
+    target.classList.add('flash');
+    setTimeout(function(){ target.classList.remove('flash'); }, 1500);
+  });
 });
 
 function el(tag, text){
@@ -143,6 +161,38 @@ def _body(item: solo_items.Item) -> str:
     return "\n".join(item.lines[item.body_start :]).strip("\n")
 
 
+def _meta(item: solo_items.Item, items: list[solo_items.Item]) -> str:
+    """Front matter details shown inside the card: dates and dependencies."""
+    by_id = {i.id: i for i in items}
+    parts = []
+    created = item.meta.get("created")
+    if created:
+        parts.append(f"<div>created: {escape(str(created))}</div>")
+    closed = item.meta.get("closed")
+    if closed:
+        parts.append(f"<div>closed: {escape(str(closed))}</div>")
+    if item.depends:
+        rows = []
+        for dep in item.depends:
+            target = by_id.get(dep)
+            if target is None:
+                rows.append(f"<li>{escape(dep)} (missing)</li>")
+                continue
+            if target.status in COLLAPSED:
+                label = escape(dep)
+            else:
+                label = (
+                    f'<a class="dep-link" href="#card-{escape(dep, quote=True)}">'
+                    f"{escape(dep)}</a>"
+                )
+            rows.append(
+                f'<li>{label} {escape(target.title)} <span class="st">'
+                f"{escape(target.status)}</span></li>"
+            )
+        parts.append(f"<div>depends:<ul>{''.join(rows)}</ul></div>")
+    return f'<div class="meta">{"".join(parts)}</div>' if parts else ""
+
+
 def _card(item: solo_items.Item, items: list[solo_items.Item]) -> str:
     prio = item.priority or "-"
     blockers = solo_items.blocked_by(items, item) if item.status != "done" else []
@@ -151,11 +201,14 @@ def _card(item: solo_items.Item, items: list[solo_items.Item]) -> str:
     if blockers:
         ids = ", ".join(escape(b) for b in blockers)
         mark = f'<span class="blocked">blocked by: {ids}</span>'
+    deps = '<span class="has-deps">depends</span>' if item.depends else ""
     return (
-        f'<details class="{cls}" data-priority="{escape(prio, quote=True)}">'
+        f'<details class="{cls}" data-priority="{escape(prio, quote=True)}"'
+        f' id="card-{escape(item.id, quote=True)}">'
         f'<summary><span class="id">{escape(item.id)}</span>'
-        f'<span class="prio prio-{escape(prio)}">{escape(prio)}</span>{mark}'
+        f'<span class="prio prio-{escape(prio)}">{escape(prio)}</span>{mark}{deps}'
         f"<br>{escape(item.title)}</summary>"
+        f"{_meta(item, items)}"
         f'<pre class="body">{escape(_body(item))}</pre></details>'
     )
 
