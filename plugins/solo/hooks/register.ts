@@ -15,7 +15,8 @@ export const register: Register = on => {
         HOME: await $.env.get('HOME'),
       }
       const path = rateLimitsPath(name => vars[name])
-      const text = rateLimitsFile(e.rateLimits, await $.clock.now(), e.cost)
+      const now = await $.clock.now()
+      const text = rateLimitsFile(e.rateLimits, now, e.cost, await $.session.id())
       if (path !== null && text !== null) await $.fs.write(path, text)
     } catch {
       // Saving is never worth failing the session.

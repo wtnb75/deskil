@@ -35,6 +35,7 @@ export function rateLimitsFile(
   limits: readonly RateLimit[] | null | undefined,
   nowMs: number,
   cost?: SessionCost | null,
+  sessionId?: string | null,
 ): string | null {
   const out: Record<string, { used_percentage: number }> = {}
   if (Array.isArray(limits)) {
@@ -53,6 +54,8 @@ export function rateLimitsFile(
   if (hasCost) {
     record.cost_usd = usd
     record.cost_saved_at = savedAt
+    // The cost is of this session only: the reader ignores it for another session.
+    if (typeof sessionId === 'string' && sessionId) record.session_id = sessionId
   }
 
   return JSON.stringify(record)

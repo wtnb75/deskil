@@ -248,7 +248,7 @@ def report(cfg: Config, run: LoopRun) -> str:
 # --- rate limits (from the status line input) ---
 
 RATE_LIMIT_MAX_AGE = 1800  # seconds; an older reading is not trusted
-COST_KEYS = ("cost_usd", "cost_saved_at")
+COST_KEYS = ("cost_usd", "cost_saved_at", "session_id")
 WINDOWS = ("five_hour", "seven_day")
 
 
@@ -336,7 +336,10 @@ def read_remaining(now: float) -> Remaining:
 
 
 def read_cost(now: float) -> tuple[float | None, str | None]:
-    """`(estimated session cost in USD, None)`, or `(None, warning)` when unknown or stale."""
+    """`(estimated cost in USD, None)`, or `(None, warning)` when unknown, stale or of another session."""
+    mine = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not mine:
+        return None, "CLAUDE_CODE_SESSION_ID is not set: the cost limit is ignored"
     path = rate_limits_path()
     if not path.is_file():
         return None, "no cost reading yet (the solo mod saves it)"
@@ -346,6 +349,11 @@ def read_cost(now: float) -> tuple[float | None, str | None]:
             return (
                 None,
                 "the saved reading has no cost (the session has no cost ledger)",
+            )
+        if data.get("session_id") != mine:  # a concurrent session wrote the reading
+            return (
+                None,
+                "the cost reading is of another session: the cost limit is ignored",
             )
         usd = data["cost_usd"]
         saved_at = float(data["cost_saved_at"])

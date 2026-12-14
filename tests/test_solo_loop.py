@@ -23,6 +23,7 @@ def repo(tmp_path):
 def _state_env(monkeypatch, tmp_path):
     monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
     monkeypatch.setenv("SOLO_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S1")
 
 
 def settle(root: Path) -> None:
@@ -345,12 +346,14 @@ def test_rate_limit_unknown_warns_and_continues(repo, fake_gh):
 # --- cost limit (max_cost_usd) ---
 
 
-def write_cost(usd, saved_at, limits=None):
+def write_cost(usd, saved_at, limits=None, session="S1"):
     path = sl.rate_limits_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {"saved_at": saved_at, "rate_limits": limits or {}}
     if usd is not None:
         data.update({"cost_usd": usd, "cost_saved_at": saved_at})
+        if session is not None:
+            data["session_id"] = session
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -412,12 +415,49 @@ def test_cost_without_a_start_reading_warns_and_continues(repo, fake_gh):
     assert item == "B-010" and any("loop started" in w for w in warnings)
 
 
+def test_read_cost_returns_the_cost_only_of_its_own_session(repo, fake_gh):
+    _cfg, _run, t = cost_setup(repo, fake_gh, 3.0)
+    assert sl.read_cost(t + 1) == (3.0, None)
+
+
+@pytest.mark.parametrize("session", ["S2", None])
+def test_read_cost_ignores_another_or_unmarked_session(repo, fake_gh, session):
+    _cfg, _run, t = cost_setup(repo, fake_gh, None)
+    write_cost(3.0, t, session=session)
+    cost, warning = sl.read_cost(t + 1)
+    assert cost is None and "session" in warning
+
+
+def test_read_cost_without_the_session_env_ignores_the_cost(repo, fake_gh, monkeypatch):
+    _cfg, _run, t = cost_setup(repo, fake_gh, 3.0)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    cost, warning = sl.read_cost(t + 1)
+    assert cost is None and "CLAUDE_CODE_SESSION_ID" in warning
+
+
+def test_start_does_not_record_the_cost_of_another_session(repo, fake_gh):
+    push_to_main(repo, {"docs/backlog/B-010.md": ready()})
+    cfg = cfg_with(repo.work, "[loop]\nmax_cost_usd = 5\n")
+    settle(repo.work)
+    fake_gh.on("pr list", stdout="[]")
+    write_cost(12.5, NOW.timestamp(), session="S2")
+    assert sl.start_run(cfg, NOW).start_cost_usd is None
+
+
+def test_limit_is_ignored_when_another_session_overwrites_the_cost(repo, fake_gh):
+    cfg, run, t = cost_setup(repo, fake_gh, 12.5)
+    write_cost(99.0, t + 60, session="S2")
+    (item, _), warnings = run_next(cfg, run, now=t + 65)
+    assert item == "B-010" and any("another session" in w for w in warnings)
+
+
 def test_statusline_save_keeps_the_saved_cost(repo, fake_gh):
     _cfg, _run, t = cost_setup(repo, fake_gh, 3.0)
     status = {"rate_limits": {"five_hour": {"used_percentage": 5}}}
     assert sl.save_rate_limits(json.dumps(status), now=t + 10)
     data = json.loads(sl.rate_limits_path().read_text())
     assert data["cost_usd"] == 3.0 and data["cost_saved_at"] == t
+    assert data["session_id"] == "S1"
     assert data["rate_limits"]["five_hour"]["used_percentage"] == 5
 
 
