@@ -410,6 +410,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         sys.stderr.write(f"solo: {args.name} is not configured, skipped\n")
         return 0
     for argv, cwd in runs:
+        if not Path(cwd).is_dir():
+            raise SoloError(f"the directory of the module does not exist: {cwd}")
         try:
             code = subprocess.run(argv, cwd=cwd, check=False).returncode
         except OSError as exc:
