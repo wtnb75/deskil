@@ -1,5 +1,7 @@
 """`solo wiki`: the wiki clone, the baseline, and what changed since."""
 
+import dataclasses
+
 import pytest
 import solo
 import solo_config as sc
@@ -577,3 +579,28 @@ def test_the_checks_do_not_use_replacements(ready):
     git(ready.dir, "replace", bad, clean)
     shown = sw._wgit(ready.cfg, "cat-file", "-p", bad).stdout.decode()
     assert "the real commit" in shown
+
+
+def test_a_wiki_remote_starting_with_a_dash_is_a_config_problem(repo):
+    (repo.work / ".solo/config.toml").write_text(
+        '[wiki]\nremote = "--upload-pack=touch /tmp/x"\n', encoding="utf-8"
+    )
+    assert any("wiki.remote" in p for p in sc.config_problems(repo.work))
+
+
+def test_sync_passes_the_remote_after_dashdash(repo, tmp_path, monkeypatch):
+    seen = []
+    real = sw.solo_publish.git
+
+    def spy(root, *args, **kwargs):
+        seen.append(args)
+        return real(root, *args, **kwargs)
+
+    monkeypatch.setattr(sw.solo_publish, "git", spy)
+    cfg = dataclasses.replace(
+        wiki_cfg(repo, "https://127.0.0.1:1/o/r.wiki.git"),
+        wiki_remote="--upload-pack=true",
+    )
+    assert sw.sync(cfg) is None
+    clone = next(a for a in seen if a[0] == "clone")
+    assert clone[clone.index("--upload-pack=true") - 1] == "--"

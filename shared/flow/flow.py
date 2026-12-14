@@ -1889,8 +1889,12 @@ def _check_links(source: Path, base: Path, ref: str, top: str | None) -> str | N
         parent = current.parent.resolve()
         if top_real is not None and parent.is_relative_to(top_real):
             try:
-                tree = _git(parent, "ls-tree", ref, "--", current.name)
-                blob = _git(parent, "show", f"{ref}:./{current.name}")
+                tree = _git(
+                    parent, "ls-tree", "--end-of-options", ref, "--", current.name
+                )
+                blob = _git(
+                    parent, "show", "--end-of-options", f"{ref}:./{current.name}"
+                )
             except (OSError, subprocess.SubprocessError) as e:
                 return f"cannot run git: {e}"
             mode = tree.stdout.decode("utf-8", errors="replace").split(" ", 1)[0]
@@ -1923,6 +1927,13 @@ def _toplevel(directory: Path) -> str | None:
     )
 
 
+def _ref_problem(ref: str) -> str | None:
+    """Why `ref` cannot be given to git, or None. A leading `-` would be read as an option."""
+    if not ref or ref.startswith("-"):
+        return f"--ref '{ref}' must not be empty or start with '-'"
+    return None
+
+
 def _ref_check(defn: Definition, ref: str) -> str | None:
     """Return why the commands must not run, or None if every file equals its copy at `ref`.
 
@@ -1931,6 +1942,9 @@ def _ref_check(defn: Definition, ref: str) -> str | None:
     looked up at its real path, which must be in the same repository as the root definition,
     and each symlink on the way must be the committed one.
     """
+    bad = _ref_problem(ref)
+    if bad:
+        return bad
     try:
         root_top = _toplevel(defn.base_dir)
         for source, data in defn.sources.items():
@@ -1942,7 +1956,7 @@ def _ref_check(defn: Definition, ref: str) -> str | None:
                 reason = _check_links(source, defn.base_dir, ref, root_top)
                 if reason:
                     return reason
-            proc = _git(real.parent, "show", f"{ref}:./{real.name}")
+            proc = _git(real.parent, "show", "--end-of-options", f"{ref}:./{real.name}")
             if proc.returncode != 0:
                 return f"cannot read {real.name} at ref '{ref}': {_git_fail(proc)}"
             if proc.stdout != data:
@@ -2061,6 +2075,9 @@ def start_run(
 
     `args` are the start arguments; they are checked against the definition's `[args]`.
     """
+    bad = _ref_problem(ref)
+    if bad:
+        raise FlowError(bad)
     defn = load_definition(defn_path)
     resolved = resolve_args(defn, args or {})
     with contextlib.ExitStack() as stack:
