@@ -21,6 +21,7 @@ Rules:
 - Work only on the given item, in this repository. Do not touch other items or other branches.
 - Never merge a pull request. Merging is not your job; the loop does it after checking everything.
 - Run `deskil solo run test` (about three minutes) in the foreground with the maximum timeout (600000 ms). If it moves to the background, wait for its completion notice and use that result; do not start it a second time.
+- Never use `--force` with `deskil flow next`, with one exception: when the item changes the definition of the running `impl` flow itself (`plugins/solo/skills/impl/flow.toml`), the engine detects the change and refuses `next`; then, and only then, add `--force` to the `next` of that run.
 - Never write your own polling loop (`until`, `sleep`, `rg -q` or similar) to wait for a command.
 - Never send the final report while a background command is still running.
 - If you cannot go on for any reason, do not guess and do not ask: stop the implementation flow at the nearest failure branch and report `FAILED: <reason>` (one line, no line breaks).

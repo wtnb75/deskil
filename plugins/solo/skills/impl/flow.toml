@@ -15,6 +15,7 @@ always = [
   "Never change the scope of the item: follow its decision and its acceptance criteria. If they are not enough to implement it, say so and stop instead of guessing.",
   "Follow the project's own rules (CLAUDE.md): language of code and docs, tools, commit style.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "If the item changes a flow definition or a script, the change does not affect the running run: it takes effect from the next run. If you change the definition of this running `impl` flow itself, the engine detects the change and refuses `deskil flow next`; from then on add `--force` to `next` (only in this case).",
 ]
 
 [states.pick]
