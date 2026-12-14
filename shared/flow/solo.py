@@ -18,6 +18,7 @@ from pathlib import Path
 import solo_areas
 import solo_board
 import solo_branch
+import solo_doctor
 import solo_gitids
 import solo_items
 import solo_lint
@@ -595,6 +596,18 @@ def cmd_statusline(args: argparse.Namespace) -> int:
 COMMANDS["statusline"] = cmd_statusline
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    problems, warnings = solo_doctor.check()
+    for line in warnings:
+        print(line)
+    for line in problems:
+        print(line)
+    return 1 if problems else 0
+
+
+COMMANDS["doctor"] = cmd_doctor
+
+
 def cmd_merge(args: argparse.Namespace) -> int:
     cfg = _config()
     try:
@@ -871,6 +884,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     p.add_argument(
         "cmd", nargs=argparse.REMAINDER, help="-- <command>: the status line to wrap"
+    )
+    sub.add_parser(
+        "doctor",
+        help="check the versions of gh and git and the OS (exit 1 when one is not usable)",
     )
     p = sub.add_parser(
         "merge", help="merge an implementation PR if every condition holds"

@@ -88,7 +88,8 @@ def test_no_project_specific_tool_commands():
 
 
 def test_path_without_legacy_backlog(tmp_path):
-    assert visited(["approved", "none"], tmp_path) == [
+    assert visited(["ok", "approved", "none"], tmp_path) == [
+        "doctor",
         "survey",
         "propose_config",
         "write_config",
@@ -98,7 +99,8 @@ def test_path_without_legacy_backlog(tmp_path):
 
 
 def test_path_with_legacy_backlog(tmp_path):
-    assert visited(["approved", "exists", "approved"], tmp_path) == [
+    assert visited(["ok", "approved", "exists", "approved"], tmp_path) == [
+        "doctor",
         "survey",
         "propose_config",
         "write_config",
@@ -111,7 +113,7 @@ def test_path_with_legacy_backlog(tmp_path):
 
 
 def test_conversion_can_be_revised_after_counts_are_shown(tmp_path):
-    out = visited(["approved", "exists", "revise", "approved"], tmp_path)
+    out = visited(["ok", "approved", "exists", "revise", "approved"], tmp_path)
     assert out.count("convert") == 2 and out[-1] == "show_setup"
 
 

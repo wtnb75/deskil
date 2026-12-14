@@ -1,5 +1,5 @@
 schema = 1
-start = "survey"
+start = "doctor"
 
 [notes]
 always = [
@@ -9,6 +9,20 @@ always = [
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
   "Leave every change uncommitted in the working tree. Commit, push or publish only when the user asks.",
 ]
+
+[states.doctor]
+prompt = """Run `deskil solo doctor`. It checks that `gh` and `git` are installed and new enough (the versions that solo needs) and that the OS is supported.
+It prints what is wrong and how to update, and exits with 1 when a tool is missing or too old. (Exit code 2 and an error about an unknown command mean the installed deskil is too old to have `doctor`: treat it as failed and tell the user to update deskil.) A line that starts with `warning:` is only a notice about the OS: tell it to the user and go on."""
+
+[[states.doctor.choices]]
+label = "ok"
+when = "The command exited with 0 (a warning about the OS is allowed)"
+goto = "survey"
+
+[[states.doctor.choices]]
+label = "failed"
+when = "The command exited with any non-zero code: gh or git is missing or too old, or deskil has no `doctor` command"
+goto = "report_doctor_failed"
 
 [states.survey]
 prompt = """Look at the project to learn how it is built and tested: a Taskfile or Makefile, language manifests
@@ -108,6 +122,11 @@ prompt = """Tell the user what is set up and what is not yet done:
   in `deskil solo statusline -- <the current command>` (or uses just `deskil solo statusline` when there is none); without it the loop
   still runs and warns that the usage limit is unknown. Show the exact `statusLine` setting for their current command.
 Report what was migrated (counts) or that nothing was."""
+end = true
+
+[states.report_doctor_failed]
+prompt = """Tell the user what `deskil solo doctor` reported (the missing or outdated tool and the update hint) and that setup stopped before it changed anything.
+Nothing was written. After the update, run the init skill again."""
 end = true
 
 [states.report_aborted]
