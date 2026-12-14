@@ -12,7 +12,7 @@ always = [
 
 [states.doctor]
 prompt = """Run `deskil solo doctor`. It checks that `gh` and `git` are installed and new enough (the versions that solo needs) and that the OS is supported.
-It prints what is wrong and how to update, and exits with 1 when a tool is missing or too old. A line that starts with `warning:` is only a notice about the OS: tell it to the user and go on."""
+It prints what is wrong and how to update, and exits with 1 when a tool is missing or too old. (Exit code 2 and an error about an unknown command mean the installed deskil is too old to have `doctor`: treat it as failed and tell the user to update deskil.) A line that starts with `warning:` is only a notice about the OS: tell it to the user and go on."""
 
 [[states.doctor.choices]]
 label = "ok"
@@ -21,7 +21,7 @@ goto = "survey"
 
 [[states.doctor.choices]]
 label = "failed"
-when = "The command exited with 1: gh or git is missing or too old"
+when = "The command exited with any non-zero code: gh or git is missing or too old, or deskil has no `doctor` command"
 goto = "report_doctor_failed"
 
 [states.survey]
