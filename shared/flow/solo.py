@@ -297,6 +297,14 @@ def _depends_text(
     return solo_items.set_depends(it, deps)
 
 
+def _write(path: Path, text: str) -> None:
+    """Write an item file; a symlink is refused so that nothing outside the backlog changes."""
+    try:
+        write_atomic(path, text, follow_symlinks=False)
+    except OSError as exc:
+        raise SoloError(f"cannot write {path}: {exc.strerror}") from exc
+
+
 def cmd_depend(args: argparse.Namespace) -> int:
     cfg, items = _load()
     it = solo_items.find_item(items, args.id)
@@ -310,7 +318,7 @@ def cmd_depend(args: argparse.Namespace) -> int:
         if dep not in it.depends:
             raise SoloError(f"{it.id} does not depend on {dep}")
         deps = [d for d in it.depends if d != dep]
-    write_atomic(it.path, _depends_text(it, items, deps))
+    _write(it.path, _depends_text(it, items, deps))
     print(f"{it.id}: depends {args.action} {dep}")
     return 0
 
@@ -320,11 +328,11 @@ def cmd_set(args: argparse.Namespace) -> int:
     it = solo_items.find_item(items, args.id)
     if args.key == "depends":
         deps = solo_items.parse_depends_arg(args.value, cfg.id_prefix)
-        write_atomic(it.path, _depends_text(it, items, deps))
+        _write(it.path, _depends_text(it, items, deps))
         print(f"{it.id}: {args.key} set")
         return 0
     text = solo_items.set_field(it, args.key, args.value, datetime.date.today())
-    write_atomic(it.path, text)
+    _write(it.path, text)
     if (
         args.key == "status"
         and args.value in ("todo", "ready")
@@ -358,7 +366,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     _, items = _load()
     it = solo_items.find_item(items, args.id)
     text = solo_items.check_criterion(it, args.number)
-    write_atomic(it.path, text)
+    _write(it.path, text)
     print(f"{it.id}: criterion {args.number} checked")
     return 0
 

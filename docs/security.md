@@ -30,7 +30,7 @@
 
 - `include` と symlink の検査（`flow.py`）: 部品の経路上の symlink がリポジトリ外を指すと拒否する。経路上の symlink は、`ref` でコミット済みのものと一致することを確かめる。
 - 書き込みの symlink 拒否: `solo publish` は symlink のファイルを公開せず、symlink を通した書き込みや削除も拒否する（`solo_publish.py`、`solo_branch.py`）。
-- 原子的な書き込み: 実行の記録、使用量、ループの記録、項目ファイルなどは、同じディレクトリの一時ファイルに書いて `os.replace` で置き換える（`shared/flow/atomic.py` の `write_atomic`。`backlog.py` は単体で動くため同じ挙動の写しを持つ）。symlink は辿り、リンク自体は残して実体を置き換える。既存ファイルの権限は引き継ぎ、新しいファイルは `0600` になる。
+- 原子的な書き込み: 実行の記録、使用量、ループの記録、項目ファイルなどは、同じディレクトリの一時ファイルに書いて `os.replace` で置き換える（`shared/flow/atomic.py` の `write_atomic`。`backlog.py` は単体で動くため同じ挙動の写しを持つ）。既定では symlink を辿り、リンク自体は残して実体を置き換える。ただし項目ファイルを書く `solo set` / `depend` / `check`（`shared/flow/solo.py` の `_write`）と、`save_rate_limits`（`shared/flow/solo_loop.py`）は `follow_symlinks=False` で呼び、symlink のファイルへの書き込みを拒否する。この拒否は書き込み先のファイル自体だけを見る。親ディレクトリ（`docs/backlog`、`.solo/cache` など）が symlink の場合は防げず、検査と書き込みの間の競合（TOCTOU）も防げない。既存ファイルの権限は引き継ぎ、新しいファイルは `0600` になる。
 - `push` の検査: 作業ブランチだけを push し、デフォルトブランチへの push と force push を拒否する（`solo_branch.py` の `push_current_branch`）。
 - `.solo/cache/` の読み込み: ディレクトリの直下のファイルだけ、symlink は拒否、秘密らしい文字列（トークン、秘密鍵、URL のパスワード）を含むと拒否する（`solo_config.py`）。
 - マージ: 検査したコミットに固定する。`.github/workflows` などを変更する pull request は、利用者が許可しない限り拒否する（`solo_merge.py`）。

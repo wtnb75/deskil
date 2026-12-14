@@ -283,7 +283,7 @@ def save_rate_limits(stdin_text: str, now: float) -> bool:
         pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(path, json.dumps(record))
+        write_atomic(path, json.dumps(record), follow_symlinks=False)
     except OSError:
         return False
     return True
