@@ -114,6 +114,12 @@ def scan_log(
     """
     scan = LogScan()
     missing = set(agent_ids)
+    # One alternation scanned in C, so a line costs one pass, not one per id.
+    finder = (
+        re.compile("|".join(map(re.escape, sorted(missing, key=len, reverse=True))))
+        if missing
+        else None
+    )
     try:
         f = path.open(encoding="utf-8", errors="replace")
     except OSError:
@@ -122,8 +128,8 @@ def scan_log(
     with f:
         try:
             for line in f:
-                if missing:
-                    hit = {a for a in missing if a in line}
+                if finder is not None and missing:
+                    hit = set(finder.findall(line)) & missing
                     scan.named |= hit
                     missing -= hit
                 use_turn = want_turns and '"assistant"' in line

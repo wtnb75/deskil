@@ -1,5 +1,6 @@
 """Tests for picking the driver log of a run by its run id (B-070)."""
 
+import io
 import json
 from pathlib import Path
 
@@ -227,6 +228,19 @@ def test_select_logs_does_not_read_the_driver_log_as_a_whole(tmp_path, monkeypat
 
     real_read_text = Path.read_text
     monkeypatch.setattr(Path, "read_text", no_whole_read)
+    real_path_open = Path.open
+
+    class _NoRead(io.TextIOWrapper):
+        def read(self, size=-1):
+            raise AssertionError("whole-file read() of a log")
+
+    def line_open(self, *args, **kwargs):
+        f = real_path_open(self, *args, **kwargs)
+        if self.suffix == ".jsonl":
+            return _NoRead(f.detach(), encoding="utf-8", errors="replace")
+        return f
+
+    monkeypatch.setattr(Path, "open", line_open)
     log = tmp_path / "projects" / "proj" / "s1.jsonl"
     driver, subs = usage.select_logs(log, "r1")
     assert driver == log
