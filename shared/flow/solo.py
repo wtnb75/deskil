@@ -229,6 +229,8 @@ def cmd_stats(args: argparse.Namespace) -> int:
     rows = (*PRIORITIES, "-")
     counts = {p: dict.fromkeys(STATUSES, 0) for p in rows}
     for it in items:
+        if solo_items.is_archived(it) and not args.archived:
+            continue
         if it.status in STATUSES:
             counts[it.priority if it.priority in PRIORITIES else "-"][it.status] += 1
     width = len("priority")
@@ -786,7 +788,15 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("name", choices=COMMAND_NAMES)
     sub.add_parser("lint", help="check the items and the config")
     sub.add_parser("pending", help="unchecked (manual) criteria of done items")
-    p = sub.add_parser("stats", help="count items per status and priority")
+    p = sub.add_parser(
+        "stats",
+        help="count items per status and priority (archive/ is not counted by default)",
+    )
+    p.add_argument(
+        "--archived",
+        action="store_true",
+        help="also count the items in archive/ (by default they are left out)",
+    )
     p.add_argument(
         "--quiet", action="store_true", help="omit the unchecked (manual) note"
     )
