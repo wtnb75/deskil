@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Collection
 from pathlib import Path
 
+import solo_areas
 import solo_board
 import solo_branch
 import solo_gitids
@@ -525,6 +526,39 @@ COMMANDS.update(
 )
 
 
+def cmd_areas(args: argparse.Namespace) -> int:
+    cfg = _config()
+    if args.areas_command == "build":
+        data = solo_areas.build(cfg, args.paths)
+        files = sum(len(a.files) for a in data.areas)
+        kinds: dict[str, int] = {}
+        for a in data.areas:
+            kinds[a.kind] = kinds.get(a.kind, 0) + 1
+        print(f"areas: {len(data.areas)} ({files} files)")
+        print(", ".join(f"{k}: {n}" for k, n in sorted(kinds.items())))
+        return 0
+    if args.areas_command == "next":
+        print(solo_areas.next_area(cfg))
+        return 0
+    if args.areas_command == "done":
+        print(solo_areas.finish(cfg, "done"))
+        return 0
+    if args.areas_command == "skip":
+        print(solo_areas.finish(cfg, "skipped", args.reason))
+        return 0
+    if args.areas_command == "check":
+        ok, message = solo_areas.check(cfg)
+        print(message)
+        return 0 if ok else 1
+    if args.areas_command == "report":
+        print(solo_areas.report(cfg))
+        return 0
+    raise AssertionError(args.areas_command)
+
+
+COMMANDS["areas"] = cmd_areas
+
+
 def cmd_loop(args: argparse.Namespace) -> int:
     cfg = _config()
     if args.loop_command == "start":
@@ -791,6 +825,30 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     sub.add_parser(
         "push", help="push the current item branch (solo/<ID>[-N]) to origin"
     )
+    p = sub.add_parser(
+        "areas",
+        help="the review areas of full-review (.solo/cache/full-review-areas.toml)",
+        description=(
+            "Walk through the review areas of `full-review` one at a time. `build` splits "
+            "the tracked files into areas (kind by path pattern); `next` opens the next area "
+            "and lists its files; `done` (or `skip --reason`) closes it; `check` exits "
+            "non-zero while an area is left; `report` lists what was read, what was not "
+            "(with reasons) and the unclassified files."
+        ),
+    )
+    asub = p.add_subparsers(
+        dest="areas_command", metavar="<areas command>", required=True
+    )
+    q = asub.add_parser("build", help="make the area list of the tracked files")
+    q.add_argument(
+        "paths", nargs="*", metavar="PATH", help="only the files under these paths"
+    )
+    asub.add_parser("next", help="open the next area (or show the open one)")
+    asub.add_parser("done", help="close the open area as read")
+    q = asub.add_parser("skip", help="close the open area as not read")
+    q.add_argument("--reason", required=True)
+    asub.add_parser("check", help="exit 1 while an area is left")
+    asub.add_parser("report", help="read, not read (with reasons) and unclassified")
     p = sub.add_parser("loop", help="the unattended implement-and-merge loop")
     lsub = p.add_subparsers(
         dest="loop_command", metavar="<loop command>", required=True
