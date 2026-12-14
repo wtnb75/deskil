@@ -209,6 +209,8 @@ def _selected(files: list[str], paths: list[str]) -> list[str]:
     if not paths:
         return files
     prefixes = [posixpath.normpath(p) for p in paths]
+    if "." in prefixes:
+        return files
     return [
         f
         for f in files
