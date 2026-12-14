@@ -208,6 +208,39 @@ def test_status_text_shows_current_visits_history(flow, env):
     assert "1. a (result: again)" in text
 
 
+def test_show_step_repeats_what_next_printed(flow, env):
+    rid, _ = start(flow, env)
+    out = nxt(flow, env, rid, "again")
+    shown = flow.show_step(rid, env[1], cmd="flow")
+    assert shown == out
+    assert "Work" in shown and f"flow next {rid}" in shown
+    start_out = flow.show_step(start(flow, env)[0], env[1])
+    assert "--result again" in start_out and "needs more work" in start_out
+
+
+def test_show_step_refuses_a_changed_definition(flow, env):
+    rid, _ = start(flow, env)
+    env[0].write_text(DEF.replace("Do A", "Do B"), encoding="utf-8")
+    with pytest.raises(flow.FlowError) as exc:
+        flow.show_step(rid, env[1])
+    assert "definition changed" in str(exc.value)
+
+
+def test_show_step_of_an_ended_run_is_flow_complete_only(flow, env):
+    rid, _ = start(flow, env)
+    nxt(flow, env, rid, "stop")
+    assert flow.show_step(rid, env[1]) == "Flow complete.\n"
+
+
+def test_status_without_show_is_unchanged(flow, env, capsys):
+    rid, _ = start(flow, env)
+    assert flow.main(["status", rid, "--state-dir", str(env[1])]) == 0
+    plain = capsys.readouterr().out
+    assert plain == flow.status_text(rid, env[1])
+    assert flow.main(["status", rid, "--show", "--state-dir", str(env[1])]) == 0
+    assert "Do A" in capsys.readouterr().out
+
+
 def test_unreadable_definition_is_a_flow_error(flow, env):
     rid, _ = start(flow, env)
     env[0].chmod(0)

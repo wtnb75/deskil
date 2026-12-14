@@ -106,7 +106,7 @@ deskil flow timeline RUN_ID... [-o FILE] [--open] [--json]  # a self-contained H
 deskil flow export <flow.toml> [--lang en|ja]      # print the plain-skill text (dropped items to stderr)
 deskil flow start <flow.toml> [--ref main]         # start a run, print the first step
 deskil flow next <run-id> [--result <label>]       # report a result, print the next step
-deskil flow status <run-id>                        # where is this run? (also lists the notes)
+deskil flow status <run-id> [--show]               # where is this run? (also lists the notes); `--show` prints the current step again as `next` showed it (prompt, notes, choices, next command; `Flow complete.` for an ended run; needs the definition unchanged since the run advanced)
 deskil flow note <run-id> "<text>"                 # append a timestamped mark to a running run (e.g. "calling code-review")
 deskil flow stalls [RUN_ID...] [--json]            # count runs whose last note has no `next` after it, per state and skill
 deskil flow progress --session ID --json           # the states and position of a session's runs, read-only
