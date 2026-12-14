@@ -22,7 +22,6 @@ CACHE_DIR = Path(".solo") / "cache"
 WORKTREE_PREFIX = "publish-"
 DEFAULT_TITLE = "solo: update backlog"
 MAX_SUMMARY_ITEMS = 20
-ITEM_STEM_RE = re.compile(r"B-\d+")
 
 
 @dataclass
@@ -287,9 +286,10 @@ def summarize(cfg: Config, changes: list[Change], base: str) -> Summary:
     counts = {"added": 0, "updated": 0, "removed": 0}
     rows: list[str] = []
     other: list[str] = []
+    stem_re = re.compile(re.escape(cfg.id_prefix) + r"-\d+")
     for c in sorted(changes, key=lambda c: c.path):
         pp = PurePosixPath(c.path)
-        in_backlog = pp.suffix == ".md" and ITEM_STEM_RE.fullmatch(pp.stem)
+        in_backlog = pp.suffix == ".md" and stem_re.fullmatch(pp.stem)
         if not in_backlog or not c.path.startswith(backlog + "/"):
             other.append(c.path)
             continue
