@@ -256,6 +256,21 @@ def test_refine_record_limit_has_its_own_ending(tmp_path):
 
 
 @REFINE
+def test_refine_defer_prompts_for_depends_or_lower_priority():
+    import tomllib
+
+    data = tomllib.loads(flow_path("refine").read_text(encoding="utf-8"))
+    prompt = data["states"]["write_deferred"]["prompt"]
+    assert "why the item has to wait" in prompt
+    assert "deskil solo set <ID> depends" in prompt
+    assert "deskil solo next-id" in prompt and "solo:idea" in prompt
+    assert "lower its priority" in prompt
+    assert "condition to resume" in prompt
+    assert "change nothing" in prompt and "nothing was changed" in prompt
+    assert "todo" in prompt
+
+
+@REFINE
 def test_refine_teaches_the_acceptance_format():
     text = flow_path("refine").read_text(encoding="utf-8")
     assert "## Acceptance" in text and "(manual)" in text
