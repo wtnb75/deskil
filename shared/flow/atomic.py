@@ -18,7 +18,8 @@ def write_atomic(path: Path, text: str, *, follow_symlinks: bool = True) -> None
     temp file's mode (0600). Line endings are written exactly as given.
 
     With `follow_symlinks=False` a `path` that is a symlink is refused (OSError, ELOOP) and
-    nothing is written."""
+    nothing is written. Only the last path component is checked: a symlinked parent directory
+    is still followed, and the check and the write are not atomic (a small race window)."""
     if not follow_symlinks and path.is_symlink():
         raise OSError(errno.ELOOP, "refusing to write through a symlink", str(path))
     target = Path(os.path.realpath(path))
