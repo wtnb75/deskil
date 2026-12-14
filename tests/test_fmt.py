@@ -153,10 +153,10 @@ def test_cli_new_and_fmt(flow, tmp_path, capsys):
 @pytest.mark.parametrize(
     "rel",
     [
-        "plugins/deskil-dev/skills/impl/flow.toml",
-        "plugins/deskil-dev/skills/add/flow.toml",
-        "plugins/deskil-dev/skills/decide/flow.toml",
-        "plugins/deskil-dev/skills/prio/flow.toml",
+        "plugins/solo/skills/impl/flow.toml",
+        "plugins/solo/skills/idea/flow.toml",
+        "plugins/solo/skills/refine/flow.toml",
+        "plugins/solo/skills/prio/flow.toml",
         "plugins/feature-a/skills/review-loop/flow.toml",
     ],
 )

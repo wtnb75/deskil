@@ -4,14 +4,14 @@ deskil は「手順を守らせ、トークンを減らす」ことを狙って�
 
 ## 方針
 
-- 題材は変換済みの 1 スキル（`deskil-dev:decide`）。他の機能を足す前に効果を見たい、という元の狙いに合わせて小さく始める。
+- 題材は変換済みの 1 スキル（旧 `deskil-dev:decide`。`deskil-dev` は B-157 で削除済みで、当時の記録として残す）。他の機能を足す前に効果を見たい、という元の狙いに合わせて小さく始める。
 - 計測はセッション記録（jsonl）の集計。スクリプトは `shared/bench/tokens.py`。
 - 試行は通常版・deskil 版とも各 3 回。
 - 指標は、トークン数、手順の遵守、失敗の有無。
 
 ## 通常版と deskil 版の用意
 
-- deskil 版: `plugins/deskil-dev/skills/decide/`（`flow.toml` で動く）をそのまま使う。
+- deskil 版: `plugins/deskil-dev/skills/decide/`（`flow.toml` で動く）をそのまま使った（当時の手順。このパスは B-157 で削除済みのため、今は再実行できない）。
 - 通常版: `deskil:flow-export` で `decide` を通常のスキルに戻し、別の名前（例: `decide-plain`）で置く。同じ手順から作るので、題材は同じになる。
 
 ## 試行の手順

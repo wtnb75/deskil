@@ -9,11 +9,6 @@
       "description": "Authoring and review tools for flow definitions (lint, dry-run, rename)"
     },
     {
-      "name": "deskil-dev",
-      "source": "./plugins/deskil-dev",
-      "description": "Backlog workflow skills for developing this repository (add, prioritize, decide, implement)"
-    },
-    {
       "name": "solo",
       "source": "./plugins/solo",
       "description": "Solo-development backlog and loop skills for any project (init first)"
