@@ -34,6 +34,10 @@ box-shadow:0 1px 2px #0003}
 .blocked{font-size:.75rem;color:#a40;margin-left:.3rem}
 .card.is-blocked{border-left:4px solid #c60}
 .has-deps{font-size:.75rem;color:#357;margin-left:.3rem}
+.pending-mark{font-size:.75rem;color:#850;background:#fe9;border-radius:3px;padding:0 .3rem;margin-left:.3rem}
+.pending-total{font-size:.75rem;color:#850;background:#fe9;border-radius:3px;padding:0 .3rem;margin-left:.3rem}
+.pending-list ul{margin:.2rem 0;padding-left:1.2rem}
+.filter .on{font-weight:bold}
 .card.flash{outline:2px solid #38f}
 .meta{font-size:.8rem;margin:.5rem 0 0;color:#444}
 .meta ul{margin:.2rem 0;padding-left:1.2rem}
@@ -50,14 +54,23 @@ div.body pre code{background:none;padding:0}
 """
 
 JS = r"""
-function filterPrio(p){
+var prioFilter = '', pendingOnly = false;
+function applyFilters(){
   document.querySelectorAll('.card').forEach(function(c){
-    c.hidden = p !== '' && c.dataset.priority !== p;
+    c.hidden = (prioFilter !== '' && c.dataset.priority !== prioFilter)
+      || (pendingOnly && c.dataset.pending === '0');
   });
 }
-document.querySelectorAll('.filter button').forEach(function(b){
+function filterPrio(p){ prioFilter = p; applyFilters(); }
+function filterPending(){
+  pendingOnly = !pendingOnly;
+  document.getElementById('pending-filter').classList.toggle('on', pendingOnly);
+  applyFilters();
+}
+document.querySelectorAll('.filter button[data-priority]').forEach(function(b){
   b.addEventListener('click', function(){ filterPrio(b.dataset.priority); });
 });
+document.getElementById('pending-filter').addEventListener('click', filterPending);
 
 document.querySelectorAll('a.dep-link').forEach(function(a){
   a.addEventListener('click', function(ev){
@@ -193,7 +206,18 @@ def _meta(item: solo_items.Item, items: list[solo_items.Item]) -> str:
     return f'<div class="meta">{"".join(parts)}</div>' if parts else ""
 
 
-def _card(item: solo_items.Item, items: list[solo_items.Item]) -> str:
+def _pending_list(pending: list[solo_items.Criterion]) -> str:
+    if not pending:
+        return ""
+    rows = "".join(f"<li>{c.index}. {escape(c.text)}</li>" for c in pending)
+    return f'<div class="meta pending-list">unchecked (manual):<ul>{rows}</ul></div>'
+
+
+def _card(
+    item: solo_items.Item,
+    items: list[solo_items.Item],
+    pending: list[solo_items.Criterion],
+) -> str:
     prio = item.priority or "-"
     blockers = solo_items.blocked_by(items, item) if item.status != "done" else []
     cls = "card is-blocked" if blockers else "card"
@@ -202,25 +226,34 @@ def _card(item: solo_items.Item, items: list[solo_items.Item]) -> str:
         ids = ", ".join(escape(b) for b in blockers)
         mark = f'<span class="blocked">blocked by: {ids}</span>'
     deps = '<span class="has-deps">depends</span>' if item.depends else ""
+    if pending:
+        mark += f'<span class="pending-mark">manual: {len(pending)}</span>'
     return (
         f'<details class="{cls}" data-priority="{escape(prio, quote=True)}"'
+        f' data-pending="{len(pending)}"'
         f' id="card-{escape(item.id, quote=True)}">'
         f'<summary><span class="id">{escape(item.id)}</span>'
         f'<span class="prio prio-{escape(prio)}">{escape(prio)}</span>{mark}{deps}'
         f"<br>{escape(item.title)}</summary>"
-        f"{_meta(item, items)}"
+        f"{_meta(item, items)}{_pending_list(pending)}"
         f'<pre class="body">{escape(_body(item))}</pre></details>'
     )
 
 
-def _lane(status: str, items: list[solo_items.Item]) -> str:
+def _lane(
+    status: str,
+    items: list[solo_items.Item],
+    pending: dict[str, list[solo_items.Criterion]],
+) -> str:
     rows = sorted(
         (i for i in items if i.status == status),
         key=lambda i: (i.priority or "~", i.id),
     )
-    cards = "".join(_card(i, items) for i in rows)
+    cards = "".join(_card(i, items, pending.get(i.id, [])) for i in rows)
     if status in COLLAPSED:
-        head = f"<summary><b>{escape(status)}</b> ({len(rows)})</summary>"
+        total = sum(len(pending.get(i.id, [])) for i in rows)
+        badge = f'<span class="pending-total">manual: {total}</span>' if total else ""
+        head = f"<summary><b>{escape(status)}</b> ({len(rows)}){badge}</summary>"
         return (
             f'<section class="lane lane-{status}"><details>{head}{cards}</details>'
             "</section>"
@@ -235,11 +268,15 @@ def render(items: list[solo_items.Item]) -> str:
     buttons = '<button data-priority="">all</button>' + "".join(
         f'<button data-priority="{p}">{p}</button>' for p in (*PRIORITIES, "-")
     )
-    lanes = "".join(_lane(s, items) for s in LANES)
+    pending: dict[str, list[solo_items.Criterion]] = {}
+    for it, c in solo_items.pending_manual(items):
+        pending.setdefault(it.id, []).append(c)
+    lanes = "".join(_lane(s, items, pending) for s in LANES)
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         "<title>solo board</title>"
         f"<style>{CSS}</style></head><body><h1>solo board</h1>"
-        f'<div class="filter">priority: {buttons}</div>'
+        f'<div class="filter">priority: {buttons}'
+        ' <button id="pending-filter" type="button">unchecked (manual)</button></div>'
         f'<div class="board">{lanes}</div><script>{JS}</script></body></html>\n'
     )
