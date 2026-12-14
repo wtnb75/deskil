@@ -246,9 +246,11 @@ deskil solo run <build|test|lint>    # run the command from the config (in its c
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
 deskil solo status                   # changed files: `backlog ...` lines and `other ...` lines, or `clean`
 deskil solo branch <ID>              # cut solo/<ID> (or solo/<ID>-N) from origin's default branch
-deskil solo commit --message-file F  # everything on the item branch as one commit
+deskil solo commit --message-file F [--follow-up]  # everything on the item branch as one commit (--follow-up: one more commit on top, keeps the history)
 deskil solo pr <ID> --title-file F --body-file F   # push the item branch and open its pull request (never merges)
 deskil solo security-signals [--mode loop]   # signals for impl's security review; the last line is run or skip
+deskil solo review-signals [--run ID]   # does the loop run an independent review? the last line is run or skip
+deskil solo diff                     # the whole change of the checked-out branch against origin's default branch
 deskil solo push                     # push the checked-out solo/<ID> branch (checks the name, never forces)
 deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
@@ -282,6 +284,14 @@ Nobody is asked anything. The loop stops, and reports what it merged and what fa
 - `loop.max_consecutive_failures` items failed in a row;
 - the usage limit is low: less than `loop.min_remaining_5h` or `loop.min_remaining_weekly` percent is left, or `gh` or `git` fails.
 
+Between the implementation and the merge, the loop can run an independent review by a subagent that did not write the change
+(the author's own review in `impl` stays). It runs when `deskil solo security-signals` says `run` for the change, or when the change
+has at least `loop.review_min_lines` changed lines (default 200; backlog files are not counted; `review_min_lines` can also be given
+to `loop start`); any other change goes straight to the merge. The reviewer gets only the diff and the item's acceptance
+criteria, and looks at correctness, safety, missing tests, compatibility, reach and whether each acceptance condition is met. The
+implementation worker then adopts or rejects each finding: it fixes the adopted ones in a new commit on the pull request branch, and writes
+the rejected ones in `rejected/<ID>.md`.
+
 `deskil solo merge` checks every condition itself and merges only if all hold: every acceptance condition except `(manual)`
 ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's),
 the pull request has no conflicts, and CI passes. `loop.require_ci` decides how CI is handled: `auto` (default), `always` or `never`.
@@ -299,7 +309,7 @@ A failed item becomes a draft pull request (if it has changes) with the reason a
 (`## Failure record`) and is published to the default branch; `refine` takes it from there. `loop start` refuses to begin when
 the working tree has uncommitted changes. `loop start max_items=3 min_remaining_5h=10` overrides the numeric `[loop]` values
 (`max_items`, `max_open_prs`, `max_consecutive_failures`, `min_remaining_5h`, `min_remaining_weekly`, `ci_appear_timeout`,
-`ci_timeout`) for that run only; they are kept in the run record, used by `loop next` and `merge`, and shown by `loop report`.
+`ci_timeout`, `review_min_lines`) for that run only; they are kept in the run record, used by `loop next` and `merge`, and shown by `loop report`.
 Other keys are rejected. The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
 `<git common dir>/solo/`). At its end the loop runs `deskil solo loop finish`: with a clean tree on an item branch (`solo/<ID>`),
 it detaches at `origin/<default branch>` (this also works in a worktree, where another checkout holds the default branch), so that

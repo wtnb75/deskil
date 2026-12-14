@@ -148,3 +148,55 @@ def test_command_skips_for_a_docs_change(repo, capsys, monkeypatch):
     monkeypatch.chdir(repo.work)
     assert solo.main(["security-signals"]) == 0
     assert capsys.readouterr().out.splitlines()[-1].startswith("skip: ")
+
+
+def commit_all(repo, msg="change"):
+    git(repo.work, "add", "-A")
+    git(repo.work, "commit", "-qm", msg)
+
+
+def lines_file(n):
+    return "".join(f"v{i} = {i}\n" for i in range(n))
+
+
+def test_review_runs_for_a_large_change_and_skips_a_small_one(repo):
+    write(repo, "src/big.py", lines_file(200))
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == 200
+    assert ss.review_report(repo.cfg)[-1].startswith("run: 200 changed lines")
+    write(repo, "src/big.py", lines_file(199))
+    commit_all(repo)
+    assert ss.review_report(repo.cfg)[-1].startswith("skip: 199 changed lines")
+
+
+def test_review_min_lines_is_configurable_and_defaults_to_200(repo):
+    assert repo.cfg.loop["review_min_lines"] == 200
+    write(repo, "src/a.py", lines_file(5))
+    commit_all(repo)
+    assert ss.review_report(repo.cfg)[-1].startswith("skip: ")
+    write(repo, ".solo/config.toml", "[loop]\nreview_min_lines = 5\n")
+    cfg = sc.load_config(repo.work)
+    assert cfg.loop["review_min_lines"] == 5
+    assert ss.review_report(cfg)[-1].startswith("run: 5 changed lines")
+
+
+def test_review_runs_when_the_security_signals_say_run(repo):
+    write(repo, "src/x.py", "import subprocess\n")
+    commit_all(repo)
+    assert ss.review_report(repo.cfg)[-1].startswith("run: security signals")
+
+
+def test_review_min_lines_can_be_overridden_for_one_run_and_is_range_checked(repo):
+    assert sc.parse_loop_overrides(["review_min_lines=50"]) == {"review_min_lines": 50}
+    with pytest.raises(sc.SoloError):
+        sc.parse_loop_overrides(["review_min_lines=-1"])
+
+
+def test_review_commands_print_the_verdict_last_and_the_diff(repo, capsys, monkeypatch):
+    write(repo, "src/a.py", "a = 1\n")
+    commit_all(repo)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["review-signals"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1].startswith("skip: ")
+    assert solo.main(["diff"]) == 0
+    assert "+a = 1" in capsys.readouterr().out

@@ -148,8 +148,12 @@ def _require_item_branch(cfg: Config, item_id: str | None = None) -> tuple[str, 
     return branch, default
 
 
-def squash_commit(cfg: Config, message_file: Path) -> str:
-    """Everything on the item branch (commits and uncommitted changes) as one commit."""
+def squash_commit(cfg: Config, message_file: Path, follow_up: bool = False) -> str:
+    """Everything on the item branch (commits and uncommitted changes) as one commit.
+
+    With `follow_up` the existing commits are kept and the uncommitted changes become one more
+    commit on top (a fix after the pull request was opened can then be pushed without force).
+    """
     message = read_cache_text(cfg, message_file, "message", 20000)
     _branch, default = _require_item_branch(cfg)
     solo_publish.git(cfg.root, "fetch", "origin", check=False)
@@ -179,7 +183,16 @@ def squash_commit(cfg: Config, message_file: Path) -> str:
         raise SoloError(
             "nothing to commit: the branch has no changes against " + base_ref
         )
-    solo_publish.git(cfg.root, "reset", "--soft", base)
+    if follow_up:
+        head_tree = (
+            solo_publish.git(cfg.root, "rev-parse", "HEAD^{tree}")
+            .stdout.decode()
+            .strip()
+        )
+        if tree == head_tree:
+            raise SoloError("nothing to commit: no changes on top of HEAD")
+    else:
+        solo_publish.git(cfg.root, "reset", "--soft", base)
     # the text that was checked is given on stdin: git does not read the path again
     solo_publish.git(cfg.root, "commit", "-F", "-", input=message.encode("utf-8"))
     return solo_publish.git(cfg.root, "rev-parse", "HEAD").stdout.decode().strip()

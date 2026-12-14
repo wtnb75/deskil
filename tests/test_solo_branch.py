@@ -508,3 +508,15 @@ def test_cache_files_must_sit_directly_in_the_cache(repo):
     )
     with pytest.raises(sc.SoloError, match=r"directly in \.solo/cache"):
         sb.squash_commit(repo.cfg, nested)
+
+
+def test_follow_up_commit_keeps_the_history_and_adds_one_commit(repo):
+    work_branch(repo)
+    (repo.work / "src/fix.py").write_text("f = 1\n", encoding="utf-8")
+    before = head_sha(repo.work)
+    sb.squash_commit(repo.cfg, write_message(repo.work), follow_up=True)
+    assert git(repo.work, "rev-parse", "HEAD~1").strip() == before
+    assert git(repo.work, "rev-list", "--count", "origin/main..HEAD").strip() == "2"
+    assert git(repo.work, "status", "--porcelain").strip() == ""
+    with pytest.raises(sc.SoloError, match="nothing to commit"):
+        sb.squash_commit(repo.cfg, write_message(repo.work), follow_up=True)

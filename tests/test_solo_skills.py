@@ -715,11 +715,14 @@ AGENT = ROOT / "plugins" / "solo" / "agents" / "impl-worker.md"
 
 @LOOP
 def test_loop_merged_path(tmp_path):
-    out = path_of("loop", ["started", "next", "pr", "merged", "stop", "no"], tmp_path)
+    out = path_of(
+        "loop", ["started", "next", "pr", "skip", "merged", "stop", "no"], tmp_path
+    )
     assert out == [
         "start",
         "next",
         "implement",
+        "review_check",
         "merge",
         "next",
         "wiki_check",
@@ -741,11 +744,14 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
         "finish",
         "report",
     ]
-    out = path_of("loop", ["started", "next", "pr", "refused", "stop", "no"], tmp_path)
+    out = path_of(
+        "loop", ["started", "next", "pr", "skip", "refused", "stop", "no"], tmp_path
+    )
     assert out == [
         "start",
         "next",
         "implement",
+        "review_check",
         "merge",
         "fail",
         "next",
@@ -753,6 +759,46 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
         "finish",
         "report",
     ]
+
+
+@LOOP
+def test_loop_review_sits_between_implement_and_merge(tmp_path):
+    base = ["started", "next", "pr"]
+    tail = ["merged", "stop", "no"]
+    assert path_of("loop", base + ["run", "clean"] + tail, tmp_path)[2:7] == [
+        "implement",
+        "review_check",
+        "review",
+        "merge",
+        "next",
+    ]
+    out = path_of("loop", base + ["run", "findings", "fixed"] + tail, tmp_path)
+    assert out[2:8] == [
+        "implement",
+        "review_check",
+        "review",
+        "review_fix",
+        "merge",
+        "next",
+    ]
+    out = path_of("loop", base + ["run", "findings", "failed", "stop", "no"], tmp_path)
+    assert out[2:7] == ["implement", "review_check", "review", "review_fix", "fail"]
+
+
+@LOOP
+def test_loop_review_gives_the_reviewer_only_the_diff_and_the_acceptance_criteria():
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    review = " ".join(states["review"]["prompt"].split())
+    assert "Give it only two things: the diff and the acceptance criteria" in review
+    assert "`deskil solo diff`" in review and "## Acceptance" in review
+    assert "Do not give it the decision" in review
+    assert "deskil solo review-signals" in states["review_check"]["prompt"]
+    assert "review_min_lines" in states["review_check"]["prompt"]
+    fix = " ".join(states["review_fix"]["prompt"].split())
+    assert "rejected/<ID>.md" in fix and "Fix the adopted ones" in fix
+    assert "deskil solo commit --follow-up" in fix
 
 
 @LOOP
@@ -764,7 +810,7 @@ def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
 
 @LOOP
 def test_loop_repetition_is_bounded_by_the_run_wide_visit_limit(tmp_path):
-    results = ["started", *["next", "pr", "merged"] * 101]
+    results = ["started", *["next", "pr", "skip", "merged"] * 101]
     out = path_of("loop", results, tmp_path)
     assert out.count("next") == 100 and out[-2:] == ["finish", "report"]
 
@@ -812,6 +858,7 @@ def test_loop_delegates_each_item_to_the_impl_worker():
     delegating = {k: v["delegate"] for k, v in states.items() if v.get("delegate")}
     assert delegating == {
         "implement": "solo:impl-worker",
+        "review_fix": "solo:impl-worker",
         "update_wiki": "solo:wiki-worker",
     }
 
@@ -929,6 +976,9 @@ def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_th
             "fail": ["run_id"],
             "report": ["run_id"],
             "implement": ["merge_only"],
+            "review_check": ["run_id"],
+            "review": ["merge_only"],
+            "review_fix": ["merge_only"],
         }.get(name, [])
         assert step.get("notes", []) == want, name
 
