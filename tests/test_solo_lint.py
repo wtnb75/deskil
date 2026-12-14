@@ -1,5 +1,6 @@
 """`solo lint`: item and config checks."""
 
+import subprocess
 from pathlib import Path
 
 import solo
@@ -157,13 +158,22 @@ def test_this_repositorys_own_backlog_is_clean():
     assert items and solo_lint.lint(root, cfg, items) == []
 
 
+def track(root, *files: str) -> None:
+    """Create the files (with a parent directory) and add them to a fresh git repository."""
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    for f in files:
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text("", encoding="utf-8")
+    subprocess.run(["git", "add", "-A", "--", *files], cwd=root, check=True)
+
+
 def test_glob_that_matches_nothing_is_warned(tmp_path):
     root = project(
         tmp_path,
         {"B-001.md": GOOD},
         config='[security]\nsensitive_paths = ["src/", "nope/*.py"]\n',
     )
-    (root / "src").mkdir()
+    track(root, "src/a.py")
     out = run_lint(root)
     assert len(out) == 1
     assert out[0].startswith(".solo/config.toml: ") and "nope/*.py" in out[0]
@@ -175,11 +185,33 @@ def test_existing_paths_give_no_warning(tmp_path):
         {"B-001.md": GOOD},
         config='[security]\nsensitive_paths = ["src/", "tools/*.py", "a/*/hooks/"]\n',
     )
-    (root / "src").mkdir()
-    (root / "tools").mkdir()
-    (root / "tools" / "x.py").write_text("", encoding="utf-8")
-    (root / "a" / "p" / "hooks").mkdir(parents=True)
+    track(root, "src/a.py", "tools/x.py", "a/p/hooks/h.ts")
     assert run_lint(root) == []
+
+
+def test_lint_uses_matches_glob_not_pathlib_glob(tmp_path):
+    # `*` crosses `/` in matches_glob, so `a/*.ts` hits `a/b/c.ts`; root.glob does not.
+    root = project(
+        tmp_path,
+        {"B-001.md": GOOD},
+        config='[security]\nsensitive_paths = ["a/*.ts"]\n',
+    )
+    track(root, "a/b/c.ts")
+    assert not list(root.glob("a/*.ts"))
+    assert run_lint(root) == []
+
+
+def test_untracked_file_does_not_satisfy_a_glob(tmp_path):
+    root = project(
+        tmp_path,
+        {"B-001.md": GOOD},
+        config='[security]\nsensitive_paths = ["src/"]\n',
+    )
+    track(root, "other.txt")
+    (root / "src").mkdir()
+    (root / "src" / "new.py").write_text("", encoding="utf-8")
+    out = run_lint(root)
+    assert len(out) == 1 and "'src/'" in out[0]
 
 
 def test_bad_glob_is_warned_not_raised(tmp_path):
@@ -188,4 +220,5 @@ def test_bad_glob_is_warned_not_raised(tmp_path):
         {"B-001.md": GOOD},
         config='[security]\nsensitive_paths = ["/etc/passwd", ""]\n',
     )
+    track(root, "x.txt")
     assert len(run_lint(root)) == 2

@@ -249,6 +249,9 @@ class Signals:
     deps: list[str] = field(default_factory=list)
     changed: int = 0
     unknown: str = ""  # why the change could not be read
+    notes: list[str] = field(
+        default_factory=list
+    )  # warnings; they never change the verdict
 
     def verdict(self, mode: str) -> tuple[bool, str]:
         """`(run, reason)`: whether the security review runs."""
@@ -278,6 +281,7 @@ class Signals:
         out += [f"signal 2 (added line): {x}" for x in self.lines]
         out += [f"signal 2 (weak, added line): {x}" for x in self.weak]
         out += [f"signal 3 (dependency): {p}" for p in self.deps]
+        out += [f"note: {n}" for n in self.notes]
         run, reason = self.verdict(mode)
         out.append(f"{'run' if run else 'skip'}: {reason}")
         return out
@@ -322,6 +326,25 @@ def matches_glob(path: str, pattern: str) -> bool:
     )
 
 
+def unmatched_globs(cfg: Config) -> list[str]:
+    """The `sensitive_paths` globs that match no tracked file (`git ls-files`).
+
+    Untracked files do not count. When the tracked files cannot be listed, nothing is reported.
+    """
+    if not cfg.sensitive_paths:
+        return []
+    try:
+        out = solo_publish.git(cfg.root, "ls-files", "-z").stdout
+    except SoloError:
+        return []
+    tracked = [
+        n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n
+    ]
+    return [
+        g for g in cfg.sensitive_paths if not any(matches_glob(t, g) for t in tracked)
+    ]
+
+
 def scan_added(
     path: str,
     number: int,
@@ -361,6 +384,9 @@ def parse_diff(diff: str, signals: Signals, rules: Rules = DEFAULT_RULES) -> Non
 def collect(cfg: Config) -> Signals:
     """Read the change of the working tree against `origin/<default branch>`."""
     signals = Signals()
+    signals.notes = [
+        f"sensitive_paths {g!r} matches no file" for g in unmatched_globs(cfg)
+    ]
     try:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         names = (

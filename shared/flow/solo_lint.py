@@ -6,6 +6,7 @@ import datetime
 import re
 from pathlib import Path
 
+import solo_security
 from solo_config import CONFIG_PATH, Config, config_problems
 from solo_items import (
     ACCEPTANCE_HEADING,
@@ -20,23 +21,14 @@ def config_lint(root: Path) -> list[str]:
     return [f"{CONFIG_PATH.as_posix()}: {m}" for m in config_problems(root)]
 
 
-def _glob_matches(root: Path, pattern: str) -> bool:
-    """Whether a glob (relative to the project root) hits at least one file or directory."""
-    pat = pattern.rstrip("/")
-    if not pat or Path(pat).is_absolute() or ".." in Path(pat).parts:
-        return False
-    try:
-        return next(root.glob(pat), None) is not None
-    except (ValueError, NotImplementedError, OSError):
-        return False
-
-
 def sensitive_paths_lint(root: Path, config: Config) -> list[str]:
-    """A warning for each `[security] sensitive_paths` glob that matches nothing."""
+    """A warning for each `[security] sensitive_paths` glob that matches no tracked file.
+
+    It uses the same check as `security-signals` (`matches_glob` on `git ls-files`).
+    """
     return [
         f"{CONFIG_PATH.as_posix()}: security.sensitive_paths: no file matches {g!r}"
-        for g in config.sensitive_paths
-        if not _glob_matches(root, g)
+        for g in solo_security.unmatched_globs(config)
     ]
 
 
