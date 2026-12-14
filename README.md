@@ -238,7 +238,7 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `refine` | Compare approaches for todo items and make them `ready` with `## Acceptance` criteria (or drop or defer them). |
 | `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
 | `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
-| `full-review` | Review the whole repository (or given paths), keep `docs/security.md` up to date, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
+| `full-review` | Review the whole repository (or given paths) area by area (code, CI and build files, skills and flows, docs, config), keep `docs/security.md` up to date, report what was and was not read, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
 | `loop` | Implement and merge ready items one after another without asking anyone (see [The loop](#the-loop)). |
 | `wiki` | Keep the README short and put the detailed documentation in the project's GitHub wiki (see [The wiki](#the-wiki)). |
 
@@ -277,6 +277,7 @@ deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condi
 deskil solo loop start [key=value ...] | next | fail <ID> --reason T | report   # the loop's run record and decisions
 deskil solo loop finish              # leave the item branch: detach at origin's default branch (clean tree only)
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
+deskil solo areas build [PATH...] | next | done | skip --reason R | check | report   # full-review's review areas (.solo/cache/full-review-areas.toml)
 deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F | diff | push | enabled   # the project's wiki
 ```
 

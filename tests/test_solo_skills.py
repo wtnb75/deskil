@@ -614,18 +614,80 @@ def test_triage_files_new_items_with_solo_new():
 
 
 def test_full_review_paths(tmp_path):
-    assert path_of("full-review", ["found", "approved", "ok"], tmp_path) == [
+    assert path_of(
+        "full-review", ["complete", "found", "approved", "ok"], tmp_path
+    ) == [
         "scope",
         "security_memo",
         "review",
+        "check_areas",
         "dedupe",
         "confirm",
         "create",
         "lint",
         "report",
     ]
-    assert path_of("full-review", ["none"], tmp_path)[-1] == "report_none"
-    assert path_of("full-review", ["found", "cancel"], tmp_path)[-1] == "report_none"
+    assert path_of("full-review", ["complete", "none"], tmp_path)[-1] == "report_none"
+    assert (
+        path_of("full-review", ["complete", "found", "cancel"], tmp_path)[-1]
+        == "report_none"
+    )
+
+
+def test_full_review_reviews_one_area_per_visit_until_none_is_left(tmp_path):
+    out = path_of("full-review", ["left", "left", "complete", "none"], tmp_path)
+    assert out[:2] == ["scope", "security_memo"]
+    assert out.count("review") == 3 and out.count("check_areas") == 3
+    assert out[-2:] == ["dedupe", "report_none"]
+
+
+def test_full_review_dedupe_is_only_reached_through_the_area_check():
+    import tomllib
+
+    states = tomllib.loads(flow_path("full-review").read_text(encoding="utf-8"))[
+        "states"
+    ]
+    into_dedupe = {
+        name
+        for name, st in states.items()
+        if st.get("goto") == "dedupe"
+        or any(c["goto"] == "dedupe" for c in st.get("choices", []))
+    }
+    assert into_dedupe == {"check_areas", "confirm"}
+    assert [c["goto"] for c in states["check_areas"]["choices"]] == [
+        "review",
+        "dedupe",
+    ]
+    assert "deskil solo areas check" in states["check_areas"]["prompt"]
+    assert states["review"]["goto"] == "check_areas"
+    assert states["review"]["max_visits"] >= 100
+
+
+def test_full_review_review_reads_each_area_with_read():
+    import tomllib
+
+    states = tomllib.loads(flow_path("full-review").read_text(encoding="utf-8"))[
+        "states"
+    ]
+    review = states["review"]["prompt"]
+    assert "deskil solo areas next" in review and "`Read`" in review
+    assert "deskil solo areas done" in review
+    assert "deskil solo areas build" in states["scope"]["prompt"]
+    assert "deskil solo areas report" in states["confirm"]["prompt"]
+    assert "unclassified" in states["confirm"]["prompt"]
+
+
+def test_full_review_points_table_covers_every_kind_and_is_referenced():
+    import tomllib
+
+    flow = tomllib.loads(flow_path("full-review").read_text(encoding="utf-8"))
+    points = SKILLS_DIR / "full-review" / "prompts" / "review-points.md"
+    assert flow["notes"]["common"]["points"] == {"file": "prompts/review-points.md"}
+    assert "points" in flow["states"]["scope"]["notes"]
+    assert "points" in flow["states"]["review"]["notes"]
+    text = points.read_text(encoding="utf-8")
+    for kind in ("code", "ci-build", "flow-skill", "docs", "config-data"):
+        assert f"- {kind} (" in text
 
 
 def test_full_review_memo_precedes_review_and_dedupe_follows():
