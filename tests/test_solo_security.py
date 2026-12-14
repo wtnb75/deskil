@@ -4,7 +4,7 @@ import pytest
 import solo
 import solo_config as sc
 import solo_security as ss
-from solo_helpers import git, make_repo
+from solo_helpers import git, make_repo, push_to_main
 
 
 @pytest.fixture
@@ -18,9 +18,15 @@ def write(repo, rel, text):
     p.write_text(text, encoding="utf-8")
 
 
+def set_config(repo, config):
+    # The config is on origin too: a change of it would be a signal of its own.
+    write(repo, ".solo/config.toml", config)
+    push_to_main(repo, {".solo/config.toml": config})
+
+
 def signals(repo, config=""):
     if config:
-        write(repo, ".solo/config.toml", config)
+        set_config(repo, config)
         repo.cfg = sc.load_config(repo.work)
     return ss.collect(repo.cfg)
 
@@ -30,6 +36,23 @@ def test_sensitive_path_is_signal_1(repo):
     s = signals(repo, '[security]\nsensitive_paths = ["src/auth/"]\n')
     assert s.paths == ["src/auth/login.py"]
     assert s.verdict("interactive")[0]
+
+
+@pytest.mark.parametrize(
+    "path", [".solo/config.toml", ".claude/settings.json", ".claude/hooks/x.sh"]
+)
+def test_a_change_of_the_config_or_claude_dir_is_signal_1(repo, path):
+    write(repo, path, "# changed\n")
+    s = signals(repo)
+    assert s.paths == [path]
+    assert s.verdict("interactive")[0]
+
+
+def test_backlog_changes_are_still_left_out(repo):
+    write(repo, "docs/backlog/B-001.md", "changed\n")
+    s = signals(repo)
+    assert s.paths == []
+    assert s.changed == 0
 
 
 def test_no_config_means_no_signal_1(repo):
@@ -170,7 +193,7 @@ def test_command_skips_for_a_docs_change(repo, capsys, monkeypatch):
 
 def test_unmatched_glob_prints_a_note_before_the_verdict(repo, capsys, monkeypatch):
     write(repo, "docs/a.md", "text\n")
-    write(repo, ".solo/config.toml", '[security]\nsensitive_paths = ["nope/*/x/"]\n')
+    set_config(repo, '[security]\nsensitive_paths = ["nope/*/x/"]\n')
     monkeypatch.chdir(repo.work)
     assert solo.main(["security-signals"]) == 0
     lines = capsys.readouterr().out.splitlines()
@@ -227,7 +250,7 @@ def test_review_min_lines_is_configurable_and_defaults_to_200(repo):
     write(repo, "src/a.py", lines_file(5))
     commit_all(repo)
     assert ss.review_report(repo.cfg)[-1].startswith("skip: ")
-    write(repo, ".solo/config.toml", "[loop]\nreview_min_lines = 5\n")
+    set_config(repo, "[loop]\nreview_min_lines = 5\n")
     cfg = sc.load_config(repo.work)
     assert cfg.loop["review_min_lines"] == 5
     assert ss.review_report(cfg)[-1].startswith("run: 5 changed lines")

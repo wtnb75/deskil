@@ -93,12 +93,19 @@ def find_root(start: Path) -> Path:
     raise SoloError("not initialized: run the init skill (no .solo/config.toml found)")
 
 
+def _parse(text: str) -> tuple[dict, list[str]]:
+    try:
+        return tomllib.loads(text), []
+    except tomllib.TOMLDecodeError as exc:
+        return {}, [f"cannot read {CONFIG_PATH}: {exc}"]
+
+
 def _read(root: Path) -> tuple[dict, list[str]]:
     try:
         text = (root / CONFIG_PATH).read_text(encoding="utf-8")
-        return tomllib.loads(text), []
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return {}, [f"cannot read {CONFIG_PATH}: {exc}"]
+    return _parse(text)
 
 
 def _is_str_list(value: object) -> bool:
@@ -238,7 +245,15 @@ def config_problems(root: Path) -> list[str]:
 
 
 def load_config(root: Path) -> Config:
-    raw, problems = _read(root)
+    return _build(root, *_read(root))
+
+
+def load_config_text(root: Path, text: str) -> Config:
+    """The config written in `text` (for example a file of another revision), for the project at `root`."""
+    return _build(root, *_parse(text))
+
+
+def _build(root: Path, raw: dict, problems: list[str]) -> Config:
     problems = problems or _problems(raw)
     if problems:
         raise SoloError("; ".join(problems))
