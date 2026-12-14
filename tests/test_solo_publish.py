@@ -32,6 +32,46 @@ def test_include_rejects_outside_root_git_and_cache(repo, bad):
         sp.allowed_paths(repo.cfg, [bad])
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ".github/workflows/ci.yml",
+        ".github/workflows",
+        ".github/actions/x/action.yml",
+        ".github/actions",
+        ".github",
+        ".claude/settings.json",
+        ".claude",
+        ".",
+    ],
+)
+def test_include_rejects_ci_and_claude_paths(repo, bad):
+    with pytest.raises(sc.SoloError, match="not allowed"):
+        sp.allowed_paths(repo.cfg, [bad])
+
+
+def test_include_allows_other_github_paths(repo):
+    assert ".github/ISSUE_TEMPLATE/a.md" in sp.allowed_paths(
+        repo.cfg, [".github/ISSUE_TEMPLATE/a.md"]
+    )
+
+
+def test_merge_check_uses_the_same_ci_list():
+    import solo_merge
+
+    assert solo_merge.CI_PATH_PREFIXES is sp.CI_PATH_PREFIXES
+    assert sp.CLAUDE_PATH_PREFIX in solo_merge.OWNER_PATHS
+
+
+def test_collect_changes_rejects_wildcard_into_protected_paths(repo):
+    wf = repo.work / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "x.yml").write_text("name: x\n", encoding="utf-8")
+    allowed = sp.allowed_paths(repo.cfg, [".github/*"])
+    with pytest.raises(sc.SoloError, match="protected"):
+        sp.collect_changes(repo.cfg, allowed)
+
+
 def test_collect_changes_add_modify_delete(repo):
     w = repo.work
     (w / "docs/backlog/B-002.md").write_text(ITEM, encoding="utf-8")
