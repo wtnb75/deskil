@@ -2640,6 +2640,42 @@ def status_text(run_id: str, state_dir: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+def show_step(run_id: str, state_dir: Path, cmd: str = "flow") -> str:
+    """Render the current step again, exactly as `next` printed it on entering it.
+
+    The run keeps no copy of its definition, so the definition must be unchanged
+    since the run last advanced (the check `next` makes without --force): the text
+    shown is then the text the run follows. A command the step ran is not run
+    again; its recorded outcome is shown. An ended run gives only `Flow complete.`.
+    """
+    run = load_run(state_dir, run_id)
+    if run.status == "ended":
+        return "Flow complete.\n"
+    path = Path(run.definition)
+    if not path.is_file():
+        raise FlowError(f"definition not found: {path}")
+    defn = load_definition(path)
+    if defn.hash != run.definition_hash:
+        raise FlowError(
+            f"definition changed since the run started: {path}; "
+            "the step text the run follows can no longer be shown"
+        )
+    if run.current not in defn.states:
+        raise FlowError(
+            f"current state '{run.current}' no longer exists in the definition"
+        )
+    visit = run.visits.get(run.current, 1)
+    result = next(
+        (
+            c
+            for c in reversed(run.commands)
+            if c.get("state") == run.current and c.get("visit") == visit
+        ),
+        None,
+    )
+    return render_step(defn, run.current, run.run_id, cmd, result, run.args)
+
+
 def _replay_exceeded(run: Run) -> dict[str, int]:
     """Count on_exceed entries of a run with no recorded counts by replaying its history."""
     path = Path(run.definition)
@@ -3579,6 +3615,13 @@ def _build_parser(prog: str = "flow") -> argparse.ArgumentParser:
 
     p = sub.add_parser("status", parents=[common], help="show where a run is")
     p.add_argument("run_id")
+    p.add_argument(
+        "--show",
+        action="store_true",
+        help="print the current step again as `next` showed it (prompt, notes, "
+        "choices, next command) instead of the status; an ended run gives "
+        "`Flow complete.`; needs the definition unchanged since the run advanced",
+    )
 
     p = sub.add_parser(
         "note",
@@ -3857,6 +3900,8 @@ def main(
             out = runs_text(state_dir)
         elif args.command == "gc":
             out = gc_runs(state_dir, args.older_than, args.done, args.corrupt)
+        elif args.show:
+            out = show_step(args.run_id, state_dir, _default_cmd(cmd))
         else:
             out = status_text(args.run_id, state_dir)
         sys.stdout.write(out)
