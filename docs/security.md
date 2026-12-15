@@ -10,7 +10,8 @@
 
 - CLI の引数: `deskil flow …`、`deskil solo …`（`--arg`、`--include`、`--message-file` など）。AI が組み立てる値を含む。
 - `flow.toml`: 手順、`run` のコマンド、`include` で取り込む部品（`{ file }`）、`--arg` で渡す値の展開。
-- バックログのファイル（`docs/backlog/*.md`）と `.solo/config.toml`: 項目の本文、`## Acceptance`、設定のコマンド。
+- バックログのファイル（`docs/backlog/*.md`）と `.solo/config.toml`: 項目の本文、`## Acceptance`、設定のコマンド、項目の `modules` と `category`、モジュールの `path` とコマンド。
+- `.solo/config.toml` の `[skills]`: スキルのプロンプトの追記（`prompt_append`）や置換（`prompt`）が、AI への指示として使われる（`solo_skills.py`、`deskil.py` の `skill_overlay`）。
 - `gh` の出力: pull request、CI のチェック、コメント、リモートの URL。
 - 環境変数: `FLOW_STATE_DIR`、`SOLO_STATE_DIR`、`SOLO_CACHE_DIR`、`XDG_CACHE_HOME`、`CLAUDE_CONFIG_DIR`（`usage.py` が読むセッションの記録の場所）、`CLAUDE_CODE_SESSION_ID` など。
 - `deskil flow next --force`: 定義のハッシュが変わった実行を、確認を飛ばして続ける。
@@ -35,7 +36,10 @@
 - `.solo/cache/` の読み込み: ディレクトリの直下のファイルだけ、symlink は拒否、秘密らしい文字列（トークン、秘密鍵、URL のパスワード）を含むと拒否する（`solo_config.py`）。
 - マージ: 検査したコミットに固定する。`.github/workflows` などを変更する pull request は、利用者が許可しない限り拒否する（`solo_merge.py`）。
 - マージの検査の設定: 作業ツリーではなく `origin/<デフォルトブランチ>` の `.solo/config.toml` から読む（項目のブランチはチェックアウトされたままなので、PR が自分の検査を弱められないようにする）。PR が `.solo/config.toml` や `.claude/`（hooks を含む）を変更したら、許可の設定なしで拒否する。人が手で merge する（`solo_merge.py`）。
+- 設定の上書き（`[skills]`）の検査: `prompt` で置き換えるときは、ベースのプロンプトの SHA-256（`prompt_base_sha256`）が合わないと拒否または警告する。上書きできるのは `prompt_append`、`prompt`、`prompt_base_sha256`、`max_visits` だけ（`solo_skills.py`）。`.solo/config.toml` の変更はオーナーだけが載せる扱いで、`[commands]` と同じ信頼の境界に置く。
+- モジュールの `path`: 相対パスで `..` を含まないこと（`solo_config.py`）。シンボリックリンクの検査はしない（設定ファイルは信頼する入力）。
 - セキュリティ検査の対象: `.solo/config.toml` と `.claude/` の変更は、バックログとして除外せず、常に sensitive path として扱う（`solo_security.py`）。
+- 既知の弱点（B-168）: `merge` のローカル確認は、項目の `modules` を PR のブランチの項目ファイルから読む。PR が `modules` を別のモジュールに書き換えると、そのモジュールの test / lint だけで済ませられる。モジュールのコマンド自体は、オーナーの設定から来る。
 - 状態の変更は `deskil solo set` / `check` だけで行い、build・test・lint は設定されたコマンドだけを実行する。
 
 ## 守る対象
