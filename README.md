@@ -359,6 +359,7 @@ deskil solo review-signals [--run ID]   # does the loop run an independent revie
 deskil solo diff                     # the whole change of the checked-out branch against origin's default branch
 deskil solo push                     # push the checked-out solo/<ID> branch (checks the name, never forces)
 deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
+deskil solo adopt-run <RUN_ID>       # move a flow run started before .solo/config.toml existed (solo:init) into the solo state directory
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
 deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
 deskil solo loop start [--category C] [key=value ...] | next | fail <ID> --reason T | report   # the loop's run record and decisions

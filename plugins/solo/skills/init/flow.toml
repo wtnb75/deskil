@@ -53,7 +53,8 @@ goto = "propose_config"
 
 [states.write_config]
 prompt = """Write the approved settings to `.solo/config.toml`. Add `.solo/cache/` and `.flow/` to `.gitignore` (the texts that the CLI reads, and the state of the flow runs; create the file if needed, no duplicate lines).
-Then run `deskil solo lint` and fix the config until it prints nothing."""
+Then run `deskil solo lint` and fix the config until it prints nothing.
+Finally, as soon as the config exists, run `deskil solo adopt-run <run id>` once, with the id of this run (shown as `run: ...` in the heading of each step). This run was started before the config existed, so it is in `.flow/runs`; from now on `deskil flow` looks in the solo state directory, and this command moves the run there. Run it before any further `deskil flow next` or `status`. If the config already existed when this run started, the command fails with `run not found`: that is fine, go on."""
 goto = "find_legacy"
 
 [states.find_legacy]
