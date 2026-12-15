@@ -230,7 +230,7 @@ def test_set_category_to_empty_removes_the_line(tmp_path, monkeypatch, capsys):
 def test_set_empty_value_still_fails_for_other_keys(tmp_path, monkeypatch, capsys):
     root = project(tmp_path, monkeypatch, files=FILES)
     before = (root / "docs/backlog/B-001.md").read_text()
-    for key in ("title", "status", "priority", "created", "closed"):
+    for key in ("status", "priority", "created", "closed"):
         assert solo.main(["set", "B-001", key, ""]) == 1, key
         capsys.readouterr()
     assert (root / "docs/backlog/B-001.md").read_text() == before

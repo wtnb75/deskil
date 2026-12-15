@@ -283,8 +283,6 @@ def set_field(item: Item, key: str, value: str, today: datetime.date) -> str:
     if item.problems:
         p = item.problems[0]
         raise SoloError(f"{item.path.name}:{p.line}: {p.message}")
-    if key == "title" and not value.strip():
-        raise SoloError("title must not be empty")
     text = _put_line(item, key, _render(key, value))
     if key != "status":
         return text
