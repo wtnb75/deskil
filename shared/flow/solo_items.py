@@ -283,6 +283,8 @@ def set_field(item: Item, key: str, value: str, today: datetime.date) -> str:
     if item.problems:
         p = item.problems[0]
         raise SoloError(f"{item.path.name}:{p.line}: {p.message}")
+    if key == "title" and not value.strip():
+        raise SoloError("title must not be empty")
     text = _put_line(item, key, _render(key, value))
     if key != "status":
         return text
@@ -290,6 +292,14 @@ def set_field(item: Item, key: str, value: str, today: datetime.date) -> str:
     if value in ("done", "dropped"):
         return _put_line(again, "closed", today.isoformat())
     return _put_line(again, "closed", None)
+
+
+def unset_category(item: Item) -> str:
+    """The file text without the `category` line (the item is uncategorized)."""
+    if item.problems:
+        p = item.problems[0]
+        raise SoloError(f"{item.path.name}:{p.line}: {p.message}")
+    return _put_line(item, "category", None)
 
 
 def parse_depends_arg(value: str, id_prefix: str) -> list[str]:
