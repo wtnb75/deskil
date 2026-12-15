@@ -392,6 +392,15 @@ def cmd_set(args: argparse.Namespace) -> int:
         _write(it.path, _depends_text(it, items, deps))
         print(f"{it.id}: {args.key} set")
         return 0
+    if args.key == "category" and args.value == "":
+        # An empty value removes the category: the item is uncategorized again.
+        if "category" not in it.meta_lines:
+            print(f"{it.id}: no category to remove")
+            return 0
+        text = solo_items.unset_category(it)
+        _write(it.path, text)
+        print(f"{it.id}: category removed")
+        return 0
     if args.key == "category" and args.value not in cfg.categories:
         raise SoloError(
             f"unknown category: {args.value} (declared: {', '.join(cfg.categories)})"

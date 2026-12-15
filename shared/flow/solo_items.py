@@ -292,6 +292,14 @@ def set_field(item: Item, key: str, value: str, today: datetime.date) -> str:
     return _put_line(again, "closed", None)
 
 
+def unset_category(item: Item) -> str:
+    """The file text without the `category` line (the item is uncategorized)."""
+    if item.problems:
+        p = item.problems[0]
+        raise SoloError(f"{item.path.name}:{p.line}: {p.message}")
+    return _put_line(item, "category", None)
+
+
 def parse_depends_arg(value: str, id_prefix: str) -> list[str]:
     """The ids of a comma separated `depends` value; anything else is an error."""
     if value.strip().startswith("["):

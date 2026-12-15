@@ -286,8 +286,8 @@ category = "security"                  # in the front matter of docs/backlog/B-N
   reports any other value. An item without `category` is "uncategorized": it is not an error, and existing items need no change.
 - `list`, `browse`, `board` and `stats` take `--category <name>`. `stats` adds a table with one row per category
   (and an `uncategorized` row) as soon as one item has a category, so the rows add up to the number of items.
-- `deskil solo new --category <name>` and `deskil solo set <ID> category <name>` check the name too. The `idea`,
-  `full-review` and `triage` skills give each new item a category.
+- `deskil solo new --category <name>` and `deskil solo set <ID> category <name>` check the name too. `set <ID> category ""` removes the category.
+  The `idea`, `full-review` and `triage` skills give each new item a category.
 - `deskil solo loop start --category <name>` records the category in the run, and `loop next` then picks only the ready
   items of that category (every other condition is unchanged). A name that is not declared is refused by `loop start`.
   Without `--category` the loop picks from all items, as before.

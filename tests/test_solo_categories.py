@@ -209,6 +209,33 @@ def test_set_category(tmp_path, monkeypatch, capsys):
     assert "unknown category: ghost" in capsys.readouterr().err
 
 
+def test_set_category_to_empty_removes_the_line(tmp_path, monkeypatch, capsys):
+    root = project(tmp_path, monkeypatch, files=FILES)
+    path = root / "docs/backlog/B-001.md"
+    assert solo.main(["set", "B-001", "category", ""]) == 0
+    assert "category" not in path.read_text()
+    assert lint_lines(root) == []
+    capsys.readouterr()
+    assert solo.main(["list", "--category", "security"]) == 0
+    assert ids(capsys) == ["B-003"]
+    assert solo.main(["stats"]) == 0
+    table = rows(capsys)
+    assert table["security"] == ["0", "1", "0", "0", "1"]
+    # B-004 was already uncategorized, B-001 joins it
+    assert table["uncategorized"] == ["1", "1", "0", "0", "2"]
+    # an item without a category line stays valid
+    assert solo.main(["set", "B-004", "category", ""]) == 0
+
+
+def test_set_empty_value_still_fails_for_other_keys(tmp_path, monkeypatch, capsys):
+    root = project(tmp_path, monkeypatch, files=FILES)
+    before = (root / "docs/backlog/B-001.md").read_text()
+    for key in ("status", "priority", "created", "closed"):
+        assert solo.main(["set", "B-001", key, ""]) == 1, key
+        capsys.readouterr()
+    assert (root / "docs/backlog/B-001.md").read_text() == before
+
+
 # --- loop ---
 
 
