@@ -183,8 +183,11 @@ class _LocalChecks:
         out = tail_box[0].decode(errors="replace") if tail_box else ""
         if proc.returncode != 0:
             tail = out.strip().splitlines()[-1:] or [""]
+            where = (
+                "" if cwd == self._wt else f" in {cwd.relative_to(self._wt).as_posix()}"
+            )
             raise MergeRefused(
-                f"{name} failed on the branch (exit {proc.returncode}): {tail[0]}"
+                f"{name} failed on the branch{where} (exit {proc.returncode}): {tail[0]}"
             )
 
 
