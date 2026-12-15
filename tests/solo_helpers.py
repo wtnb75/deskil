@@ -23,12 +23,15 @@ def item_text(
     depends: list[str] | None = None,
     closed: str | None = None,
     body: str = "",
+    modules: list[str] | None = None,
 ) -> str:
     lines = ["+++", f'title = "{title}"', f'status = "{status}"']
     if priority:
         lines.append(f'priority = "{priority}"')
     if depends:
         lines.append("depends = [" + ", ".join(f'"{d}"' for d in depends) + "]")
+    if modules:
+        lines.append("modules = [" + ", ".join(f'"{m}"' for m in modules) + "]")
     lines.append("created = 2026-12-08")
     if closed:
         lines.append(f"closed = {closed}")

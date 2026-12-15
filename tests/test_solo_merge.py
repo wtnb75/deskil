@@ -60,6 +60,7 @@ def setup(
     pr_files=None,
     config="",
     draft=False,
+    modules=None,
 ):
     """A repo whose origin has `solo/B-012` (a pull request) on top of main.
 
@@ -78,7 +79,8 @@ def setup(
         body += "- [ ] (manual) looks right\n"
     closed = "2026-12-13" if status in ("done", "dropped") else None
     (work / "docs/backlog/B-012.md").write_text(
-        item_text(status=status, closed=closed, body=body), encoding="utf-8"
+        item_text(status=status, closed=closed, body=body, modules=modules),
+        encoding="utf-8",
     )
     if workflow and pr_workflow == "deleted":
         (work / ".github/workflows" / workflow_file).unlink()
@@ -649,3 +651,81 @@ def test_read_tail_is_bounded():
 
     data = b"a" * 300000 + b"tail"
     assert solo_proc.read_tail(io.BytesIO(data), 100) == b"a" * 96 + b"tail"
+
+
+MODULE_FILES = {"svc_a/marker": "a\n", "svc_b/marker": "b\n"}
+
+
+def test_module_test_runs_in_the_module_path(tmp_path, fake_gh, clock):
+    # `marker` exists only under svc_a: the command passes only when run there
+    config = (
+        '[commands]\ntest = "exit 1"\n'
+        '[modules.a]\npath = "svc_a"\ntest = "test -f marker"\n'
+    )
+    _repo, cfg = setup(
+        tmp_path, fake_gh, config=config, modules=["a"], pr_files=MODULE_FILES
+    )
+    assert run_merge(cfg, clock) == PR_URL
+
+
+def test_failing_module_lint_is_refused_and_later_commands_do_not_run(
+    tmp_path, fake_gh, clock
+):
+    later = tmp_path / "later"
+    config = (
+        '[modules.a]\npath = "svc_a"\nlint = "exit 1"\n'
+        f'[modules.b]\npath = "svc_b"\nlint = "touch {later}"\n'
+    )
+    repo, cfg = setup(
+        tmp_path, fake_gh, config=config, modules=["a", "b"], pr_files=MODULE_FILES
+    )
+    with pytest.raises(sm.MergeRefused, match="lint failed"):
+        run_merge(cfg, clock)
+    assert not later.exists()
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_an_item_without_modules_runs_the_top_level_command_once(
+    tmp_path, fake_gh, clock
+):
+    count = tmp_path / "count"
+    config = (
+        f'[commands]\ntest = "echo x >> {count}"\n'
+        '[modules.a]\npath = "svc_a"\ntest = "exit 1"\n'
+    )
+    _repo, cfg = setup(tmp_path, fake_gh, config=config, pr_files=MODULE_FILES)
+    assert run_merge(cfg, clock) == PR_URL
+    assert count.read_text().splitlines() == ["x"]
+
+
+def test_a_module_without_the_command_falls_back_to_the_top_level_one(
+    tmp_path, fake_gh, clock
+):
+    count = tmp_path / "count"
+    config = (
+        f'[commands]\ntest = "echo x >> {count}"\n'
+        '[modules.a]\npath = "svc_a"\n'
+        '[modules.b]\npath = "svc_b"\ntest = "test -f marker"\n'
+    )
+    _repo, cfg = setup(
+        tmp_path, fake_gh, config=config, modules=["a", "b"], pr_files=MODULE_FILES
+    )
+    assert run_merge(cfg, clock) == PR_URL
+    assert count.read_text().splitlines() == ["x"]
+
+
+def test_a_module_command_over_its_time_is_refused(tmp_path, fake_gh):
+    config = (
+        "[loop]\nci_timeout = 100000\nlocal_check_timeout = 1\n"
+        '[modules.a]\npath = "svc_a"\ntest = "sleep 60"\n'
+    )
+    _repo, cfg = setup(
+        tmp_path, fake_gh, config=config, modules=["a"], pr_files=MODULE_FILES
+    )
+    fake_gh.on(
+        "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
+    )
+    with pytest.raises(sm.MergeRefused, match="test timed out"):
+        run_merge(cfg, SlowClock())
+    assert merge_calls(fake_gh) == []

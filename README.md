@@ -269,7 +269,6 @@ modules = ["api", "web"]               # in the front matter of docs/backlog/B-N
   Without `--item` it takes the item of the checked-out `solo/<ID>[-N]` branch; `build` is always the top-level one.
 - `deskil solo security-signals [--item ID]` counts the `sensitive_paths` of the modules of the item (relative to the
   module's `path`) together with `[security] sensitive_paths`. Without `--item` it uses the checked-out item branch.
-- Not handled: `deskil solo merge` still runs the top-level `build`, `test` and `lint` only.
 
 Categories: an item can have one category (security, performance, feature, ...) for filtering and counting. Write it in the
 front matter (one key, one value) and, if the default list does not fit, declare the allowed names in `.solo/config.toml`:
@@ -418,7 +417,7 @@ implementation worker then adopts or rejects each finding: it fixes the adopted 
 the rejected ones in `rejected/<ID>.md`.
 
 `deskil solo merge` checks every condition itself and merges only if all hold: every acceptance condition except `(manual)`
-ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's),
+ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's; test and lint use the modules of the item like `deskil solo run`),
 the pull request has no conflicts, and CI passes. `loop.require_ci` decides how CI is handled: `auto` (default), `always` or `never`.
 When the pull request has required checks (branch protection), only those are waited for (`gh pr checks --required`), so a failing
 optional check does not refuse the merge. Without required checks, `auto` waits for all checks when a workflow of the default branch
