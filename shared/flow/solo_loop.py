@@ -449,6 +449,7 @@ def next_item(
             "open-prs", f"{len(prs)} implementation pull request(s) are still open"
         )
     with_pr = {p["item"] for p in prs}
+    avoided = solo_items.open_pr_modules(items, prs)
     candidates = [
         i
         for i in items
@@ -456,6 +457,7 @@ def next_item(
         and not solo_items.blocked_by(items, i)
         and i.id not in run.tried
         and i.id not in with_pr
+        and not solo_items.clashes_with(i, avoided)
         and solo_items.in_module(i, module)
         and solo_items.in_category(i, run.category)
     ]

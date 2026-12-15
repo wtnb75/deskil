@@ -1248,3 +1248,10 @@ def test_impl_documents_that_flow_edits_do_not_reach_the_running_run_and_force_i
     for name in ("SKILL.md", "flow.toml"):
         assert "next run" in texts[name], name
         assert "does not affect the running run" in texts[name], name
+
+
+@IMPL
+def test_impl_pick_avoids_the_modules_of_open_pull_requests():
+    text = (SKILLS_DIR / "impl" / "flow.toml").read_text()
+    assert "deskil solo list --status ready --unblocked --avoid-open-modules" in text
+    assert "never pick an item that the option left out" in text

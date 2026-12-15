@@ -20,6 +20,7 @@ import solo_areas
 import solo_board
 import solo_branch
 import solo_doctor
+import solo_gh
 import solo_gitids
 import solo_items
 import solo_lint
@@ -163,6 +164,11 @@ def cmd_list(args: argparse.Namespace) -> int:
     module = _module_arg(cfg, args)
     category = _category_arg(cfg, args)
     statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
+    avoided = (
+        solo_items.open_pr_modules(items, solo_gh.open_impl_prs(cfg))
+        if getattr(args, "avoid_open_modules", False)
+        else set()
+    )
     rows = []
     for it in items:
         if solo_items.is_archived(it) and not args.archived:
@@ -178,6 +184,8 @@ def cmd_list(args: argparse.Namespace) -> int:
         if not solo_items.in_module(it, module):
             continue
         if not solo_items.in_category(it, category):
+            continue
+        if solo_items.clashes_with(it, avoided):
             continue
         rows.append(it)
     rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
@@ -836,6 +844,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("--status", action="append", choices=STATUSES)
     p.add_argument("--priority", action="append", choices=PRIORITIES)
     p.add_argument("--unblocked", action="store_true", help="hide blocked items")
+    p.add_argument(
+        "--avoid-open-modules",
+        action="store_true",
+        help="hide items of the modules that the items of open implementation pull requests belong to",
+    )
     p.add_argument("--depends-on", metavar="ID", help="items that depend on ID")
     p.add_argument("--all", action="store_true", help="include done and dropped")
     p.add_argument(

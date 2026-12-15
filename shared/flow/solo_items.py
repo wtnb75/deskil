@@ -199,6 +199,17 @@ def in_module(item: Item, module: str | None) -> bool:
     return module is None or module in item.modules
 
 
+def open_pr_modules(items: list[Item], prs: list[dict]) -> set[str]:
+    """The modules of the items of the open implementation pull requests (`prs` as `open_impl_prs` lists them)."""
+    by_id = {i.id: i for i in items}
+    return {m for pr in prs if pr["item"] in by_id for m in by_id[pr["item"]].modules}
+
+
+def clashes_with(item: Item, avoided: set[str]) -> bool:
+    """Whether the item belongs to one of the `avoided` modules (an item without modules never does)."""
+    return any(m in avoided for m in item.modules)
+
+
 def in_category(item: Item, category: str | None) -> bool:
     """Whether the item has `category` (every item when no category is given)."""
     return category is None or item.category == category
