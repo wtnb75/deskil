@@ -1,5 +1,6 @@
 """`[modules.<name>]` and the `modules` key of an item."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -358,3 +359,96 @@ def test_existing_config_without_modules_still_loads(tmp_path):
     (tmp_path / ".solo" / "config.toml").write_text("", encoding="utf-8")
     assert sc.load_config(tmp_path).modules == {}
     assert Path(tmp_path).exists()
+
+
+# --- avoiding the modules of open implementation pull requests ---
+
+PR_B900 = json.dumps(
+    [{"number": 9, "headRefName": "solo/B-900", "isDraft": False, "url": "u"}]
+)
+
+
+def avoid_files(pr_modules):
+    return {
+        "B-001": item("ready", "P2", "api only", modules=["api"]),
+        "B-002": item("ready", "P1", "web only", modules=["web"]),
+        "B-003": item("ready", "P3", "both", modules=["api", "web"]),
+        "B-004": item("ready", "P2", "none"),
+        "B-900": item("ready", "P2", "pr item", modules=pr_modules),
+    }
+
+
+def avoid_list(capsys, flag=True):
+    args = ["list", "--status", "ready"] + (["--avoid-open-modules"] if flag else [])
+    assert solo.main(args) == 0
+    return ids(capsys)
+
+
+def test_avoid_open_modules_drops_items_of_the_module_of_an_open_pr(
+    tmp_path, monkeypatch, capsys, fake_gh
+):
+    project(tmp_path, monkeypatch, files=avoid_files(["api"]))
+    fake_gh.on("pr list", stdout=PR_B900)
+    # B-001 and B-003 touch api; B-900 itself is api too; web-only and module-less stay
+    assert avoid_list(capsys) == ["B-002", "B-004"]
+
+
+def test_avoid_open_modules_drops_every_module_of_a_multi_module_pr(
+    tmp_path, monkeypatch, capsys, fake_gh
+):
+    project(tmp_path, monkeypatch, files=avoid_files(["api", "web"]))
+    fake_gh.on("pr list", stdout=PR_B900)
+    assert avoid_list(capsys) == ["B-004"]
+
+
+def test_avoid_open_modules_keeps_all_when_the_pr_item_has_no_modules(
+    tmp_path, monkeypatch, capsys, fake_gh
+):
+    project(tmp_path, monkeypatch, files=avoid_files(None))
+    fake_gh.on("pr list", stdout=PR_B900)
+    assert set(avoid_list(capsys)) == {"B-001", "B-002", "B-003", "B-004", "B-900"}
+
+
+def test_avoid_open_modules_changes_nothing_without_open_prs(
+    tmp_path, monkeypatch, capsys, fake_gh
+):
+    project(tmp_path, monkeypatch, files=avoid_files(["api"]))
+    fake_gh.on("pr list", stdout="[]")
+    assert avoid_list(capsys) == avoid_list(capsys, flag=False)
+
+
+def test_loop_next_avoids_the_modules_of_open_prs(tmp_path, monkeypatch, fake_gh):
+    repo = make_repo(tmp_path)
+    monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    monkeypatch.setenv("SOLO_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S1")
+    config = '[modules.api]\npath = "src"\n[modules.web]\npath = "web"\n'
+
+    def with_modules(text, mods):
+        return text.replace(
+            'priority = "P2"',
+            'priority = "P2"\nmodules = [' + ", ".join(f'"{m}"' for m in mods) + "]",
+        )
+
+    push_to_main(
+        repo,
+        {
+            ".solo/config.toml": config,
+            "docs/backlog/B-010.md": with_modules(ready(), ["api"]),
+            "docs/backlog/B-011.md": with_modules(ready(), ["web"]),
+            "docs/backlog/B-012.md": with_modules(ready(), ["api"]),
+        },
+    )
+    cfg = cfg_with(repo.work, config)
+    settle(repo.work)
+    fake_gh.on(
+        "pr list",
+        stdout=json.dumps(
+            [{"number": 5, "headRefName": "solo/B-010", "isDraft": True, "url": "u"}]
+        ),
+    )
+    run = sl.start_run(cfg, NOW)
+    # B-010 has the PR; B-012 shares its module api: only B-011 is left
+    assert sl.next_item(cfg, run, 1000.0, warn=lambda m: None) == ("B-011", "")
+    out = sl.next_item(cfg, run, 1000.0, warn=lambda m: None)
+    assert out[0] is None and out[1].startswith("no-ready")
