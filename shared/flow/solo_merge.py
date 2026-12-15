@@ -26,6 +26,7 @@ from solo_config import (
     Config,
     SoloError,
     build_argv,
+    check_runs,
     load_config_text,
     with_loop_overrides,
 )
@@ -68,7 +69,8 @@ def _find_pr(cfg: Config, item_id: str) -> dict:
     return max(mine, key=lambda p: int(p["number"]))
 
 
-def _check_item(cfg: Config, wt: Path, item_id: str) -> None:
+def _check_item(cfg: Config, wt: Path, item_id: str) -> list[str]:
+    """Check the item on the branch; return its modules."""
     rel = cfg.backlog_dir.relative_to(cfg.root).as_posix()
     path = wt / rel / f"{item_id}.md"
     if not path.is_file():
@@ -86,6 +88,7 @@ def _check_item(cfg: Config, wt: Path, item_id: str) -> None:
         raise MergeRefused(
             f"acceptance condition(s) {numbers} of {item_id} are not marked"
         )
+    return item.modules
 
 
 class _LocalChecks:
@@ -94,10 +97,11 @@ class _LocalChecks:
     The first failure is kept in `error`. `stop` ends a running command (and its children) early.
     """
 
-    def __init__(self, cfg: Config, wt: Path) -> None:
+    def __init__(self, cfg: Config, wt: Path, modules: list[str]) -> None:
         # The checks come from the loop owner's config, not the branch's: a pull request
         # cannot weaken them. They run in the branch's tree.
         self._wt = wt
+        self._modules = modules
         self._cfg = dataclasses.replace(
             cfg, root=wt, backlog_dir=wt / cfg.backlog_dir.relative_to(cfg.root)
         )
@@ -125,22 +129,24 @@ class _LocalChecks:
 
     def _run(self) -> None:
         try:
-            for name in ("build", "test", "lint"):
-                argv = build_argv(self._cfg, name)
-                if argv is None:
-                    continue
-                self._run_one(name, argv)
+            argv = build_argv(self._cfg, "build")
+            if argv is not None:
+                self._run_one("build", argv, self._wt)
+            # The same rule as `solo run`: the modules of the item, else the top-level command.
+            for name in ("test", "lint"):
+                for argv, cwd in check_runs(self._cfg, name, self._modules):
+                    self._run_one(name, argv, cwd)
         except MergeRefused as exc:
             self.error = exc
 
-    def _run_one(self, name: str, argv: list[str]) -> None:
+    def _run_one(self, name: str, argv: list[str], cwd: Path) -> None:
         with self._lock:
             if self._stopped.is_set():
                 return
             try:
                 proc = subprocess.Popen(
                     argv,
-                    cwd=self._wt,
+                    cwd=cwd,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     stdin=subprocess.DEVNULL,
@@ -177,8 +183,11 @@ class _LocalChecks:
         out = tail_box[0].decode(errors="replace") if tail_box else ""
         if proc.returncode != 0:
             tail = out.strip().splitlines()[-1:] or [""]
+            where = (
+                "" if cwd == self._wt else f" in {cwd.relative_to(self._wt).as_posix()}"
+            )
             raise MergeRefused(
-                f"{name} failed on the branch (exit {proc.returncode}): {tail[0]}"
+                f"{name} failed on the branch{where} (exit {proc.returncode}): {tail[0]}"
             )
 
 
@@ -187,6 +196,7 @@ def _check_ci_and_commands(
     wt: Path,
     base: str,
     number: int,
+    modules: list[str],
     sleep: Callable[[float], None],
     now: Callable[[], float],
 ) -> None:
@@ -195,7 +205,7 @@ def _check_ci_and_commands(
     The first failure refuses at once and stops the other side. When both fail at the same
     moment the local failure is reported.
     """
-    local = _LocalChecks(cfg, wt)
+    local = _LocalChecks(cfg, wt, modules)
 
     def watch(seconds: float) -> None:
         # Looked at before and after each wait of the CI poll, so a local failure ends it.
@@ -460,9 +470,9 @@ def _merge(
     try:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         _check_workflows_untouched(cfg, base, sha)
-        _check_item(cfg, wt, item_id)
+        modules = _check_item(cfg, wt, item_id)
         _check_mergeable(cfg, int(pr["number"]), sleep)
-        _check_ci_and_commands(cfg, wt, base, int(pr["number"]), sleep, now)
+        _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
     finally:
         solo_publish.cleanup(cfg, wt)
     method = str(cfg.loop.get("merge_method", "squash"))

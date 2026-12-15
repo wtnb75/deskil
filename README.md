@@ -269,7 +269,6 @@ modules = ["api", "web"]               # in the front matter of docs/backlog/B-N
   Without `--item` it takes the item of the checked-out `solo/<ID>[-N]` branch; `build` is always the top-level one.
 - `deskil solo security-signals [--item ID]` counts the `sensitive_paths` of the modules of the item (relative to the
   module's `path`) together with `[security] sensitive_paths`. Without `--item` it uses the checked-out item branch.
-- Not handled: `deskil solo merge` still runs the top-level `build`, `test` and `lint` only.
 
 Categories: an item can have one category (security, performance, feature, ...) for filtering and counting. Write it in the
 front matter (one key, one value) and, if the default list does not fit, declare the allowed names in `.solo/config.toml`:
@@ -418,7 +417,8 @@ implementation worker then adopts or rejects each finding: it fixes the adopted 
 the rejected ones in `rejected/<ID>.md`.
 
 `deskil solo merge` checks every condition itself and merges only if all hold: every acceptance condition except `(manual)`
-ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's),
+ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's;
+test and lint use the modules of the item like `deskil solo run`),
 the pull request has no conflicts, and CI passes. `loop.require_ci` decides how CI is handled: `auto` (default), `always` or `never`.
 When the pull request has required checks (branch protection), only those are waited for (`gh pr checks --required`), so a failing
 optional check does not refuse the merge. Without required checks, `auto` waits for all checks when a workflow of the default branch
@@ -426,7 +426,7 @@ runs on `pull_request`, `always` waits for all checks anyway, and `never` does n
 The wait is `loop.ci_appear_timeout` seconds (default 120) for the first check to appear, `loop.ci_timeout` seconds (default 1800) to finish.
 CI that reports only through the status API is not read yet.
 Each local build / test / lint command of the merge may run `loop.local_check_timeout` seconds (default 1800); a command that runs over
-is killed with its children and the merge is refused. Only the end of its output is kept. The `git` and `gh` calls of the loop and merge
+is killed with its children and the merge is refused. With several modules there is one test and one lint command per module, so the total time can be several times this limit. Only the end of its output is kept. The `git` and `gh` calls of the loop and merge
 code have no terminal input and a limit of `loop.git_timeout` seconds (default 120; `push`, `fetch`, `clone`, `pull` and `ls-remote` get five times that).
 A pull request that changes `.github/workflows/` or `.github/actions/` is refused unless `loop.allow_workflow_changes = true`.
 The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance
