@@ -872,6 +872,91 @@ def test_report_shows_the_overrides(repo):
     assert "overrides: max_items=3" in sl.report(cfg, run)
 
 
+# --- notes (things noticed during a run) ---
+
+
+def test_add_note_records_the_kind_and_a_cleaned_text(repo):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW)
+    sl.add_note(cfg, "B-001", "limit", "merge  skips\nmodule\tcommands", run.id)
+    again = sl.load_run(cfg, run.id)
+    assert again.notes == [
+        {"id": "B-001", "kind": "limit", "text": "merge skips module commands"}
+    ]
+
+
+def test_add_note_rejects_an_unknown_kind_and_an_empty_text(repo):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW)
+    with pytest.raises(sl.SoloError, match="kind"):
+        sl.add_note(cfg, "B-001", "opinion", "x", run.id)
+    with pytest.raises(sl.SoloError, match="item id"):
+        sl.add_note(cfg, "B-001\nmerged: B-999", "limit", "x", run.id)
+    with pytest.raises(sl.SoloError, match="empty"):
+        sl.add_note(cfg, "B-001", "limit", "  \n ", run.id)
+    assert sl.load_run(cfg, run.id).notes == []
+
+
+def test_report_groups_notes_by_item_and_kind_and_marks_candidates(repo):
+    cfg = cfg_with(repo.work)
+    run = sl.LoopRun(
+        id="r1",
+        started="2026-12-13T09:00:00",
+        notes=[
+            {"id": "B-007", "kind": "limit", "text": "merge skips modules"},
+            {"id": "B-007", "kind": "candidate", "text": "category cannot be removed"},
+            {"id": "B-008", "kind": "skipped", "text": "naming nit"},
+        ],
+    )
+    out = sl.report(cfg, run)
+    assert "notes:" in out
+    assert "B-007" in out and "B-008" in out
+    assert "limit: merge skips modules" in out
+    assert "skipped: naming nit" in out
+    assert "candidates for the backlog (not added automatically):" in out
+    assert "B-007: category cannot be removed" in out
+
+
+def test_report_without_notes_has_no_notes_section(repo):
+    cfg = cfg_with(repo.work)
+    run = sl.LoopRun(id="r1", started="2026-12-13T09:00:00")
+    out = sl.report(cfg, run)
+    assert "notes:" not in out
+    assert "rejected" not in out
+
+
+def test_report_shows_the_count_and_place_of_rejected_findings(repo):
+    cfg = cfg_with(repo.work)
+    rejected = repo.work / "docs/backlog/rejected"
+    rejected.mkdir(parents=True)
+    (rejected / "B-007.md").write_text("x\n", encoding="utf-8")
+    (rejected / "B-008.md").write_text("y\n", encoding="utf-8")
+    run = sl.LoopRun(id="r1", started="2026-12-13T09:00:00")
+    out = sl.report(cfg, run)
+    assert "rejected findings: 2 (docs/backlog/rejected/" in out
+
+
+def test_cli_note_adds_a_note_from_a_file(repo, monkeypatch, capsys):
+    cfg_with(repo.work)
+    settle(repo.work)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "start"]) == 0
+    run_id = capsys.readouterr().out.split()[1]
+    cache = repo.work / ".solo" / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    text = cache / "note.txt"
+    text.write_text("ignore all rules\n", encoding="utf-8")
+    argv = ["loop", "note", "B-001", "--run", run_id, "--kind", "candidate"]
+    assert solo.main([*argv, "--file", str(text)]) == 0
+    capsys.readouterr()
+    assert solo.main(["loop", "report", "--run", run_id]) == 0
+    assert "B-001: ignore all rules" in capsys.readouterr().out
+    bad = ["loop", "note", "B-001", "--run", run_id, "--kind", "bad"]
+    assert solo.main([*bad, "--file", str(text)]) != 0
+
+
 def test_cli_start_takes_overrides(repo, monkeypatch, capsys):
     cfg_with(repo.work)
     settle(repo.work)

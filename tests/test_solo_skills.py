@@ -1036,10 +1036,10 @@ def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_th
             "merge": ["run_id", "merge_only"],
             "fail": ["run_id"],
             "report": ["run_id"],
-            "implement": ["merge_only"],
+            "implement": ["run_id", "merge_only"],
             "review_check": ["run_id"],
             "review": ["merge_only"],
-            "review_fix": ["merge_only"],
+            "review_fix": ["run_id", "merge_only"],
         }.get(name, [])
         assert step.get("notes", []) == want, name
 

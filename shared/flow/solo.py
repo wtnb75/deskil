@@ -689,6 +689,11 @@ def cmd_loop(args: argparse.Namespace) -> int:
             solo_loop.fail_item(cfg, args.id, reason, args.run, datetime.datetime.now())
         )
         return 0
+    if args.loop_command == "note":
+        text = solo_loop.read_note_file(cfg, Path(args.file))
+        solo_loop.add_note(cfg, args.id, args.kind, text, args.run)
+        print(f"noted {args.id} ({args.kind})")
+        return 0
     if args.loop_command == "report":
         print(solo_loop.report(cfg, solo_loop.load_run(cfg, args.run)))
         return 0
@@ -1011,6 +1016,15 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     why.add_argument("--reason", help="the reason, as text (not for text from an AI)")
     why.add_argument(
         "--reason-file", metavar="PATH", help="read the reason from a file"
+    )
+    q.add_argument("--run", metavar="ID", help="default: the latest run")
+    q = lsub.add_parser(
+        "note", help="record something noticed while working on an item"
+    )
+    q.add_argument("id")
+    q.add_argument("--kind", required=True, choices=solo_loop.NOTE_KINDS)
+    q.add_argument(
+        "--file", required=True, metavar="PATH", help="read the note text from a file"
     )
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     q = lsub.add_parser("report", help="print what a run did")

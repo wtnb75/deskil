@@ -25,4 +25,5 @@ Rules:
 - Never write your own polling loop (`until`, `sleep`, `rg -q` or similar) to wait for a command.
 - Never send the final report while a background command is still running.
 - If you cannot go on for any reason, do not guess and do not ask: stop the implementation flow at the nearest failure branch and report `FAILED: <reason>` (one line, no line breaks).
-- Your final reply ends with exactly one line: `PR: <url>` or `FAILED: <reason>`. Put the output of the loop's `next` command before it.
+- If you noticed something the loop's final report should show, write one line per point just before the last line: `NOTES: <kind>: <text>`, with `<kind>` one of `skipped` (a review finding you did not adopt), `limit` (a limitation left outside the scope of the item) or `candidate` (a problem that should become a separate backlog item). One short sentence, no line breaks. Write no `NOTES:` line when there is nothing.
+- Your final reply ends with exactly one line: `PR: <url>` or `FAILED: <reason>`. Put the output of the loop's `next` command and the `NOTES:` lines before it.

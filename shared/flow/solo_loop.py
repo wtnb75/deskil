@@ -52,6 +52,9 @@ class LoopRun:
         None  # the session's estimated cost when the run started
     )
     category: str | None = None  # `loop start --category`: only items of it are picked
+    notes: list[dict] = field(
+        default_factory=list
+    )  # {"id", "kind", "text"}: things noticed during the run (see NOTE_KINDS)
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -237,6 +240,14 @@ def report(cfg: Config, run: LoopRun) -> str:
     else:
         lines.append("failed: none")
     lines.append(f"stopped: {run.stop}" if run.stop else "stopped: not yet")
+    lines += _notes_lines(run)
+    rejected = cfg.backlog_dir / "rejected"
+    count = len(list(rejected.glob("*.md"))) if rejected.is_dir() else 0
+    if count:
+        lines.append(
+            f"rejected findings: {count} "
+            f"({rejected.relative_to(cfg.root).as_posix()}/; see the triage skill)"
+        )
     try:
         items = origin_items(cfg)
     except SoloError:
@@ -587,6 +598,50 @@ def clean_reason(text: str) -> str:
 
 def read_reason_file(cfg: Config, path: Path) -> str:
     return clean_reason(read_cache_text(cfg, path, "reason", 20000))
+
+
+# --- loop note ---
+
+NOTE_KINDS = ("skipped", "limit", "candidate")
+
+
+def read_note_file(cfg: Config, path: Path) -> str:
+    return read_cache_text(cfg, path, "note", 20000)
+
+
+def add_note(
+    cfg: Config, item_id: str, kind: str, text: str, run_id: str | None
+) -> None:
+    """Record something noticed while working on an item. The text is data (it came from a
+    sub-agent): it is cut to one short line and only ever printed by `report`."""
+    if kind not in NOTE_KINDS:
+        raise SoloError(
+            f"unknown note kind: {kind} (use one of {', '.join(NOTE_KINDS)})"
+        )
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", item_id):
+        raise SoloError(f"not an item id: {item_id!r}")
+    cleaned = clean_reason(text)
+    if not cleaned:
+        raise SoloError("the note is empty")
+    run = load_run(cfg, run_id)
+    run.notes.append({"id": item_id, "kind": kind, "text": cleaned})
+    save_run(cfg, run)
+
+
+def _notes_lines(run: LoopRun) -> list[str]:
+    if not run.notes:
+        return []
+    lines = ["notes:"]
+    for item_id in dict.fromkeys(n["id"] for n in run.notes):
+        lines.append(f"  {item_id}:")
+        lines += [
+            f"    {n['kind']}: {n['text']}" for n in run.notes if n["id"] == item_id
+        ]
+    candidates = [n for n in run.notes if n["kind"] == "candidate"]
+    if candidates:
+        lines.append("candidates for the backlog (not added automatically):")
+        lines += [f"  {n['id']}: {n['text']}" for n in candidates]
+    return lines
 
 
 def fail_item(
