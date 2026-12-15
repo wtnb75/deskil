@@ -572,6 +572,44 @@ def cmd_prs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _flow_runs_dir(cfg: Config) -> Path:
+    """Where `deskil flow` keeps its runs before the project has `.solo/config.toml`."""
+    res = solo_publish.git(cfg.root, "rev-parse", "--show-toplevel", check=False)
+    top = res.stdout.decode().strip()
+    return Path(top if res.returncode == 0 and top else cfg.root) / ".flow" / "runs"
+
+
+def adopt_run(cfg: Config, run_id: str) -> Path:
+    """Move a flow run from `.flow/runs` to the solo state directory; return the new place.
+
+    `solo:init` starts its run before `.solo/config.toml` exists, so the run is in `.flow/runs`;
+    once the config is written, `deskil flow` looks in the solo state directory instead.
+    Nothing is overwritten: if the run is missing or the destination has it, nothing moves.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", run_id) or ".." in run_id:
+        raise SoloError(f"not a valid run id: {run_id}")
+    source = _flow_runs_dir(cfg)
+    dest = solo_loop.state_dir(cfg)
+    record = f"{run_id}.json"
+    if not (source / record).is_file():
+        raise SoloError(f"run not found: {run_id} (looked in {source})")
+    names = [n for n in (record, run_id) if (source / n).exists()]
+    for name in names:
+        if (dest / name).exists():
+            raise SoloError(f"already exists: {dest / name}")
+    dest.mkdir(parents=True, exist_ok=True)
+    # The output directory first, the record last: the record is what makes the run findable.
+    for name in sorted(names, key=lambda n: n == record):
+        shutil.move(str(source / name), str(dest / name))
+    (source / f"{run_id}.lock").unlink(missing_ok=True)
+    return dest
+
+
+def cmd_adopt_run(args: argparse.Namespace) -> int:
+    print(f"adopted: {args.run_id} -> {adopt_run(_config(), args.run_id)}")
+    return 0
+
+
 def cmd_rejected(args: argparse.Namespace) -> int:
     removed = solo_branch.remove_rejected(_config(), args.ids)
     print("removed: " + ", ".join(removed))
@@ -629,6 +667,7 @@ COMMANDS.update(
         "pr": cmd_pr,
         "prs": cmd_prs,
         "rejected": cmd_rejected,
+        "adopt-run": cmd_adopt_run,
     }
 )
 
@@ -956,6 +995,16 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     p.add_argument("id")
     p.add_argument("--close", type=int, metavar="N")
+    p = sub.add_parser(
+        "adopt-run",
+        help="move a flow run from .flow/runs to the solo state directory",
+        description=(
+            "Move a flow run that was started before `.solo/config.toml` existed "
+            "(`solo:init`) from `.flow/runs` to the solo state directory, where "
+            "`deskil flow` looks once the config is written. Nothing is overwritten."
+        ),
+    )
+    p.add_argument("run_id")
     p = sub.add_parser("rejected", help="the rejected review findings")
     rsub = p.add_subparsers(dest="rejected_command", metavar="<command>", required=True)
     q = rsub.add_parser("remove", help="remove processed rejected/<ID>.md files")
