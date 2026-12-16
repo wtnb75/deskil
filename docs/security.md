@@ -12,6 +12,7 @@
 - `flow.toml`: 手順、`run` のコマンド、`include` で取り込む部品（`{ file }`）、`--arg` で渡す値の展開。
 - バックログのファイル（`docs/backlog/*.md`）と `.solo/config.toml`: 項目の本文、`## Acceptance`、設定のコマンド、項目の `modules` と `category`、モジュールの `path` とコマンド。
 - `.solo/config.toml` の `[skills]`: スキルのプロンプトの追記（`prompt_append`）や置換（`prompt`）が、AI への指示として使われる（`solo_skills.py`、`deskil.py` の `skill_overlay`）。
+- スキルと agents（実行の入口）: `plugins/*/skills/*/flow.toml` の `run` はエンジンがオーナーのマシンで実行する。`SKILL.md` の `allowed-tools` と `prompts/*.md`、`plugins/*/agents/*.md` は AI への指示と権限を決める。拡張子が `.md` でもドキュメントではないので、このリポジトリでは `sensitive_paths` に入れる。
 - `gh` の出力: pull request、CI のチェック、コメント、リモートの URL。
 - 環境変数: `FLOW_STATE_DIR`、`SOLO_STATE_DIR`、`SOLO_CACHE_DIR`、`XDG_CACHE_HOME`、`CLAUDE_CONFIG_DIR`（`usage.py` が読むセッションの記録の場所）、`CLAUDE_CODE_SESSION_ID` など。
 - `deskil flow next --force`: 定義のハッシュが変わった実行を、確認を飛ばして続ける。

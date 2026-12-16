@@ -1,10 +1,15 @@
 """`solo security-signals`: the signals that decide whether the security review runs."""
 
+import json
+from pathlib import Path
+
 import pytest
 import solo
 import solo_config as sc
 import solo_security as ss
 from solo_helpers import git, make_repo, push_to_main, stage_exact_path
+
+ROOT = Path(__file__).resolve().parents[1]  # this repository
 
 
 @pytest.fixture
@@ -183,6 +188,32 @@ def test_wildcard_directory_change_runs_the_review(repo):
     s = signals(repo, '[security]\nsensitive_paths = ["plugins/*/hooks/"]\n')
     assert s.paths == ["plugins/solo/hooks/register.ts"]
     assert s.verdict("loop")[0] is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "plugins/solo/skills/impl/flow.toml",
+        "plugins/solo/skills/impl/SKILL.md",
+        "plugins/solo/agents/impl-worker.md",
+        "plugins/solo/hooks/register.ts",
+        "shared/flow/solo_merge.py",
+        "Taskfile.yml",
+        "pyproject.toml",
+        ".github/workflows/ci.yml",
+    ],
+)
+def test_this_repository_marks_entry_points_as_sensitive(path):
+    globs = sc.load_config(ROOT).sensitive_paths
+    assert any(ss.matches_glob(path, g) for g in globs)
+
+
+def test_a_skill_only_change_runs_with_this_repository_config(repo):
+    globs = sc.load_config(ROOT).sensitive_paths
+    write(repo, "plugins/solo/skills/impl/SKILL.md", "text\n")
+    s = signals(repo, f"[security]\nsensitive_paths = {json.dumps(globs)}\n")
+    assert s.paths == ["plugins/solo/skills/impl/SKILL.md"]
+    assert s.report("interactive")[-1].startswith("run: ")
 
 
 def test_command_prints_the_verdict_last(repo, capsys, monkeypatch):

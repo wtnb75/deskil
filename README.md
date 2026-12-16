@@ -208,9 +208,11 @@ test and lint; an optional container) and migrates an existing backlog into one 
 `docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
 `## Acceptance`).
 
-Sensitive paths: `[security] sensitive_paths = ["shared/flow/", "plugins/*/hooks/"]` in `.solo/config.toml` lists globs (relative
+Sensitive paths: `[security] sensitive_paths = ["shared/flow/", "plugins/*/hooks/", "plugins/*/skills/", "plugins/*/agents/"]` in `.solo/config.toml` lists globs (relative
 to the project root; a trailing `/` means a directory) of the places where a change needs a security review. An unset key is an
-empty list. A glob that matches no tracked file (`git ls-files`; untracked files do not count) is reported by
+empty list. Skills and agents are entry points of execution (a flow's `run` commands execute on the owner's machine, and
+`SKILL.md`, prompts and agent files set the AI's instructions and permissions), so list them: otherwise a change of only
+their `.md` files counts as a documentation change and gets no security review. A glob that matches no tracked file (`git ls-files`; untracked files do not count) is reported by
 `deskil solo lint` as a warning and by `deskil solo security-signals` as a line starting with `note:` before the final
 `run:`/`skip:` line, so that a typo does not silently disable it. A `note:` is only a warning: it never changes the verdict
 or stops anything. The attack surface of this repository is described in `docs/security.md`.
