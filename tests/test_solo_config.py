@@ -83,3 +83,23 @@ def test_sensitive_paths_are_read(tmp_path):
 def test_sensitive_paths_must_be_a_list_of_strings(tmp_path):
     write_config(tmp_path, "[security]\nsensitive_paths = [1]\n")
     assert any("sensitive_paths" in p for p in sc.config_problems(tmp_path))
+
+
+def test_protected_paths_default_is_empty(tmp_path):
+    write_config(tmp_path, "")
+    assert sc.load_config(tmp_path).protected_paths == []
+
+
+def test_protected_paths_are_read(tmp_path):
+    write_config(tmp_path, '[security]\nprotected_paths = ["Taskfile.yml", "ci/"]\n')
+    assert sc.config_problems(tmp_path) == []
+    assert sc.load_config(tmp_path).protected_paths == ["Taskfile.yml", "ci/"]
+
+
+@pytest.mark.parametrize("value", ["[1]", '"Taskfile.yml"', '["a", 1]'])
+def test_protected_paths_must_be_a_list_of_strings(tmp_path, value):
+    write_config(tmp_path, f"[security]\nprotected_paths = {value}\n")
+    assert any(
+        "security.protected_paths must be a list of strings" in p
+        for p in sc.config_problems(tmp_path)
+    )

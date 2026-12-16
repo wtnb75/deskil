@@ -429,6 +429,13 @@ Each local build / test / lint command of the merge may run `loop.local_check_ti
 is killed with its children and the merge is refused. With several modules there is one test and one lint command per module, so the total time can be several times this limit. Only the end of its output is kept. The `git` and `gh` calls of the loop and merge
 code have no terminal input and a limit of `loop.git_timeout` seconds (default 120; `push`, `fetch`, `clone`, `pull` and `ls-remote` get five times that).
 A pull request that changes `.github/workflows/` or `.github/actions/` is refused unless `loop.allow_workflow_changes = true`.
+A command from your config is often only an entry point (`task test`, `make lint`, `npm test`) whose real content is a file of
+the repository, so a pull request could weaken its checks by editing that file. List such files in `[security] protected_paths`, for
+example `protected_paths = ["Taskfile.yml", "pyproject.toml"]`: `merge` refuses a pull request that changes a listed path, and a
+person reviews and merges it (`loop` records the item as failed with that reason). The entries are path prefixes from the
+repository root, written without `./` and matched case-insensitively. The default is an empty list, and the list is read from the
+config of the default branch. This does not make the checks tamper-proof: a pull request can still weaken them through its own test
+code (`tests/`, `conftest.py`), the pytest settings, or any file you did not list, such as a script that a listed file calls.
 The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance
 conditions are self-reported by the AI: only build, test, lint and CI are verified mechanically. With branch protection that
 requires reviews the merge fails and the item is recorded as failed.

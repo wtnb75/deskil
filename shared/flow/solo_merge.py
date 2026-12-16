@@ -302,6 +302,11 @@ CI_PATH_PREFIXES = solo_publish.CI_PATH_PREFIXES
 OWNER_PATHS = solo_publish.OWNER_PATHS
 
 
+def _shown(paths: list[str]) -> str:
+    """The first three paths, printable even when a name is not valid UTF-8."""
+    return ", ".join(p.encode("utf-8", "backslashreplace").decode() for p in paths[:3])
+
+
 def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
     # -z (no quoting of unusual names) and --no-renames (a moved-away workflow shows up under
     # its old name too) so that no change to those paths can hide from the check.
@@ -311,20 +316,26 @@ def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
     paths = diff.stdout.decode("utf-8", errors="surrogateescape").split("\0")
     owned = [p for p in paths if solo_publish.matches_protected(p, OWNER_PATHS)]
     if owned:
-        shown = ", ".join(
-            p.encode("utf-8", "backslashreplace").decode() for p in owned[:3]
-        )
         raise MergeRefused(
-            f"the pull request changes the config or .claude/ ({shown}); "
+            f"the pull request changes the config or .claude/ ({_shown(owned)}); "
+            "a person has to review and merge that"
+        )
+    # The owner's list of files that define what the checks run (Taskfile.yml, ...).
+    listed = tuple(cfg.protected_paths)
+    guarded = (
+        [p for p in paths if solo_publish.matches_protected(p, listed)]
+        if listed
+        else []  # unset: nothing changes
+    )
+    if guarded:
+        raise MergeRefused(
+            f"the pull request changes a protected path ({_shown(guarded)}); "
             "a person has to review and merge that"
         )
     touched = [p for p in paths if solo_publish.matches_protected(p, CI_PATH_PREFIXES)]
     if touched and not cfg.loop.get("allow_workflow_changes"):
-        shown = ", ".join(
-            p.encode("utf-8", "backslashreplace").decode() for p in touched[:3]
-        )
         raise MergeRefused(
-            f"the pull request changes CI workflows ({shown}); "
+            f"the pull request changes CI workflows ({_shown(touched)}); "
             "a person has to review that (or set loop.allow_workflow_changes)"
         )
 
