@@ -819,7 +819,10 @@ def test_refuses_when_the_default_branch_backlog_cannot_be_read(
     repo, cfg = setup(tmp_path, fake_gh)
     (repo.seed / "docs/backlog/B-099.md").write_bytes(b"\xff\n")
     push_to_main(repo, {})
-    with pytest.raises(sm.MergeRefused, match="backlog of the default branch"):
+    with pytest.raises(
+        sm.MergeRefused,
+        match=r"backlog of the default branch: docs/backlog/B-099\.md is not valid UTF-8",
+    ):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
     assert no_leftover_worktrees(repo)

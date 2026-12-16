@@ -197,7 +197,11 @@ def origin_items(cfg: Config) -> list[solo_items.Item]:
         if not name[len(prefix) + 1 : -3].isdigit():
             continue
         blob = solo_publish.git(cfg.root, "show", f"{base}:{line}")
-        items.append(solo_items.parse_item(Path(line), blob.stdout.decode("utf-8")))
+        try:
+            text = blob.stdout.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise SoloError(f"{line} is not valid UTF-8: {exc}") from exc
+        items.append(solo_items.parse_item(Path(line), text))
     items.sort(key=lambda i: int(i.id.rsplit("-", 1)[1]))
     return items
 
