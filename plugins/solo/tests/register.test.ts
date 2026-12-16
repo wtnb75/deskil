@@ -37,14 +37,14 @@ async function run(session: () => Promise<string>): Promise<Record<string, strin
 
 test('the hook saves the session id with the cost', async () => {
   const written = await run(async () => 'sess-1')
-  expect(JSON.parse(written['/c/rate-limits.json']).session_id).toBe('sess-1')
+  expect(JSON.parse(written['/c/rate-limits.json']!).session_id).toBe('sess-1')
 })
 
 test('the limits are still saved when the session id cannot be read', async () => {
   const written = await run(async () => {
     throw new Error('denied')
   })
-  const data = JSON.parse(written['/c/rate-limits.json'])
+  const data = JSON.parse(written['/c/rate-limits.json']!)
   expect(data.rate_limits.five_hour.used_percentage).toBe(10)
   expect(data).not.toHaveProperty('session_id')
 })
