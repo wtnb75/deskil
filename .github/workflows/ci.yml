@@ -26,3 +26,5 @@ jobs:
         run: task lint
       - name: Lint flow definitions
         run: task lint-flow
+      - name: Lint the backlog and the solo config
+        run: task lint-solo

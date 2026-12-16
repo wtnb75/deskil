@@ -45,6 +45,6 @@ test('the limits are still saved when the session id cannot be read', async () =
     throw new Error('denied')
   })
   const data = JSON.parse(written['/c/rate-limits.json'])
-  expect(data.five_hour.used_percentage).toBe(10)
+  expect(data.rate_limits.five_hour.used_percentage).toBe(10)
   expect(data).not.toHaveProperty('session_id')
 })
