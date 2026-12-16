@@ -8,6 +8,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from solo_config import LOOP_INT_RANGES
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "plugins" / "solo" / "skills"
@@ -931,9 +932,35 @@ def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
 
 @LOOP
 def test_loop_repetition_is_bounded_by_the_run_wide_visit_limit(tmp_path):
-    results = ["started", *["next", "pr", "skip", "merged"] * 101]
+    results = ["started", *["next", "pr", "skip", "merged"] * 201]
     out = path_of("loop", results, tmp_path)
-    assert out.count("next") == 100 and out[-2:] == ["finish", "report"]
+    assert out.count("next") == 200 and out[-2:] == ["finish", "report"]
+
+
+@LOOP
+def test_loop_visit_limits_are_above_the_max_items_upper_bound():
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    limited = {n: s for n, s in states.items() if s.get("on_exceed") == "finish"}
+    assert limited
+    for name, state in limited.items():
+        assert state["max_visits"] > LOOP_INT_RANGES["max_items"][1], name
+
+
+@LOOP
+@pytest.mark.parametrize(
+    "item",
+    [
+        pytest.param(["next", "pr", "skip", "merged"], id="merged"),
+        pytest.param(["next", "failed"], id="failed"),
+    ],
+)
+def test_loop_processes_max_items_and_still_reaches_the_stop(flow, item):
+    most = LOOP_INT_RANGES["max_items"][1]
+    defn = flow.load_definition(flow_path("loop"))
+    # `next` is entered once per item, plus once to receive the `stop`.
+    out = flow._walk_scenario(defn, ["started", *item * most, "stop", "no"])
+    assert out.count("next") == most + 1
+    assert out[-4:] == ["next", "wiki_check", "finish", "report"]
 
 
 @LOOP
