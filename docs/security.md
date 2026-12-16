@@ -43,7 +43,7 @@
 - モジュールの `path`: 相対パスで `..` を含まないこと（`solo_config.py`）。シンボリックリンクの検査はしない（設定ファイルは信頼する入力）。
 - セキュリティ検査の対象: `.solo/config.toml` と `.claude/` の変更は、バックログとして除外せず、常に sensitive path として扱う（`solo_security.py`）。
 - 保護パスの比較: `publish`、`merge`、セキュリティ検査は、大文字小文字を区別しない同じ関数を使う（`solo_publish.matches_protected`。大文字小文字を区別しないファイルシステムでは `.Claude/` が `.claude/` になる）。
-- 既知の弱点（B-168）: `merge` のローカル確認は、項目の `modules` を PR のブランチの項目ファイルから読む。PR が `modules` を別のモジュールに書き換えると、そのモジュールの test / lint だけで済ませられる。モジュールのコマンド自体は、オーナーの設定から来る。
+- 検査するモジュール: `merge` のローカル確認は、項目の `modules` を PR のブランチではなく `origin/<デフォルトブランチ>` の項目ファイルから読む。PR が `modules` を書き換えても、検査の対象は変わらない（以前の弱点は B-168 で解消した）。既定ブランチに項目がないとき（PR が項目を足した場合など）は `modules` なしとして扱い、最上位の `[commands]` の test / lint を実行する（`solo_merge.py`）。
 - 状態の変更は `deskil solo set` / `check` だけで行い、build・test・lint は設定されたコマンドだけを実行する。
 
 ## 守る対象
