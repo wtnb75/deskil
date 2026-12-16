@@ -10,7 +10,13 @@ import solo
 import solo_config as sc
 import solo_loop as sl
 import solo_merge as sm
-from solo_helpers import git, item_text, make_repo, push_to_main
+from solo_helpers import (
+    git,
+    item_text,
+    make_repo,
+    push_exact_path,
+    push_to_main,
+)
 
 PR_URL = "https://github.com/o/r/pull/7"
 WORKFLOW = "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n"
@@ -728,4 +734,32 @@ def test_a_module_command_over_its_time_is_refused(tmp_path, fake_gh):
     )
     with pytest.raises(sm.MergeRefused, match="test timed out"):
         run_merge(cfg, SlowClock())
+    assert merge_calls(fake_gh) == []
+
+
+# --- the protected paths ignore case (macOS maps `.Claude/` to `.claude/`) ---
+
+
+@pytest.mark.parametrize("path", [".Claude/settings.json", ".Solo/config.toml"])
+def test_refuses_config_and_claude_paths_in_any_case(tmp_path, fake_gh, clock, path):
+    repo, cfg = setup(tmp_path, fake_gh)
+    push_exact_path(repo, "solo/B-012", path, "# changed\n", tmp_path / "index")
+    with pytest.raises(sm.MergeRefused, match="config or \\.claude"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_workflow_paths_in_any_case_need_the_owner(tmp_path, fake_gh, clock, allowed):
+    config = "[loop]\nallow_workflow_changes = true\n" if allowed else ""
+    repo, cfg = setup(tmp_path, fake_gh, config=config)
+    push_exact_path(
+        repo, "solo/B-012", ".GitHub/Workflows/x.yml", WORKFLOW, tmp_path / "index"
+    )
+    if allowed:
+        assert run_merge(cfg, clock) == PR_URL
+        return
+    with pytest.raises(sm.MergeRefused, match="changes CI workflows"):
+        run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []

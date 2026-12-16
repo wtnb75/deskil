@@ -39,6 +39,7 @@
 - 設定の上書き（`[skills]`）の検査: `prompt` で置き換えるときは、ベースのプロンプトの SHA-256（`prompt_base_sha256`）が合わないと拒否または警告する。上書きできるのは `prompt_append`、`prompt`、`prompt_base_sha256`、`max_visits` だけ（`solo_skills.py`）。`.solo/config.toml` の変更はオーナーだけが載せる扱いで、`[commands]` と同じ信頼の境界に置く。
 - モジュールの `path`: 相対パスで `..` を含まないこと（`solo_config.py`）。シンボリックリンクの検査はしない（設定ファイルは信頼する入力）。
 - セキュリティ検査の対象: `.solo/config.toml` と `.claude/` の変更は、バックログとして除外せず、常に sensitive path として扱う（`solo_security.py`）。
+- 保護パスの比較: `publish`、`merge`、セキュリティ検査は、大文字小文字を区別しない同じ関数を使う（`solo_publish.matches_protected`。大文字小文字を区別しないファイルシステムでは `.Claude/` が `.claude/` になる）。
 - 既知の弱点（B-168）: `merge` のローカル確認は、項目の `modules` を PR のブランチの項目ファイルから読む。PR が `modules` を別のモジュールに書き換えると、そのモジュールの test / lint だけで済ませられる。モジュールのコマンド自体は、オーナーの設定から来る。
 - 状態の変更は `deskil solo set` / `check` だけで行い、build・test・lint は設定されたコマンドだけを実行する。
 

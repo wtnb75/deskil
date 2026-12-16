@@ -299,7 +299,7 @@ CI_PATH_PREFIXES = solo_publish.CI_PATH_PREFIXES
 
 # A pull request must not change the settings of solo itself or of Claude Code (its hooks run
 # on the owner's machine after the merge): a person reviews and merges such a change.
-OWNER_PATHS = (CONFIG_PATH.as_posix(), solo_publish.CLAUDE_PATH_PREFIX)
+OWNER_PATHS = solo_publish.OWNER_PATHS
 
 
 def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
@@ -309,7 +309,7 @@ def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
         cfg.root, "diff", "--name-only", "-z", "--no-renames", f"{base}...{sha}"
     )
     paths = diff.stdout.decode("utf-8", errors="surrogateescape").split("\0")
-    owned = [p for p in paths if p.startswith(OWNER_PATHS)]
+    owned = [p for p in paths if solo_publish.matches_protected(p, OWNER_PATHS)]
     if owned:
         shown = ", ".join(
             p.encode("utf-8", "backslashreplace").decode() for p in owned[:3]
@@ -318,7 +318,7 @@ def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
             f"the pull request changes the config or .claude/ ({shown}); "
             "a person has to review and merge that"
         )
-    touched = [p for p in paths if p.startswith(CI_PATH_PREFIXES)]
+    touched = [p for p in paths if solo_publish.matches_protected(p, CI_PATH_PREFIXES)]
     if touched and not cfg.loop.get("allow_workflow_changes"):
         shown = ", ".join(
             p.encode("utf-8", "backslashreplace").decode() for p in touched[:3]

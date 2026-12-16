@@ -4,7 +4,7 @@ import pytest
 import solo
 import solo_config as sc
 import solo_security as ss
-from solo_helpers import git, make_repo, push_to_main
+from solo_helpers import git, make_repo, push_to_main, stage_exact_path
 
 
 @pytest.fixture
@@ -45,6 +45,16 @@ def test_a_change_of_the_config_or_claude_dir_is_signal_1(repo, path):
     write(repo, path, "# changed\n")
     s = signals(repo)
     assert s.paths == [path]
+    assert s.verdict("interactive")[0]
+
+
+@pytest.mark.parametrize("path", [".Claude/x", ".Solo/config.toml"])
+def test_owner_paths_ignore_case(repo, path):
+    assert ss.is_owner_path(path)
+    write(repo, path, "# changed\n")
+    stage_exact_path(repo.work, path, "# changed\n")
+    s = signals(repo)
+    assert path in s.paths
     assert s.verdict("interactive")[0]
 
 
