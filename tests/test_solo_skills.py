@@ -433,20 +433,23 @@ def test_impl_security_review_fix_verifies_again(tmp_path):
     assert out.count("verify") == 2 and out[-1] == "done"
 
 
+IMPL_HEAD = ["found", "clean", "ok", "ok"]
+
+
+def walk_impl(flow, results: list[str], path: Path | None = None) -> list[str]:
+    """Walk impl with exactly these results (too few or too many raise)."""
+    defn = flow.load_definition(path or flow_path("impl"))
+    return flow._walk_scenario(defn, [*IMPL_HEAD, *results])
+
+
 @IMPL
-def test_impl_security_review_reentry_is_capped_mechanically(tmp_path):
-    out = path_of(
-        "impl",
-        [
-            "found",
-            "clean",
-            "ok",
-            "ok",
-            *(["pass", "not_fixed", "not_fixed", "run", "fixed"] * 20),
-        ],
-        tmp_path,
-    )
-    assert out.count("security_review") <= 2 and out[-1] == "done"
+def test_impl_security_review_reentry_is_capped_mechanically(flow):
+    fix_round = ["pass", "not_fixed", "not_fixed", "run", "fixed"]
+    out = walk_impl(flow, [*fix_round * 2, "pass", "run"])
+    assert out.count("security_review") == 2 and out[-1] == "done"
+    # review is over its limit, then security_review is: straight to acceptance.
+    i = len(out) - 1 - out[::-1].index("security_check")
+    assert out[i - 1 : i + 2] == ["verify", "security_check", "acceptance"]
 
 
 @IMPL
@@ -467,15 +470,47 @@ def test_impl_security_review_prompts():
 
 
 @IMPL
-def test_impl_review_reentry_is_capped_mechanically(tmp_path):
-    # Every review/simplify keeps fixing: the loop back to verify must stop by itself.
-    out = path_of(
-        "impl",
-        ["found", "clean", "ok", "ok", *(["pass", "fixed"] * 20)],
-        tmp_path,
+def test_impl_review_reentry_is_capped_mechanically(flow):
+    # review keeps fixing: the third entry goes on to the security check.
+    out = walk_impl(flow, ["pass", "fixed", "pass", "fixed", "pass", "skip"])
+    i = out.index("verify")
+    assert out[i : i + 7] == [
+        *["verify", "review"] * 2,
+        "verify",
+        "security_check",
+        "acceptance",
+    ]
+    assert "simplify" not in out and out[-1] == "done"
+
+
+@IMPL
+def test_impl_simplify_over_its_limit_still_runs_the_security_check(flow, tmp_path):
+    # With the default limits review is exhausted first. A project can raise
+    # review's max_visits (`[skills.impl.review]`), which makes this reachable.
+    text, count = re.subn(
+        r"(\[states\.review\]\n.*?\nmax_visits = )2\n",
+        r"\g<1>3\n",
+        flow_path("impl").read_text(encoding="utf-8"),
+        flags=re.DOTALL,
     )
-    assert out.count("review") <= 3 and out.count("simplify") <= 2
-    assert "acceptance" in out and out[-1] == "done"
+    assert count == 1
+    path = tmp_path / "flow.toml"
+    path.write_text(text, encoding="utf-8")
+    fix_round = ["pass", "not_fixed", "fixed"]
+    out = walk_impl(flow, [*fix_round * 2, "pass", "not_fixed", "skip"], path)
+    assert out.count("simplify") == 2 and out[-1] == "done"
+    i = len(out) - 1 - out[::-1].index("review")
+    assert out[i : i + 3] == ["review", "security_check", "acceptance"]
+
+
+@IMPL
+def test_impl_limits_never_skip_the_security_check():
+    import tomllib
+
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    assert states["review"]["on_exceed"] == "security_check"
+    assert states["simplify"]["on_exceed"] == "security_check"
+    assert states["security_review"]["on_exceed"] == "acceptance"
 
 
 @IMPL

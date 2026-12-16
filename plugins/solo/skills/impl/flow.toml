@@ -182,7 +182,7 @@ directory (create the file; the item id as the title; one entry per finding: fil
 in the language of the config's `docs.language`. If you rejected nothing, do not create the file.
 Choose `fixed` if you fixed anything (the tests must run again)."""
 max_visits = 2
-on_exceed = "acceptance"
+on_exceed = "security_check"
 
 [[states.review.choices]]
 label = "fixed"
@@ -205,7 +205,7 @@ Write each rejected finding in `rejected/<ID>.md` in the backlog directory, the 
 (append to it if it exists; in the language of the config's `docs.language`). If you rejected nothing, do not create the file.
 Choose `fixed` if you changed anything (the tests must run again)."""
 max_visits = 2
-on_exceed = "acceptance"
+on_exceed = "security_check"
 
 [[states.simplify.choices]]
 label = "fixed"
