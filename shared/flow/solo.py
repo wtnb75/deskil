@@ -48,6 +48,7 @@ CATEGORY_HELP = (
     "only the items of this category (`category` of the item; see [categories])"
 )
 UNCATEGORIZED = "uncategorized"
+ORIGIN_HELP = "fetch and read origin's default branch plus uncommitted backlog changes"
 ITEM_HELP = "the item whose `modules` apply (default: the item of the checked-out solo/<ID> branch)"
 
 # command name -> handler. Later tasks register their commands here and in `_build_parser`.
@@ -125,10 +126,15 @@ PRIORITIES = ("P1", "P2", "P3")
 def _load(warn: bool = True) -> tuple[Config, list[solo_items.Item]]:
     cfg = _config()
     items = solo_items.load_items(cfg.backlog_dir, cfg.id_prefix)
-    for it in items if warn else []:
+    if warn:
+        _warn_problems(items)
+    return cfg, items
+
+
+def _warn_problems(items: list[solo_items.Item]) -> None:
+    for it in items:
         for p in it.problems:
             sys.stderr.write(f"solo: warning: {it.path.name}:{p.line}: {p.message}\n")
-    return cfg, items
 
 
 def _module_arg(cfg: Config, args: argparse.Namespace) -> str | None:
@@ -159,18 +165,56 @@ def _print_pending_note(items: list[solo_items.Item], args: argparse.Namespace) 
         print(f"unchecked (manual) criteria: {count} (see deskil solo pending)")
 
 
+CLOSED_STATUSES = ("done", "dropped")
+
+
+def _load_origin() -> tuple[Config, list[solo_items.Item], list[dict]]:
+    """The items on origin's default branch and the open implementation pull requests.
+
+    Uncommitted backlog changes of the working tree are laid over the items, except over
+    an item that is done or dropped on origin. Local commits are not read. The checkout is
+    not changed, and a failing fetch or gh is an error: local items never stand in.
+    """
+    cfg = _config()
+    # pull requests first: one merged in between is then seen as closed by the fetch
+    prs = solo_gh.open_impl_prs(cfg)
+    solo_publish.git(cfg.root, "fetch", "origin")
+    rel = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    changed = {c.path for c in solo_publish.collect_changes(cfg, [rel])}
+    merged = {
+        it.id: it
+        for it in solo_loop.origin_items(cfg)
+        if it.status in CLOSED_STATUSES or it.path.as_posix() not in changed
+    }
+    for it in solo_items.load_items(cfg.backlog_dir, cfg.id_prefix):
+        if it.path.relative_to(cfg.root).as_posix() not in changed:
+            continue
+        theirs = merged.get(it.id)
+        if theirs is None or theirs.status not in CLOSED_STATUSES:
+            merged[it.id] = it
+    items = list(merged.values())
+    _warn_problems(items)
+    return cfg, items, prs
+
+
 def cmd_list(args: argparse.Namespace) -> int:
-    cfg, items = _load()
+    origin = getattr(args, "origin", False)
+    if origin:
+        cfg, items, prs = _load_origin()
+    else:
+        cfg, items = _load()
     module = _module_arg(cfg, args)
     category = _category_arg(cfg, args)
     statuses = set(args.status or ([] if args.all else ["todo", "ready"]))
-    avoided = (
-        solo_items.open_pr_modules(items, solo_gh.open_impl_prs(cfg))
-        if getattr(args, "avoid_open_modules", False)
-        else set()
-    )
+    avoid = getattr(args, "avoid_open_modules", False)
+    if not origin:
+        prs = solo_gh.open_impl_prs(cfg) if avoid else []
+    with_pr = {p["item"] for p in prs} if origin else set()
+    avoided = solo_items.open_pr_modules(items, prs) if avoid else set()
     rows = []
     for it in items:
+        if it.id in with_pr:
+            continue
         if solo_items.is_archived(it) and not args.archived:
             continue
         if statuses and it.status not in statuses:
@@ -196,12 +240,22 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def cmd_show(args: argparse.Namespace) -> int:
-    _, items = _load()
+    if args.origin:
+        _, items, prs = _load_origin()
+    else:
+        _, items = _load()
+        prs = []
     it = solo_items.find_item(items, args.id)
-    sys.stdout.write(it.path.read_text(encoding="utf-8"))
+    # an item from origin has no file here: print the lines that were parsed
+    sys.stdout.write(
+        "\n".join(it.lines) if args.origin else it.path.read_text(encoding="utf-8")
+    )
     blockers = solo_items.blocked_by(items, it)
     if blockers:
         print(f"\nblocked by: {', '.join(blockers)}")
+    for pr in prs:
+        if pr["item"] == it.id:
+            print(f"\nopen pull request: #{pr['number']} {pr['url']}")
     return 0
 
 
@@ -859,6 +913,12 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="hide items of the modules that the items of open implementation pull requests belong to",
     )
     p.add_argument("--depends-on", metavar="ID", help="items that depend on ID")
+    p.add_argument(
+        "--origin",
+        action="store_true",
+        help=ORIGIN_HELP
+        + "; items with an open implementation pull request are hidden",
+    )
     p.add_argument("--all", action="store_true", help="include done and dropped")
     p.add_argument(
         "--archived",
@@ -906,6 +966,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     p = sub.add_parser("show", help="show one item")
     p.add_argument("id")
+    p.add_argument(
+        "--origin",
+        action="store_true",
+        help=ORIGIN_HELP + "; open implementation pull requests are printed",
+    )
     p = sub.add_parser(
         "set",
         help="set one front matter key of an item",

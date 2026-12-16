@@ -23,12 +23,18 @@ prompt = """Mode: {{arg.mode}}. Item argument: `{{arg.item}}`.
 In `loop` mode the item is `{{arg.item}}` (the loop checked that it is ready): choose `found` at once. Its current text is read
 later, in the plan step. Never ask anything in loop mode. If the item is a `todo` (not `ready`), do not implement it: choose `none`
 (in `loop` mode only a ready item is implemented).
-In `interactive` mode: if the user named an item, use it. Otherwise run `deskil solo list --status ready --unblocked --avoid-open-modules` and take the first one
-(highest priority). `--avoid-open-modules` leaves out the items of the modules that open implementation pull requests touch, so that the new
-pull request does not conflict with them. If there is no ready item, run `deskil solo list --status todo --unblocked --avoid-open-modules` (an item whose `depends` are not done is not
+In `interactive` mode: if the user named an item, use it. Otherwise run `deskil solo list --origin --status ready --unblocked --avoid-open-modules` and take the first one
+(highest priority). `--origin` fetches and reads the items of the default branch of origin (plus uncommitted backlog changes), so that a
+pull request merged elsewhere counts, and it leaves out the items with an open implementation pull request.
+`--avoid-open-modules` leaves out the items of the modules that open implementation pull requests touch, so that the new
+pull request does not conflict with them. If there is no ready item, run `deskil solo list --origin --status todo --unblocked --avoid-open-modules` (an item whose `depends` are not done is not
 listed, so it is never a candidate), propose the first one (highest priority) to the user as a candidate and wait for the answer;
-if neither list has an item, choose `none`: never pick an item that the option left out. If the user declines, choose `none`. Run `deskil solo show <ID>` and read its decision and its `## Acceptance` section: they are what to
+if neither list has an item, choose `none`: never pick an item that the option left out. If the user declines, choose `none`. Run `deskil solo show --origin <ID>`
+(also for an item the user named) and read its decision and its `## Acceptance` section: they are what to
 implement and how it is judged.
+If the item is `done` or `dropped`, or has an open pull request (`show --origin` prints `open pull request:` with its URL), tell the user
+and choose `none`: do not implement it. To implement it again, the user has to close the old pull request first.
+If a command with `--origin` fails, do not read the local files instead: tell the user the error and choose `none`.
 If the chosen item is `ready` and not blocked, choose `found`. If it is a `todo` item (named by the user, or the confirmed candidate) and
 not blocked, choose `todo`: the next step makes it ready with the refine flow. Any other state (done, dropped, blocked) is `none`."""
 
@@ -104,8 +110,10 @@ when = "publish exited non-zero"
 goto = "report_stopped"
 
 [states.plan]
-prompt = """Run `deskil solo show {{arg.item}}` (in interactive mode: `deskil solo show <ID>`) and read the item: this is its current version,
-with its decision and its `## Acceptance` section. You are still on the default branch: change no file in this step and cut no branch
+prompt = """Run `deskil solo show --origin {{arg.item}}` (in interactive mode: `deskil solo show --origin <ID>`) and read the item: this is its current version,
+with its decision and its `## Acceptance` section. If the command fails, do not read the local files instead: in interactive mode
+stop and tell the user; in loop mode choose `insufficient` with the error as the reason.
+You are still on the default branch: change no file in this step and cut no branch
 (the next step does it, so that an insufficient item leaves no branch behind).
 If the decision or the acceptance criteria are not enough to implement the item,
 the specification is insufficient: in interactive mode ask the user, wait for the answer, and go on with `ok` once it is clear;
