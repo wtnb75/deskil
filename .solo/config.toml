@@ -12,7 +12,10 @@ lint = "task lint && task lint-flow"
 [security]
 sensitive_paths = [
   "shared/flow/",
-  "shared/flow/solo_publish.py",
-  "shared/flow/solo_merge.py",
   "plugins/*/hooks/",
+  "plugins/*/skills/",
+  "plugins/*/agents/",
+  "Taskfile.yml",
+  "pyproject.toml",
+  ".github/",
 ]
