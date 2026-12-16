@@ -367,7 +367,7 @@ deskil solo push                     # push the checked-out solo/<ID> branch (ch
 deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
 deskil solo adopt-run <RUN_ID>       # move a flow run started before .solo/config.toml existed (solo:init) into the solo state directory
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
-deskil solo merge <ID> [--run ID]    # merge an implementation PR if every condition holds
+deskil solo merge <ID> [--run ID] [--check-only]   # merge an implementation PR if every condition holds (--check-only: check, do not merge)
 deskil solo loop start [--category C] [key=value ...] | next | fail <ID> --reason T | report   # the loop's run record and decisions
 deskil solo loop finish              # leave the item branch: detach at origin's default branch (clean tree only)
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
@@ -442,6 +442,11 @@ code (`tests/`, `conftest.py`), the pytest settings, or any file you did not lis
 The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance
 conditions are self-reported by the AI: only build, test, lint and CI are verified mechanically. With branch protection that
 requires reviews the merge fails and the item is recorded as failed.
+
+`deskil solo merge <ID> --check-only` runs the same checks, including the wait for CI, but never merges: on success it prints
+`checked: <url>`, and a refusal is printed and recorded exactly as without the option. With `--run ID`, a success is also
+recorded in that run: the ID and URL are added to `handed_over` (not to `merged`), the item counts as processed and the count of
+failures in a row goes back to 0. Without `--run`, a success changes no run record, so you can use it to check a pull request by hand.
 
 A failed item becomes a draft pull request (if it has changes) with the reason as a comment, goes back to `todo` with a record
 (`## Failure record`) and is published to the default branch; `refine` takes it from there. `loop start` refuses to begin when

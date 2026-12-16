@@ -796,11 +796,11 @@ COMMANDS["doctor"] = cmd_doctor
 def cmd_merge(args: argparse.Namespace) -> int:
     cfg = _config()
     try:
-        url = solo_merge.merge(cfg, args.id, args.run)
+        url = solo_merge.merge(cfg, args.id, args.run, check_only=args.check_only)
     except solo_merge.MergeRefused as exc:
         print(exc)  # `refused: <reason>`, first line of the output
         return 1
-    print(f"merged: {url}")
+    print(f"{'checked' if args.check_only else 'merged'}: {url}")
     return 0
 
 
@@ -1120,6 +1120,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("id")
     p.add_argument(
         "--run", metavar="ID", help="the loop run to update (default: the latest)"
+    )
+    p.add_argument(
+        "--check-only",
+        action="store_true",
+        help="check the conditions without merging (success is recorded only with --run)",
     )
     p = sub.add_parser(
         "run",

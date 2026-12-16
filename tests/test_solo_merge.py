@@ -370,6 +370,74 @@ def test_cli_exit_codes(tmp_path, fake_gh, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines()[0].startswith("refused: ")
 
 
+# --- check only ---
+
+
+def run_check(cfg, clock, run_id=None):
+    return sm.merge(
+        cfg, "B-012", run_id, sleep=clock.sleep, now=clock.now, check_only=True
+    )
+
+
+def test_check_only_does_not_merge_and_records_the_handover(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    run.consecutive_failures = 2
+    sl.save_run(cfg, run)
+    assert run_check(cfg, clock, run.id) == PR_URL
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [{"id": "B-012", "url": PR_URL}]
+    assert after.processed == 1 and after.consecutive_failures == 0
+    assert after.merged == []
+
+
+def test_check_only_without_a_run_id_does_not_count(tmp_path, fake_gh, clock):
+    # A check by hand must not change the latest loop run.
+    _repo, cfg = setup(tmp_path, fake_gh)
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    assert run_check(cfg, clock) == PR_URL
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [] and after.processed == 0
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "gh", "reason"),
+    [
+        ({"mark": " "}, None, "acceptance"),
+        ({"config": '[commands]\nbuild = "exit 1"\n'}, None, "build failed"),
+        ({"config": '[commands]\ntest = "exit 1"\n'}, None, "test failed"),
+        ({"config": '[commands]\nlint = "exit 1"\n'}, None, "lint failed"),
+        ({}, ("pr checks", [check("test", "fail")]), "CI failed"),
+        ({}, ("pr view", {"mergeable": "CONFLICTING"}), "conflicts"),
+    ],
+)
+def test_check_only_records_the_refusal(tmp_path, fake_gh, clock, kwargs, gh, reason):
+    _repo, cfg = setup(tmp_path, fake_gh, **kwargs)
+    if gh:
+        fake_gh.on(gh[0], stdout=json.dumps(gh[1]), replace=True)
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    with pytest.raises(sm.MergeRefused, match=reason):
+        run_check(cfg, clock, run.id)
+    assert merge_calls(fake_gh) == []
+    after = sl.load_run(cfg, run.id)
+    assert after.refusals["B-012"].startswith("refused: ")
+    assert reason in after.refusals["B-012"]
+    assert after.handed_over == [] and after.processed == 0
+
+
+def test_cli_check_only(tmp_path, fake_gh, monkeypatch, capsys):
+    repo, _cfg = setup(tmp_path, fake_gh)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["merge", "B-012", "--check-only"]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"checked: {PR_URL}"]
+    fake_gh.on("pr view", stdout=json.dumps({"mergeable": "CONFLICTING"}), replace=True)
+    assert solo.main(["merge", "B-012", "--check-only"]) == 1
+    assert capsys.readouterr().out.splitlines()[0].startswith("refused: ")
+    assert merge_calls(fake_gh) == []
+
+
 # --- the pull request cannot choose its own CI ---
 
 
