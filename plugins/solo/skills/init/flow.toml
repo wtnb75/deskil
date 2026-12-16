@@ -103,7 +103,9 @@ goto = "convert"
 gate = true
 prompt = """Ask the user, and wait: may the old backlog file(s) be removed, and may references to the old location
 (for example in CLAUDE.md or README) be updated to the new directory? Do each only after a yes.
-Follow the project's own rule for removing files. Do not touch anything the user did not agree to."""
+Follow the project's own rule for removing files. Do not touch anything the user did not agree to.
+A "no" is a normal answer here, not a reason to stop (whatever the gate note says): keep what the user did not agree to,
+still run `next`, and pass the user's answer with `--approval`, so that the setup is shown."""
 goto = "show_setup"
 
 [states.show_setup]

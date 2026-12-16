@@ -1378,6 +1378,13 @@ def test_impl_states_used_in_loop_mode_are_not_gates_and_say_why(sid):
     assert "not a gate" in reason and "`loop` mode" in reason
 
 
+def test_init_cleanup_gate_goes_on_after_a_no():
+    # cleanup has no choices, so the gate note alone would leave a "no" without a way on.
+    prompt = flow_states(flow_path("init"))["cleanup"]["prompt"]
+    assert 'A "no" is a normal answer' in prompt
+    assert "still run `next`" in prompt and "--approval" in prompt
+
+
 @WIKI
 def test_wiki_show_diff_passes_a_fixed_approval_in_loop_mode():
     prompt = flow_states(flow_path("wiki"))["show_diff"]["prompt"]
