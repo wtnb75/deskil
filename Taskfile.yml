@@ -45,6 +45,11 @@ tasks:
     cmds:
       - deskil solo lint
 
+  lint-solo:
+    desc: Check the backlog and the solo config with the working tree's engine (run by CI)
+    cmds:
+      - uv run shared/flow/deskil.py solo lint
+
   lint-flow:
     desc: Lint every flow definition under plugins/
     cmds:
