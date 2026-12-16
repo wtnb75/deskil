@@ -433,7 +433,8 @@ A command from your config is often only an entry point (`task test`, `make lint
 the repository, so a pull request could weaken its checks by editing that file. List such files in `[security] protected_paths`, for
 example `protected_paths = ["Taskfile.yml", "pyproject.toml"]`: `merge` refuses a pull request that changes a listed path, and a
 person reviews and merges it (`loop` records the item as failed with that reason). The entries are path prefixes from the
-repository root, written without `./` and matched case-insensitively. The default is an empty list, and the list is read from the
+repository root, written without `./` and matched case-insensitively. Unlike `sensitive_paths`, they are not globs: an entry
+with `*` is a config error. The default is an empty list, and the list is read from the
 config of the default branch. This does not make the checks tamper-proof: a pull request can still weaken them through its own test
 code (`tests/`, `conftest.py`), the pytest settings, or any file you did not list, such as a script that a listed file calls.
 The merge is pinned to the commit that was checked. People and review bots are not waited for, and the marks on the acceptance

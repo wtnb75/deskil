@@ -206,6 +206,14 @@ def _problems(raw: dict) -> list[str]:
             and not _is_str_list(security[key])
         ):
             out.append(f"security.{key} must be a list of strings")
+    protected = security.get("protected_paths") if isinstance(security, dict) else None
+    if _is_str_list(protected):
+        # A prefix with `*` matches nothing, so the protection would be silently off.
+        out.extend(
+            f"security.protected_paths: {p!r} is a path prefix, globs are not supported"
+            for p in protected
+            if "*" in p
+        )
     if isinstance(security, dict) and "patterns" in security:
         import solo_security  # late: solo_security imports this module
 
