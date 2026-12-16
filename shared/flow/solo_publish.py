@@ -63,14 +63,28 @@ CLAUDE_PATH_PREFIX = ".claude/"
 # Paths that only a person may change in a pull request (shared with the loop's merge check).
 PROTECTED_PREFIXES = (*CI_PATH_PREFIXES, CLAUDE_PATH_PREFIX)
 
+# The settings of solo itself and of Claude Code: a pull request never changes them unseen.
+OWNER_PATHS = (CONFIG_PATH.as_posix(), CLAUDE_PATH_PREFIX)
+
+
+def _fold(path: str) -> str:
+    """The form in which protected paths are compared.
+
+    A case-insensitive filesystem maps `.Claude/` to `.claude/`.
+    """
+    return path.casefold()
+
+
+def matches_protected(path: str, prefixes: tuple[str, ...]) -> bool:
+    """True when `path` starts with one of `prefixes`, ignoring case."""
+    return _fold(path).startswith(tuple(_fold(p) for p in prefixes))
+
 
 def _is_protected(path: str) -> bool:
     """True when `path` is, is inside, or contains (e.g. `.` or `.github`) a protected path."""
-    # Case-folded: a case-insensitive filesystem maps `.Claude/` to `.claude/`.
-    with_slash = "" if path == "." else path.casefold() + "/"
-    return any(
-        with_slash.startswith(prefix) or prefix.startswith(with_slash)
-        for prefix in PROTECTED_PREFIXES
+    with_slash = "" if path == "." else path + "/"
+    return matches_protected(with_slash, PROTECTED_PREFIXES) or any(
+        _fold(prefix).startswith(_fold(with_slash)) for prefix in PROTECTED_PREFIXES
     )
 
 
@@ -138,7 +152,7 @@ def collect_changes(cfg: Config, allowed: list[str]) -> list[Change]:
             changes.append(Change(path, "modify"))
     # git expands wildcards in pathspecs (`.github/*`), so check what was actually found too.
     for change in changes:
-        if change.path.casefold().startswith(PROTECTED_PREFIXES):
+        if matches_protected(change.path, PROTECTED_PREFIXES):
             raise SoloError(
                 f"publish would carry a protected path (CI workflows and .claude/ "
                 f"need a pull request made by hand): {change.path}"

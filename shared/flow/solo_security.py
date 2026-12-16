@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 
 import solo_branch
 import solo_publish
-from solo_config import CONFIG_PATH, Config, SoloError
+from solo_config import Config, SoloError
 
 Rule = tuple[str, "re.Pattern[str]"]
 
@@ -452,7 +452,7 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
 
 def is_owner_path(path: str) -> bool:
     """The settings of solo and of Claude Code: a change of them is always a sensitive path."""
-    return path.startswith((CONFIG_PATH.as_posix(), ".claude/"))
+    return solo_publish.matches_protected(path, solo_publish.OWNER_PATHS)
 
 
 def _is_backlog_file(cfg: Config, path: str) -> bool:

@@ -536,3 +536,34 @@ def test_publish_title_option_wins(repo, fake_gh, monkeypatch):
     assert solo.main(["publish", "--title", "mine"]) == 0
     create = fake_gh.calls()[0]
     assert create[create.index("--title") + 1] == "mine"
+
+
+def test_publish_merge_and_security_share_the_path_check(repo, monkeypatch):
+    import solo_merge
+    import solo_security
+
+    seen = []
+    real = sp.matches_protected
+
+    def spy(path, prefixes):
+        seen.append(prefixes)
+        return real(path, prefixes)
+
+    monkeypatch.setattr(sp, "matches_protected", spy)
+
+    sp.allowed_paths(repo.cfg, ["CLAUDE.md"])
+    assert seen == [sp.PROTECTED_PREFIXES]
+
+    seen.clear()
+    (repo.work / "docs/backlog/B-001.md").write_text("changed\n", encoding="utf-8")
+    assert sp.collect_changes(repo.cfg, ["docs/backlog"])
+    assert seen == [sp.PROTECTED_PREFIXES]
+
+    seen.clear()
+    git(repo.work, "commit", "-qam", "x")
+    solo_merge._check_workflows_untouched(repo.cfg, "origin/main", "HEAD")
+    assert set(seen) == {sp.OWNER_PATHS, sp.CI_PATH_PREFIXES}  # once per path
+
+    seen.clear()
+    assert not solo_security.is_owner_path("src/x.py")
+    assert seen == [sp.OWNER_PATHS]

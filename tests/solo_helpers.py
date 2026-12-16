@@ -1,5 +1,6 @@
 """Helpers shared by the solo tests: a git repository with a bare origin."""
 
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,50 @@ def git(cwd: Path, *args: str) -> str:
         ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
     )
     return res.stdout
+
+
+def stage_exact_path(cwd: Path, path: str, text: str, env=None) -> None:
+    """Add `path` to the index with exactly this spelling.
+
+    A case-insensitive filesystem would fold `.Claude/` into an existing `.claude/`.
+    """
+    blob = subprocess.run(
+        ["git", "hash-object", "-w", "--stdin"],
+        cwd=cwd,
+        input=text,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    subprocess.run(
+        ["git", "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}"],
+        cwd=cwd,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+
+
+def push_exact_path(
+    repo: SimpleNamespace, branch: str, path: str, text: str, index: Path
+) -> None:
+    """Add `path` to origin's `branch` through a temporary index (no working tree)."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+
+    def run(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args],
+            cwd=repo.work,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    run("read-tree", f"origin/{branch}")
+    stage_exact_path(repo.work, path, text, env=env)
+    commit = run("commit-tree", run("write-tree"), "-p", f"origin/{branch}", "-m", "x")
+    run("push", "-q", "origin", f"{commit}:refs/heads/{branch}")
 
 
 def item_text(
