@@ -167,6 +167,15 @@ def test_origin_changes_show_without_touching_the_checkout(repo, fake_gh, capsys
     assert not (repo.work / "docs/backlog/B-030.md").exists()
 
 
+def test_a_non_ascii_backlog_dir_is_read_from_origin(repo, fake_gh, capsys):
+    open_prs(fake_gh)
+    (repo.work / ".solo/config.toml").write_text(
+        '[project]\nbacklog_dir = "docs/課題"\n', encoding="utf-8"
+    )
+    commit_on_origin(repo, {"docs/課題/B-010.md": item_text(status="ready")})
+    assert listed(capsys, "--status", "ready") == ["B-010"]
+
+
 def test_the_other_filters_use_the_merged_items(repo, fake_gh, capsys):
     (repo.work / ".solo/config.toml").write_text(
         '[modules.api]\npath = "api"\n', encoding="utf-8"

@@ -183,8 +183,11 @@ def origin_items(cfg: Config) -> list[solo_items.Item]:
     rel = cfg.backlog_dir.relative_to(cfg.root).as_posix()
     lines: list[str] = []
     for sub in (rel, f"{rel}/{solo_items.ARCHIVE_DIR}"):
-        res = solo_publish.git(cfg.root, "ls-tree", "--name-only", base, f"{sub}/")
-        lines += res.stdout.decode().splitlines()
+        # -z: without it git quotes a non-ASCII path
+        res = solo_publish.git(
+            cfg.root, "ls-tree", "--name-only", "-z", base, f"{sub}/"
+        )
+        lines += res.stdout.decode().split("\0")
     items: list[solo_items.Item] = []
     prefix = cfg.id_prefix
     for line in lines:

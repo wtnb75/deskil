@@ -387,6 +387,14 @@ def test_impl_pick_and_plan_read_origin():
     words = " ".join(pick.split())
     assert "`done` or `dropped`, or has an open pull request" in words
     assert "choose `none`" in words and "close the old pull request" in words
+    for text in (pick, plan):
+        assert "uv tool upgrade deskil" in text
+    refine = " ".join(flow["states"]["refine_todo"]["prompt"].split())
+    # the refine flow reads local files only, so a stale or missing local item stops here
+    assert "deskil solo show --origin <ID>" in refine
+    assert "do not start the refine flow" in refine
+    none = " ".join(flow["states"]["report_none"]["prompt"].split())
+    assert "open pull request" in none and "`--origin` failed" in none
 
 
 @IMPL
