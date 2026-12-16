@@ -67,20 +67,24 @@ PROTECTED_PREFIXES = (*CI_PATH_PREFIXES, CLAUDE_PATH_PREFIX)
 OWNER_PATHS = (CONFIG_PATH.as_posix(), CLAUDE_PATH_PREFIX)
 
 
-def matches_protected(path: str, prefixes: tuple[str, ...]) -> bool:
-    """True when `path` starts with one of `prefixes`, ignoring case.
+def _fold(path: str) -> str:
+    """The form in which protected paths are compared.
 
-    A case-insensitive filesystem maps `.Claude/` to `.claude/`. Every check of a
-    protected path goes through here, so that they all follow the same rule.
+    A case-insensitive filesystem maps `.Claude/` to `.claude/`.
     """
-    return path.casefold().startswith(tuple(p.casefold() for p in prefixes))
+    return path.casefold()
+
+
+def matches_protected(path: str, prefixes: tuple[str, ...]) -> bool:
+    """True when `path` starts with one of `prefixes`, ignoring case."""
+    return _fold(path).startswith(tuple(_fold(p) for p in prefixes))
 
 
 def _is_protected(path: str) -> bool:
     """True when `path` is, is inside, or contains (e.g. `.` or `.github`) a protected path."""
     with_slash = "" if path == "." else path + "/"
     return matches_protected(with_slash, PROTECTED_PREFIXES) or any(
-        prefix.startswith(with_slash.casefold()) for prefix in PROTECTED_PREFIXES
+        _fold(prefix).startswith(_fold(with_slash)) for prefix in PROTECTED_PREFIXES
     )
 
 
