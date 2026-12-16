@@ -343,6 +343,13 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 `init`, `idea`, `prio`, `refine`, `triage` and `full-review` leave their changes uncommitted in the working tree. Run
 `deskil solo publish` to carry them to the default branch (it merges the pull request and deletes its work branch).
 
+The main approval steps are gates: `deskil flow next` refuses to leave them without
+`--approval "<your answer>"`, and the answer is kept in the run history. They are `confirm` of `prio`, `triage` and
+`full-review`, `options` of `refine`, the config, result and cleanup confirmations of `init`, and the first-run proposal and the
+publish step of `wiki` (`deskil:flow-convert` has them too). A `loop` run of the wiki skill passes the fixed text
+`loop.update_wiki=true`, the setting that agreed to publishing. The questions of `impl` in interactive mode are not gates,
+because the same steps run unattended in `loop` mode.
+
 The `deskil solo` command (update `deskil` first; `deskil solo --version` succeeds when it is new enough):
 
 ```

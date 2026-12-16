@@ -27,6 +27,7 @@ max_visits = 3
 on_exceed = "report_unchanged"
 
 [states.confirm]
+gate = true
 prompt = """Show the proposal as a table (ID, title, current priority, proposed priority, reason),
 listing only the items whose priority would change, then the merge and drop candidates.
 Ask the user to approve or correct it, and wait for the answer. Do not change the backlog yet."""

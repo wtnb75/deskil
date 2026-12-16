@@ -33,6 +33,7 @@ and which language the project's documents are written in."""
 goto = "propose_config"
 
 [states.propose_config]
+gate = true
 prompt = """Show the user a proposed `.solo/config.toml`: the project table (id prefix, backlog directory), the docs table (language),
 the env table only when commands must run in a container, the commands table with build / test / lint (leave out what the project does not have),
 and the defaults for the loop table. Ask whether the wiki should be updated when the loop ends (the setting for updating the wiki, in the loop table, default off:
@@ -83,6 +84,7 @@ max_visits = 3
 on_exceed = "report_aborted"
 
 [states.confirm_counts]
+gate = true
 prompt = """Show the user the old and new counts per state and a table mapping each old entry to its new id.
 Add the output of `deskil solo stats` and `deskil solo lint`. The counts must match: explain every difference.
 Ask for confirmation and wait for the answer."""
@@ -98,9 +100,12 @@ when = "The user found a problem in the conversion"
 goto = "convert"
 
 [states.cleanup]
+gate = true
 prompt = """Ask the user, and wait: may the old backlog file(s) be removed, and may references to the old location
 (for example in CLAUDE.md or README) be updated to the new directory? Do each only after a yes.
-Follow the project's own rule for removing files. Do not touch anything the user did not agree to."""
+Follow the project's own rule for removing files. Do not touch anything the user did not agree to.
+A "no" is a normal answer here, not a reason to stop (whatever the gate note says): keep what the user did not agree to,
+still run `next`, and pass the user's answer with `--approval`, so that the setup is shown."""
 goto = "show_setup"
 
 [states.show_setup]

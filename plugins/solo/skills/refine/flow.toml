@@ -34,6 +34,7 @@ to close it, and close it only after a yes, with `deskil solo prs <ID> --close <
 goto = "options"
 
 [states.options]
+gate = true
 prompt = """For each item (one at a time when there are several) give two or three approaches with their costs and a recommendation,
 and ask the user to choose: make it ready with the chosen approach, drop it, or keep it as todo with notes.
 Wait for the answer before you write anything. Tell the user what the acceptance criteria would be for the chosen approach."""
