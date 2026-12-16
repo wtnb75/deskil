@@ -426,7 +426,8 @@ the rejected ones in `rejected/<ID>.md`.
 
 `deskil solo merge` checks every condition itself and merges only if all hold: every acceptance condition except `(manual)`
 ones is marked, build, test and lint pass on the pull request's branch (the commands come from your config, not the branch's;
-test and lint use the modules of the item like `deskil solo run`),
+test and lint use the modules of the item like `deskil solo run`, read from the item on the default branch, so a pull request
+cannot change them; an item that is not there counts as having none),
 the pull request has no conflicts, and CI passes. `loop.require_ci` decides how CI is handled: `auto` (default), `always` or `never`.
 When the pull request has required checks (branch protection), only those are waited for (`gh pr checks --required`), so a failing
 optional check does not refuse the merge. Without required checks, `auto` waits for all checks when a workflow of the default branch

@@ -69,8 +69,23 @@ def _find_pr(cfg: Config, item_id: str) -> dict:
     return max(mine, key=lambda p: int(p["number"]))
 
 
-def _check_item(cfg: Config, wt: Path, item_id: str) -> list[str]:
-    """Check the item on the branch; return its modules."""
+def _default_modules(cfg: Config, item_id: str) -> list[str]:
+    """The modules of the item on the default branch of origin.
+
+    Never the pull request's: it could name a module with weaker checks. An item that is not
+    there has no modules, so the top-level commands run.
+    """
+    try:
+        items = solo_loop.origin_items(cfg)
+    except (SoloError, UnicodeDecodeError) as exc:
+        raise MergeRefused(
+            f"cannot read the backlog of the default branch: {exc}"
+        ) from exc
+    return next((i.modules for i in items if i.id == item_id), [])
+
+
+def _check_item(cfg: Config, wt: Path, item_id: str) -> None:
+    """Check that the item is finished on the branch."""
     rel = cfg.backlog_dir.relative_to(cfg.root).as_posix()
     path = wt / rel / f"{item_id}.md"
     if not path.is_file():
@@ -88,7 +103,6 @@ def _check_item(cfg: Config, wt: Path, item_id: str) -> list[str]:
         raise MergeRefused(
             f"acceptance condition(s) {numbers} of {item_id} are not marked"
         )
-    return item.modules
 
 
 class _LocalChecks:
@@ -481,7 +495,8 @@ def _merge(
     try:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         _check_workflows_untouched(cfg, base, sha)
-        modules = _check_item(cfg, wt, item_id)
+        _check_item(cfg, wt, item_id)
+        modules = _default_modules(cfg, item_id)
         _check_mergeable(cfg, int(pr["number"]), sleep)
         _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
     finally:

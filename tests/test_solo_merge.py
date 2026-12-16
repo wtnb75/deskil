@@ -67,18 +67,24 @@ def setup(
     config="",
     draft=False,
     modules=None,
+    main_modules=None,
 ):
     """A repo whose origin has `solo/B-012` (a pull request) on top of main.
 
     `workflow` is on main; `pr_workflow` is what the pull request does to it:
     "same", "deleted", "changed" or "renamed" (moved out of .github/workflows).
     `pr_files` are more files the pull request adds (path -> text).
+    `modules` are the item's modules on the pull request's branch. `main_modules` puts the item
+    on main too, with these modules (`[]`: without any); None leaves it out of main.
     """
     repo = make_repo(tmp_path, config=config)
     work = repo.work
     if workflow:
         push_to_main(repo, {f".github/workflows/{workflow_file}": workflow})
-        git(work, "merge", "-q", "--ff-only", "origin/main")
+    if main_modules is not None:
+        ready = item_text(status="ready", modules=main_modules)
+        push_to_main(repo, {"docs/backlog/B-012.md": ready})
+    git(work, "merge", "-q", "--ff-only", "origin/main")
     git(work, "switch", "-qc", "solo/B-012")
     body = f"## Acceptance\n- [{mark}] it works\n"
     if manual_open:
@@ -669,7 +675,12 @@ def test_module_test_runs_in_the_module_path(tmp_path, fake_gh, clock):
         '[modules.a]\npath = "svc_a"\ntest = "test -f marker"\n'
     )
     _repo, cfg = setup(
-        tmp_path, fake_gh, config=config, modules=["a"], pr_files=MODULE_FILES
+        tmp_path,
+        fake_gh,
+        config=config,
+        modules=["a"],
+        main_modules=["a"],
+        pr_files=MODULE_FILES,
     )
     assert run_merge(cfg, clock) == PR_URL
 
@@ -683,7 +694,12 @@ def test_failing_module_lint_is_refused_and_later_commands_do_not_run(
         f'[modules.b]\npath = "svc_b"\nlint = "touch {later}"\n'
     )
     repo, cfg = setup(
-        tmp_path, fake_gh, config=config, modules=["a", "b"], pr_files=MODULE_FILES
+        tmp_path,
+        fake_gh,
+        config=config,
+        modules=["a", "b"],
+        main_modules=["a", "b"],
+        pr_files=MODULE_FILES,
     )
     with pytest.raises(sm.MergeRefused, match="lint failed"):
         run_merge(cfg, clock)
@@ -715,7 +731,12 @@ def test_a_module_without_the_command_falls_back_to_the_top_level_one(
         '[modules.b]\npath = "svc_b"\ntest = "test -f marker"\n'
     )
     _repo, cfg = setup(
-        tmp_path, fake_gh, config=config, modules=["a", "b"], pr_files=MODULE_FILES
+        tmp_path,
+        fake_gh,
+        config=config,
+        modules=["a", "b"],
+        main_modules=["a", "b"],
+        pr_files=MODULE_FILES,
     )
     assert run_merge(cfg, clock) == PR_URL
     assert count.read_text().splitlines() == ["x"]
@@ -727,7 +748,12 @@ def test_a_module_command_over_its_time_is_refused(tmp_path, fake_gh):
         '[modules.a]\npath = "svc_a"\ntest = "sleep 60"\n'
     )
     _repo, cfg = setup(
-        tmp_path, fake_gh, config=config, modules=["a"], pr_files=MODULE_FILES
+        tmp_path,
+        fake_gh,
+        config=config,
+        modules=["a"],
+        main_modules=["a"],
+        pr_files=MODULE_FILES,
     )
     fake_gh.on(
         "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
@@ -735,6 +761,71 @@ def test_a_module_command_over_its_time_is_refused(tmp_path, fake_gh):
     with pytest.raises(sm.MergeRefused, match="test timed out"):
         run_merge(cfg, SlowClock())
     assert merge_calls(fake_gh) == []
+
+
+def test_a_pull_request_cannot_move_its_item_to_another_module(
+    tmp_path, fake_gh, clock
+):
+    weaker = tmp_path / "weaker"
+    config = (
+        '[modules.a]\npath = "svc_a"\ntest = "exit 1"\n'
+        f'[modules.b]\npath = "svc_b"\ntest = "touch {weaker}"\n'
+    )
+    repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        config=config,
+        modules=["b"],
+        main_modules=["a"],
+        pr_files=MODULE_FILES,
+    )
+    with pytest.raises(sm.MergeRefused, match="test failed on the branch in svc_a"):
+        run_merge(cfg, clock)
+    assert not weaker.exists()
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+@pytest.mark.parametrize(
+    "main_modules",
+    [[], None],
+    ids=["item without modules on main", "no item on main"],
+)
+def test_modules_added_by_the_pull_request_do_not_replace_the_top_level_command(
+    tmp_path, fake_gh, clock, main_modules
+):
+    count = tmp_path / "count"
+    weaker = tmp_path / "weaker"
+    config = (
+        f'[commands]\ntest = "echo x >> {count}"\n'
+        f'[modules.a]\npath = "svc_a"\ntest = "touch {weaker}"\n'
+    )
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        config=config,
+        modules=["a"],
+        main_modules=main_modules,
+        pr_files=MODULE_FILES,
+    )
+    assert run_merge(cfg, clock) == PR_URL
+    assert count.read_text().splitlines() == ["x"]
+    assert not weaker.exists()
+
+
+def test_refuses_when_the_default_branch_backlog_cannot_be_read(
+    tmp_path, fake_gh, clock
+):
+    repo, cfg = setup(tmp_path, fake_gh)
+    (repo.seed / "docs/backlog/B-099.md").write_bytes(b"\xff\n")
+    push_to_main(repo, {})
+    with pytest.raises(
+        sm.MergeRefused,
+        match=r"backlog of the default branch: docs/backlog/B-099\.md is not valid UTF-8",
+    ):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
 
 
 # --- the protected paths ignore case (macOS maps `.Claude/` to `.claude/`) ---
