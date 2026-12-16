@@ -19,3 +19,7 @@ sensitive_paths = [
   "pyproject.toml",
   ".github/",
 ]
+protected_paths = [
+  "Taskfile.yml",
+  "pyproject.toml"
+]
