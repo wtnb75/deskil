@@ -33,6 +33,7 @@ max_visits = 3
 on_exceed = "report_unchanged"
 
 [states.confirm]
+gate = true
 prompt = """Show the proposal as a table (file, finding, decision, reason, new item title).
 Ask the user to approve or correct it, and wait for the answer. Do not change anything yet."""
 

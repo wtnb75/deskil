@@ -38,6 +38,7 @@ If a command with `--origin` fails, do not read the local files instead: tell th
 (`unrecognized arguments: --origin` means the installed deskil is old: tell the user to run `uv tool upgrade deskil`).
 If the chosen item is `ready` and not blocked, choose `found`. If it is a `todo` item (named by the user, or the confirmed candidate) and
 not blocked, choose `todo`: the next step makes it ready with the refine flow. Any other state (done, dropped, blocked) is `none`."""
+notes = ["no_gate"]
 
 [[states.pick.choices]]
 label = "found"
@@ -83,6 +84,7 @@ directory) would be lost to the new branch or mixed into it. If there are none, 
 If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with
 `deskil solo publish` (`publish_first`), and wait for the answer. Changes outside the backlog are the user's work in progress:
 do not touch them, and do not carry them."""
+notes = ["no_gate"]
 
 [[states.check_unpublished.choices]]
 label = "clean"
@@ -160,6 +162,8 @@ prompt = """Implement the plan, writing each test first and watching it fail bef
 goto = "verify"
 
 [notes.common]
+# pick and check_unpublished can ask the user but are not gates: a loop run passes them without asking.
+no_gate = "This step is not a gate, although it asks the user in `interactive` mode: it also runs in `loop` mode, where nobody can answer, and a gate would make the AI write an approval that nobody gave. Run `next` without an approval argument."
 run_test = "`deskil solo run test` takes about three minutes, longer than the default tool timeout. Run each of the three commands in the foreground with the maximum timeout (600000 ms). If a command still moves to the background, wait for its completion notice and use that result; do not start it a second time. Never write your own polling loop (`until`, `sleep`, `rg -q` or similar) to wait for it. Never send the final report while a background command is still running."
 
 [states.verify]

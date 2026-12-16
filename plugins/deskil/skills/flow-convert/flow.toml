@@ -7,6 +7,7 @@ always = [
 ]
 
 [states.assess]
+gate = true
 prompt = """Read the whole `SKILL.md` to convert and judge whether it suits a flow, before changing anything.
 Suits a flow: it has ordered steps; its decisions can be written as branches (`when` conditions); it has a stop condition or a retry limit; skipping or reordering a step would cause a problem.
 Does not suit a flow: it is knowledge, policy or a style guide with no order; it has a single step or very few; the order changes freely with the situation; what to do next is a fresh judgment every time and cannot be written as a `when` condition.
@@ -88,6 +89,7 @@ when = "One or more violations were listed"
 goto = "fix"
 
 [states.table]
+gate = true
 prompt = """Show the user a table that maps every step, branch and loop of the original `SKILL.md` to where it ended up:
 | original (section or line) | new place (state id, choice, or `SKILL.md`) | note |
 Every original step must appear. In the note column, mark anything dropped, merged, split, given a new loop limit, or reworded so that it could be read differently.

@@ -53,6 +53,7 @@ when = "No page needs a change, or this is a loop run without a baseline"
 goto = "report_nothing"
 
 [states.propose_first]
+gate = true
 prompt = """Propose to the user: (1) what the README keeps (the concept, how to install, a short way to use it) and what moves to the wiki;
 (2) the pages, by name and one line each (`Home`, `Usage-...`, `Reference-...`, `Internals-...`, `_Sidebar`); (3) if `deskil solo wiki pages`
 shows a `manual` page with an allowed name (typically `Home`, which the web UI creates with a welcome text), ask whether solo may take it
@@ -102,9 +103,12 @@ max_visits = 2
 on_exceed = "report_fail"
 
 [states.show_diff]
+gate = true
 prompt = """Run `deskil solo wiki diff`: it shows what `push` would publish (the wiki is public if the repository is).
-In `interactive` mode show it to the user and ask whether to publish it; wait for the answer. Choose `approved` only after a yes.
-In `loop` mode nobody can answer: this was agreed in the settings (`loop.update_wiki`), choose `approved` at once."""
+In `interactive` mode show it to the user and ask whether to publish it; wait for the answer. Choose `approved` only after a yes,
+and pass the user's answer with `--approval`.
+In `loop` mode nobody can answer: do not ask (even though the gate note says to). This was agreed in the settings
+(`loop.update_wiki`): choose `approved` at once and pass exactly `--approval "loop.update_wiki=true"`."""
 
 [[states.show_diff.choices]]
 label = "approved"

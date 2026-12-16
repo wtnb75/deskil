@@ -90,6 +90,7 @@ when = "No new problem remains after removing duplicates"
 goto = "report_none"
 
 [states.confirm]
+gate = true
 prompt = """First run `deskil solo areas report` and show its result as it is: the areas that were read, the areas that were not read (with the reason),
 and the files of kind `unclassified` (say what each one is). Say this even when every area was read.
 Then show the candidates as a table (number, proposed title, priority, area, one-line reason) with at most 15 rows, the problems that were

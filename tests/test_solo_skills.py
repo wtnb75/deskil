@@ -1318,3 +1318,68 @@ def test_impl_pick_avoids_the_modules_of_open_pull_requests():
         in text
     )
     assert "never pick an item that the option left out" in text
+
+
+# --- approval gates (B-173) ----------------------------------------------------
+
+# The states that B-173 makes gates. Only wiki/show_diff is also reached by a loop run,
+# which passes a fixed approval text.
+APPROVAL_GATES = {
+    "solo:full-review": ["confirm"],
+    "solo:prio": ["confirm"],
+    "solo:triage": ["confirm"],
+    "solo:refine": ["options"],
+    "solo:init": ["propose_config", "confirm_counts", "cleanup"],
+    "solo:wiki": ["propose_first", "show_diff"],
+    "deskil:flow-convert": ["assess", "table"],
+}
+
+
+def plugin_flow(name: str) -> Path:
+    plugin, skill = name.split(":")
+    return ROOT / "plugins" / plugin / "skills" / skill / "flow.toml"
+
+
+def flow_states(path: Path) -> dict:
+    import tomllib
+
+    return tomllib.loads(path.read_text(encoding="utf-8"))["states"]
+
+
+@pytest.mark.parametrize("skill", APPROVAL_GATES)
+def test_approval_states_are_gates_without_delegate(skill):
+    states = flow_states(plugin_flow(skill))
+    for sid in APPROVAL_GATES[skill]:
+        assert states[sid].get("gate") is True, sid
+        assert "delegate" not in states[sid], sid
+
+
+@pytest.mark.parametrize("skill", APPROVAL_GATES)
+def test_approval_states_show_the_approval_argument_in_dry_run(skill, tmp_path):
+    res = run_flow("dry-run", plugin_flow(skill), cwd=tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    for sid in APPROVAL_GATES[skill]:
+        block = res.stdout.split(f"[{sid}] (run: dry-run)", 1)[1]
+        block = block.split("(run: dry-run)", 1)[0]
+        nexts = [line for line in block.splitlines() if " next dry-run" in line]
+        assert nexts and all("--approval" in line for line in nexts), sid
+
+
+@IMPL
+@pytest.mark.parametrize("sid", ["pick", "check_unpublished"])
+def test_impl_states_used_in_loop_mode_are_not_gates_and_say_why(sid):
+    import tomllib
+
+    defn = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))
+    state = defn["states"][sid]
+    assert "gate" not in state
+    assert "no_gate" in state["notes"]
+    reason = defn["notes"]["common"]["no_gate"]
+    assert "not a gate" in reason and "`loop` mode" in reason
+
+
+@WIKI
+def test_wiki_show_diff_passes_a_fixed_approval_in_loop_mode():
+    prompt = flow_states(flow_path("wiki"))["show_diff"]["prompt"]
+    assert '--approval "loop.update_wiki=true"' in prompt
+    assert "loop" in prompt
