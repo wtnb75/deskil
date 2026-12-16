@@ -23,12 +23,19 @@ prompt = """Mode: {{arg.mode}}. Item argument: `{{arg.item}}`.
 In `loop` mode the item is `{{arg.item}}` (the loop checked that it is ready): choose `found` at once. Its current text is read
 later, in the plan step. Never ask anything in loop mode. If the item is a `todo` (not `ready`), do not implement it: choose `none`
 (in `loop` mode only a ready item is implemented).
-In `interactive` mode: if the user named an item, use it. Otherwise run `deskil solo list --status ready --unblocked --avoid-open-modules` and take the first one
-(highest priority). `--avoid-open-modules` leaves out the items of the modules that open implementation pull requests touch, so that the new
-pull request does not conflict with them. If there is no ready item, run `deskil solo list --status todo --unblocked --avoid-open-modules` (an item whose `depends` are not done is not
+In `interactive` mode: if the user named an item, use it. Otherwise run `deskil solo list --origin --status ready --unblocked --avoid-open-modules` and take the first one
+(highest priority). `--origin` fetches and reads the items of the default branch of origin (plus uncommitted backlog changes), so that a
+pull request merged elsewhere counts, and it leaves out the items with an open implementation pull request.
+`--avoid-open-modules` leaves out the items of the modules that open implementation pull requests touch, so that the new
+pull request does not conflict with them. If there is no ready item, run `deskil solo list --origin --status todo --unblocked --avoid-open-modules` (an item whose `depends` are not done is not
 listed, so it is never a candidate), propose the first one (highest priority) to the user as a candidate and wait for the answer;
-if neither list has an item, choose `none`: never pick an item that the option left out. If the user declines, choose `none`. Run `deskil solo show <ID>` and read its decision and its `## Acceptance` section: they are what to
+if neither list has an item, choose `none`: never pick an item that the option left out. If the user declines, choose `none`. Run `deskil solo show --origin <ID>`
+(also for an item the user named) and read its decision and its `## Acceptance` section: they are what to
 implement and how it is judged.
+If the item is `done` or `dropped`, or has an open pull request (`show --origin` prints `open pull request:` with its URL), tell the user
+and choose `none`: do not implement it. To implement it again, the user has to close the old pull request first.
+If a command with `--origin` fails, do not read the local files instead: tell the user the error and choose `none`
+(`unrecognized arguments: --origin` means the installed deskil is old: tell the user to run `uv tool upgrade deskil`).
 If the chosen item is `ready` and not blocked, choose `found`. If it is a `todo` item (named by the user, or the confirmed candidate) and
 not blocked, choose `todo`: the next step makes it ready with the refine flow. Any other state (done, dropped, blocked) is `none`."""
 
@@ -49,7 +56,10 @@ goto = "report_none"
 
 [states.refine_todo]
 prompt = """(Only in interactive mode.) The item `<ID>` is a `todo`. Make it ready with the refine flow, as its own run (like the loop flow starts
-this flow): run `deskil flow start <plugin root>/skills/refine/flow.toml` (with the real path for `<plugin root>`, given in SKILL.md).
+this flow). The refine flow reads and edits the local files only, so first run `deskil solo show <ID>` and compare it with the item
+that `deskil solo show --origin <ID>` printed (the `blocked by:` line may differ). If the local command fails or the item text differs,
+do not start the refine flow: tell the user to bring the checkout up to date with the default branch of origin and run again, and
+choose `not_ready`. Otherwise run `deskil flow start <plugin root>/skills/refine/flow.toml` (with the real path for `<plugin root>`, given in SKILL.md).
 The refine flow has no argument for the item, so in its first step tell it that the target is `<ID>` and nothing else. Follow that flow to its
 end with its own run id, answering its questions with the user. Then run `deskil solo show <ID>` and read the status.
 If it is `ready`, go on: the item's decision and `## Acceptance` section are now written. The refine flow leaves its backlog changes
@@ -63,7 +73,7 @@ goto = "plan"
 
 [[states.refine_todo.choices]]
 label = "not_ready"
-when = "The item is not ready after the refine flow (dropped, still todo, or the flow failed)"
+when = "The item is not ready after the refine flow (dropped, still todo, or the flow failed), or the local item is not current"
 goto = "report_none"
 
 [states.check_unpublished]
@@ -104,8 +114,11 @@ when = "publish exited non-zero"
 goto = "report_stopped"
 
 [states.plan]
-prompt = """Run `deskil solo show {{arg.item}}` (in interactive mode: `deskil solo show <ID>`) and read the item: this is its current version,
-with its decision and its `## Acceptance` section. You are still on the default branch: change no file in this step and cut no branch
+prompt = """Run `deskil solo show --origin {{arg.item}}` (in interactive mode: `deskil solo show --origin <ID>`) and read the item: this is its current version,
+with its decision and its `## Acceptance` section. If the command fails, do not read the local files instead: in interactive mode
+stop and tell the user; in loop mode choose `insufficient` with the error as the reason
+(`unrecognized arguments: --origin` means the installed deskil is old: name `uv tool upgrade deskil` in the message).
+You are still on the default branch: change no file in this step and cut no branch
 (the next step does it, so that an insufficient item leaves no branch behind).
 If the decision or the acceptance criteria are not enough to implement the item,
 the specification is insufficient: in interactive mode ask the user, wait for the answer, and go on with `ok` once it is clear;
@@ -297,7 +310,8 @@ end = true
 
 [states.report_none]
 prompt = """Tell the user that no item can be implemented now and why (nothing is ready, every ready item is blocked,
-or the named item is not ready). If a todo item could be made ready, suggest the refine skill.
+the named item is not ready or has an open pull request, a command with `--origin` failed (give its error), or the local item is
+not current for the refine flow). If a todo item could be made ready, suggest the refine skill.
 In `loop` mode the last line of your reply is exactly `FAILED: <reason>`."""
 end = true
 

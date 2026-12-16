@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -370,6 +371,30 @@ def test_impl_prompts_distinguish_loop_and_todo_candidates():
     text = (SKILLS_DIR / "impl" / "flow.toml").read_text()
     assert "In `loop` mode" in text and "--status todo --unblocked" in text
     assert "skills/refine/flow.toml" in text
+
+
+@IMPL
+def test_impl_pick_and_plan_read_origin():
+    flow = tomllib.loads((SKILLS_DIR / "impl" / "flow.toml").read_text())
+    pick = flow["states"]["pick"]["prompt"]
+    plan = flow["states"]["plan"]["prompt"]
+    for text in (pick, plan):
+        assert "deskil solo show --origin" in text
+        assert "deskil solo show <ID>" not in text
+    assert "deskil solo list --origin --status ready" in pick
+    assert "deskil solo list --origin --status todo" in pick
+    assert "deskil solo list --status" not in pick
+    words = " ".join(pick.split())
+    assert "`done` or `dropped`, or has an open pull request" in words
+    assert "choose `none`" in words and "close the old pull request" in words
+    for text in (pick, plan):
+        assert "uv tool upgrade deskil" in text
+    refine = " ".join(flow["states"]["refine_todo"]["prompt"].split())
+    # the refine flow reads local files only, so a stale or missing local item stops here
+    assert "deskil solo show --origin <ID>" in refine
+    assert "do not start the refine flow" in refine
+    none = " ".join(flow["states"]["report_none"]["prompt"].split())
+    assert "open pull request" in none and "`--origin` failed" in none
 
 
 @IMPL
@@ -1288,5 +1313,8 @@ def test_impl_documents_that_flow_edits_do_not_reach_the_running_run_and_force_i
 @IMPL
 def test_impl_pick_avoids_the_modules_of_open_pull_requests():
     text = (SKILLS_DIR / "impl" / "flow.toml").read_text()
-    assert "deskil solo list --status ready --unblocked --avoid-open-modules" in text
+    assert (
+        "deskil solo list --origin --status ready --unblocked --avoid-open-modules"
+        in text
+    )
     assert "never pick an item that the option left out" in text

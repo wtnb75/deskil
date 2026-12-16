@@ -263,8 +263,14 @@ modules = ["api", "web"]               # in the front matter of docs/backlog/B-N
 - `list --avoid-open-modules` hides the items that belong to a module of an item with an open implementation pull request
   (all modules of such an item count; items without modules are never hidden, and an open pull request whose item has no modules
   hides nothing). `loop next` always applies the same rule, and the `impl` flow picks with
-  `list --status ready --unblocked --avoid-open-modules`. When that leaves no candidate, nothing is picked: `loop next`
+  `list --origin --status ready --unblocked --avoid-open-modules`. When that leaves no candidate, nothing is picked: `loop next`
   stops (`no-ready`) and `impl` offers no item, until the open pull requests are merged.
+- `list --origin` and `show --origin <ID>` run `git fetch origin` and read the items of origin's default branch, so a stale
+  checkout does not offer an item that was already merged. Uncommitted backlog changes (also new items) are laid over them,
+  except over an item that is `done` or `dropped` on origin; changes that are only committed locally are not read. The
+  checkout is not changed. `list --origin` hides the items with an open implementation pull request, and `show --origin`
+  prints the URL of that pull request. When `fetch` or `gh` fails, both stop with an error instead of showing local items.
+  The `impl` flow uses them to pick and to plan.
 - `deskil solo run <test|lint> [--item ID]` runs, for each module of the item that declares the command, that command in
   the `path` of the module (in the container with `-w /work/<path>` when an image is set). A module that does not declare it,
   and an item without modules, use the top-level `[commands]` once, in the project root. It stops at the first failure.
@@ -342,8 +348,8 @@ The `deskil solo` command (update `deskil` first; `deskil solo --version` succee
 ```
 deskil solo next-id                  # next free id; also looks at origin branches
 deskil solo new --title T [--priority P2] [--depends B-1,B-2] [--category C]  # create <ID>.md (todo) with the next id, never overwriting a file, and print the id; the body is a template in docs.language, written afterwards with Edit
-deskil solo list [--status S] [--priority P] [--module M] [--category C] [--unblocked] [--avoid-open-modules] [--depends-on ID] [--all] [--archived] [--quiet]   # --avoid-open-modules hides the items of the modules that the items of open impl pull requests belong to (items without modules are kept)
-deskil solo show <ID>
+deskil solo list [--status S] [--priority P] [--module M] [--category C] [--unblocked] [--avoid-open-modules] [--depends-on ID] [--all] [--archived] [--quiet] [--origin]   # --avoid-open-modules hides the items of the modules that the items of open impl pull requests belong to (items without modules are kept)
+deskil solo show <ID> [--origin]
 deskil solo browse [--status S] [--module M] [--category C]      # pick a title with fzf, read the item with treemd (else less, else plain) and return to the picker when the viewer closes; todo / ready by default; without fzf it prints `list` and exits non-zero
 deskil solo board [--out PATH] [--archived] [--module M] [--category C]       # write one static HTML page (default .solo/cache/board.html): a lane per status, a card per item; click a card to read it; blocked items show the blocking ids; done / dropped are collapsed; items in archive/ are left out unless `--archived` is given
 deskil solo stats [--archived] [--quiet] [--module M] [--category C]   # counts per status and priority; items in archive/ are not counted unless `--archived` is given
