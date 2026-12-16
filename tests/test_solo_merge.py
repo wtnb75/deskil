@@ -763,3 +763,82 @@ def test_workflow_paths_in_any_case_need_the_owner(tmp_path, fake_gh, clock, all
     with pytest.raises(sm.MergeRefused, match="changes CI workflows"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
+
+
+# --- `[security] protected_paths`: files that define what the checks run ---
+
+PROTECTED = '[security]\nprotected_paths = ["Taskfile.yml", "ci/"]\n'
+
+
+@pytest.mark.parametrize("path", ["Taskfile.yml", "ci/run.sh"])
+def test_refuses_a_pr_that_changes_a_protected_path(tmp_path, fake_gh, clock, path):
+    repo, cfg = setup(tmp_path, fake_gh, config=PROTECTED, pr_files={path: "x\n"})
+    with pytest.raises(sm.MergeRefused, match=f"protected path.*{path}"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+@pytest.mark.parametrize("path", ["taskfile.yml", "CI/run.sh"])
+def test_protected_paths_ignore_case(tmp_path, fake_gh, clock, path):
+    repo, cfg = setup(tmp_path, fake_gh, config=PROTECTED)
+    push_exact_path(repo, "solo/B-012", path, "x\n", tmp_path / "index")
+    with pytest.raises(sm.MergeRefused, match=f"protected path.*{path}"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize("config", ["", "[security]\nprotected_paths = []\n"])
+def test_without_protected_paths_the_same_change_merges(
+    tmp_path, fake_gh, clock, config
+):
+    _repo, cfg = setup(
+        tmp_path, fake_gh, config=config, pr_files={"Taskfile.yml": "x\n"}
+    )
+    assert run_merge(cfg, clock) == PR_URL
+
+
+def test_a_path_outside_protected_paths_merges(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(
+        tmp_path, fake_gh, config=PROTECTED, pr_files={"src/Taskfile.yml": "x\n"}
+    )
+    assert run_merge(cfg, clock) == PR_URL
+
+
+def test_moving_a_protected_file_away_is_refused(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh, config=PROTECTED)
+    push_to_main(repo, {"Taskfile.yml": "version: '3'\n"})
+    git(repo.work, "fetch", "-q", "origin")
+    git(repo.work, "switch", "-q", "solo/B-012")
+    git(repo.work, "merge", "-q", "--no-edit", "origin/main")
+    git(repo.work, "mv", "Taskfile.yml", "docs/old-taskfile.yml")
+    git(repo.work, "commit", "-qm", "move the Taskfile")
+    git(repo.work, "push", "-q", "origin", "solo/B-012")
+    git(repo.work, "switch", "-q", "main")
+    with pytest.raises(sm.MergeRefused, match="protected path.*Taskfile.yml"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+def test_allow_workflow_changes_does_not_allow_protected_paths(
+    tmp_path, fake_gh, clock
+):
+    _repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        config="[loop]\nallow_workflow_changes = true\n" + PROTECTED,
+        pr_files={"Taskfile.yml": "x\n"},
+    )
+    with pytest.raises(sm.MergeRefused, match="protected path"):
+        run_merge(cfg, clock)
+
+
+def test_protected_paths_come_from_the_config_of_origin(tmp_path, fake_gh, clock):
+    # The working tree drops the list: origin's config still protects the file.
+    repo, _cfg = setup(
+        tmp_path, fake_gh, config=PROTECTED, pr_files={"Taskfile.yml": "x\n"}
+    )
+    (repo.work / ".solo/config.toml").write_text("", encoding="utf-8")
+    with pytest.raises(sm.MergeRefused, match="protected path"):
+        run_merge(sc.load_config(repo.work), clock)
+    assert merge_calls(fake_gh) == []

@@ -36,6 +36,8 @@
 - `.solo/cache/` の読み込み: ディレクトリの直下のファイルだけ、symlink は拒否、秘密らしい文字列（トークン、秘密鍵、URL のパスワード）を含むと拒否する（`solo_config.py`）。
 - マージ: 検査したコミットに固定する。`.github/workflows` などを変更する pull request は、利用者が許可しない限り拒否する（`solo_merge.py`）。
 - マージの検査の設定: 作業ツリーではなく `origin/<デフォルトブランチ>` の `.solo/config.toml` から読む（項目のブランチはチェックアウトされたままなので、PR が自分の検査を弱められないようにする）。PR が `.solo/config.toml` や `.claude/`（hooks を含む）を変更したら、許可の設定なしで拒否する。人が手で merge する（`solo_merge.py`）。
+- 検査の定義ファイルの保護: 設定のコマンドが `task test` のようにリポジトリのファイルを経由する場合は、そのファイルを `[security] protected_paths`（パスの接頭辞の配列。既定は空。glob は使えず、`*` を含む項目は設定エラーになる）に並べる。PR が該当のパスを変更したら、`merge` は拒否し、人が手で merge する（`solo_merge.py`）。一覧はオーナーの設定から読むので、PR は変えられない。
+- 既知の限界: `protected_paths` があっても、PR 自身のテストコードや `tests/`、`conftest.py`、pytest の設定など、検査を弱める入口は残る。一覧に載せていないファイル（定義ファイルが取り込むファイルやスクリプトなど）も対象外。PR 自身のテストコードを信頼しない設計（別環境での実行など）はしていない。
 - 設定の上書き（`[skills]`）の検査: `prompt` で置き換えるときは、ベースのプロンプトの SHA-256（`prompt_base_sha256`）が合わないと拒否または警告する。上書きできるのは `prompt_append`、`prompt`、`prompt_base_sha256`、`max_visits` だけ（`solo_skills.py`）。`.solo/config.toml` の変更はオーナーだけが載せる扱いで、`[commands]` と同じ信頼の境界に置く。
 - モジュールの `path`: 相対パスで `..` を含まないこと（`solo_config.py`）。シンボリックリンクの検査はしない（設定ファイルは信頼する入力）。
 - セキュリティ検査の対象: `.solo/config.toml` と `.claude/` の変更は、バックログとして除外せず、常に sensitive path として扱う（`solo_security.py`）。

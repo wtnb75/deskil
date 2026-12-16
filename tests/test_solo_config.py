@@ -83,3 +83,34 @@ def test_sensitive_paths_are_read(tmp_path):
 def test_sensitive_paths_must_be_a_list_of_strings(tmp_path):
     write_config(tmp_path, "[security]\nsensitive_paths = [1]\n")
     assert any("sensitive_paths" in p for p in sc.config_problems(tmp_path))
+
+
+def test_protected_paths_default_is_empty(tmp_path):
+    write_config(tmp_path, "")
+    assert sc.load_config(tmp_path).protected_paths == []
+
+
+def test_protected_paths_are_read(tmp_path):
+    write_config(tmp_path, '[security]\nprotected_paths = ["Taskfile.yml", "ci/"]\n')
+    assert sc.config_problems(tmp_path) == []
+    assert sc.load_config(tmp_path).protected_paths == ["Taskfile.yml", "ci/"]
+
+
+def test_protected_paths_reject_globs(tmp_path):
+    write_config(
+        tmp_path, '[security]\nprotected_paths = ["plugins/*/hooks/", "ci/"]\n'
+    )
+    found = sc.config_problems(tmp_path)
+    assert len(found) == 1
+    assert "'plugins/*/hooks/' is a path prefix" in found[0]
+    with pytest.raises(sc.SoloError):
+        sc.load_config(tmp_path)
+
+
+@pytest.mark.parametrize("value", ["[1]", '"Taskfile.yml"', '["a", 1]'])
+def test_protected_paths_must_be_a_list_of_strings(tmp_path, value):
+    write_config(tmp_path, f"[security]\nprotected_paths = {value}\n")
+    assert any(
+        "security.protected_paths must be a list of strings" in p
+        for p in sc.config_problems(tmp_path)
+    )

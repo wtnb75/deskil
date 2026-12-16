@@ -61,7 +61,7 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "commands": set(COMMAND_NAMES),
     "loop": set(LOOP_DEFAULTS) | {"max_cost_usd"},
     "wiki": {"remote"},
-    "security": {"sensitive_paths", "patterns"},
+    "security": {"sensitive_paths", "protected_paths", "patterns"},
     "skills": set(),  # skill names: checked by solo_skills
     "modules": set(),  # module names: checked by _module_problems
     "categories": {"names"},
@@ -130,6 +130,7 @@ class Config:
     loop: dict[str, object] = field(default_factory=dict)
     wiki_remote: str = ""
     sensitive_paths: list[str] = field(default_factory=list)
+    protected_paths: list[str] = field(default_factory=list)  # prefixes for `merge`
     security_patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     skills: dict[str, dict[str, dict]] = field(default_factory=dict)
     modules: dict[str, Module] = field(default_factory=dict)
@@ -198,12 +199,21 @@ def _problems(raw: dict) -> list[str]:
     elif isinstance(wiki, dict) and wiki.get("remote", "").startswith("-"):
         out.append("wiki.remote must not start with '-'")
     security = raw.get("security", {})
-    if (
-        isinstance(security, dict)
-        and "sensitive_paths" in security
-        and not _is_str_list(security["sensitive_paths"])
-    ):
-        out.append("security.sensitive_paths must be a list of strings")
+    for key in ("sensitive_paths", "protected_paths"):
+        if (
+            isinstance(security, dict)
+            and key in security
+            and not _is_str_list(security[key])
+        ):
+            out.append(f"security.{key} must be a list of strings")
+    protected = security.get("protected_paths") if isinstance(security, dict) else None
+    if _is_str_list(protected):
+        # A prefix with `*` matches nothing, so the protection would be silently off.
+        out.extend(
+            f"security.protected_paths: {p!r} is a path prefix, globs are not supported"
+            for p in protected
+            if "*" in p
+        )
     if isinstance(security, dict) and "patterns" in security:
         import solo_security  # late: solo_security imports this module
 
@@ -407,6 +417,7 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         loop=loop,
         wiki_remote=raw.get("wiki", {}).get("remote", ""),
         sensitive_paths=list(raw.get("security", {}).get("sensitive_paths", [])),
+        protected_paths=list(raw.get("security", {}).get("protected_paths", [])),
         security_patterns=dict(raw.get("security", {}).get("patterns", {})),
         skills=dict(raw.get("skills", {})),
         modules=_build_modules(raw.get("modules", {})),
