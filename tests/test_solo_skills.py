@@ -265,11 +265,22 @@ def test_refine_defer_prompts_for_depends_or_lower_priority():
     prompt = data["states"]["write_deferred"]["prompt"]
     assert "why the item has to wait" in prompt
     assert "deskil solo set <ID> depends" in prompt
-    assert "deskil solo next-id" in prompt and "solo:idea" in prompt
+    assert "solo:idea" in prompt
     assert "lower its priority" in prompt
     assert "condition to resume" in prompt
     assert "change nothing" in prompt and "nothing was changed" in prompt
     assert "todo" in prompt
+
+
+@REFINE
+def test_refine_defer_creates_new_items_with_solo_new():
+    import tomllib
+
+    data = tomllib.loads(flow_path("refine").read_text(encoding="utf-8"))
+    prompt = data["states"]["write_deferred"]["prompt"]
+    assert "deskil solo new --title" in prompt and "--category" in prompt
+    assert "next-id" not in prompt and "usual format" not in prompt
+    assert "front matter by hand" in prompt
 
 
 @REFINE
