@@ -40,6 +40,9 @@ class LoopRun:
     tried: list[str] = field(default_factory=list)
     consecutive_failures: int = 0
     merged: list[str] = field(default_factory=list)
+    handed_over: list[dict] = field(
+        default_factory=list
+    )  # {"id", "url"}: checked by `merge --check-only`, left for a person to merge
     failed: list[dict] = field(default_factory=list)  # {"id", "reason", "pr"}
     stop: str | None = None
     refusals: dict[str, str] = field(

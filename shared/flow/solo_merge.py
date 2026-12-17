@@ -1,9 +1,10 @@
-"""solo_merge: check every merge condition of an implementation PR, then merge it.
+"""solo_merge: check every merge condition of an implementation PR, then merge it (or only check).
 
 Conditions (all checked here, in the CLI, not left to the AI): the item is `done` and every
 non-`(manual)` acceptance condition is marked; build, test and lint pass on the PR's branch;
 CI passes (when the project has CI for pull requests); the PR can be merged. The merge is pinned
-to the commit that was checked (`--match-head-commit`).
+to the commit that was checked (`--match-head-commit`). With `check_only` the same conditions are
+checked and nothing is merged.
 """
 
 from __future__ import annotations
@@ -445,11 +446,13 @@ def merge(
     run_id: str | None,
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], float] = time.time,
+    check_only: bool = False,
 ) -> str:
     """Merge the pull request of `item_id` if every condition holds; return its URL.
 
     A refusal is also written to the run record, so that `loop fail` can use it as the reason
     without the text passing through the AI (and through a shell).
+    With `check_only` nothing is merged; success is recorded only when `run_id` is given.
     """
     overrides: dict[str, int] = {}
     try:
@@ -459,7 +462,7 @@ def merge(
             cfg = solo_loop.effective_config(cfg, run)
         except SoloError:
             pass  # merge used outside a loop run
-        return _merge(cfg, item_id, run_id, sleep, now, overrides)
+        return _merge(cfg, item_id, run_id, sleep, now, overrides, check_only)
     except MergeRefused as exc:
         try:
             run = solo_loop.load_run(cfg, run_id)
@@ -478,6 +481,7 @@ def _merge(
     sleep: Callable[[float], None],
     now: Callable[[], float],
     overrides: dict[str, int],
+    check_only: bool,
 ) -> str:
     pr = _find_pr(cfg, item_id)
     branch = pr["headRefName"]
@@ -501,6 +505,13 @@ def _merge(
         _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
     finally:
         solo_publish.cleanup(cfg, wt)
+    url = str(pr["url"])
+    if check_only:
+        _check_head_unchanged(cfg, branch, sha)
+        # Without a run id this is a check by hand: it must not count in the latest run.
+        if run_id is not None:
+            _record_success(cfg, item_id, run_id, handed_over_url=url)
+        return url
     method = str(cfg.loop.get("merge_method", "squash"))
     res = _gh(
         cfg,
@@ -514,13 +525,45 @@ def _merge(
     )
     if res.returncode != 0:
         raise MergeRefused(f"the merge was not accepted: {_first_line(res)}")
+    _record_success(cfg, item_id, run_id)
+    return url
+
+
+def _check_head_unchanged(cfg: Config, branch: str, sha: str) -> None:
+    """Refuse when origin's branch is no longer the commit that was checked.
+
+    A merge is protected by `--match-head-commit`; a check without a merge needs this look.
+    """
+    ref = f"refs/heads/{branch}"
+    try:
+        listed = solo_publish.git(cfg.root, "ls-remote", "origin", ref)
+    except SoloError as exc:
+        raise MergeRefused(str(exc)) from exc
+    # The pattern matches the tail of a ref name: take only the ref of exactly this name.
+    lines = listed.stdout.decode(errors="surrogateescape").splitlines()
+    if f"{sha}\t{ref}" not in lines:
+        raise MergeRefused(
+            "the pull request's branch changed while it was checked; check it again"
+        )
+
+
+def _record_success(
+    cfg: Config, item_id: str, run_id: str | None, handed_over_url: str | None = None
+) -> None:
+    """Count the item as processed: handed over when a URL is given, else merged."""
     try:
         run = solo_loop.load_run(cfg, run_id)
     except SoloError:
-        run = None  # merge used outside a loop run
-    if run is not None:
+        return  # merge used outside a loop run
+    # A check can be repeated on the still open pull request: count the item once.
+    repeated = False
+    if handed_over_url is None:
         run.merged.append(item_id)
+    else:
+        others = [h for h in run.handed_over if h["id"] != item_id]
+        repeated = len(others) != len(run.handed_over)
+        run.handed_over = [*others, {"id": item_id, "url": handed_over_url}]
+    if not repeated:
         run.processed += 1
-        run.consecutive_failures = 0
-        solo_loop.save_run(cfg, run)
-    return str(pr["url"])
+    run.consecutive_failures = 0
+    solo_loop.save_run(cfg, run)
