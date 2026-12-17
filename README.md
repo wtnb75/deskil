@@ -382,6 +382,7 @@ deskil solo adopt-run <RUN_ID>       # move a flow run started before .solo/conf
 deskil solo rejected remove <ID>...  # remove processed rejected/<ID>.md files (only those)
 deskil solo merge <ID> [--run ID] [--check-only]   # merge an implementation PR if every condition holds (--check-only: check, do not merge)
 deskil solo loop start [--category C] [key=value ...] | next | fail <ID> --reason T | report   # the loop's run record and decisions
+deskil solo loop mode [--run ID]    # print `merge` or `handoff` (from [loop] merge, fixed at loop start)
 deskil solo loop finish              # leave the item branch: detach at origin's default branch (clean tree only)
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
 deskil solo areas build [PATH...] | next | done | skip --reason R | check | report   # full-review's review areas (.solo/cache/full-review-areas.toml)
@@ -463,6 +464,13 @@ latest one). With `--run ID`, a success is also recorded in that run: the ID and
 `merged`), the item counts as processed (once, however often it is checked) and the count of failures in a row goes back to 0.
 Without `--run`, a success changes no run record, so you can use it to check a pull request by hand. The check is refused when
 the branch changed while it ran; a push after the check is not noticed, so look at the pull request again before you merge it.
+
+`[loop] merge = "auto"` (default) merges as described above. With `merge = "never"` the loop does everything up to and including
+the independent review, then runs `deskil solo merge <ID> --check-only --run <ID>` instead of merging, and goes on to the next item with the
+pull request left open: a person reviews and merges it. The mode is fixed when `loop start` runs (`deskil solo loop mode` prints `merge` or
+`handoff`), so a config change does not affect a running loop. `loop report` lists the handed-over pull requests with their URLs, and
+`max_items` counts them. Because the loop never merges, you can require reviews with branch protection; a refused check is recorded as a failure as usual.
+Items that depend on a handed-over item stay blocked until it is merged, and `max_open_prs` limits how many pull requests wait for a person.
 
 A failed item becomes a draft pull request (if it has changes) with the reason as a comment, is left untouched (still `ready`, so the parked
 pull request does not conflict with the default branch; its open pull request keeps `loop` from picking it again). A person

@@ -80,6 +80,20 @@ def test_sensitive_paths_are_read(tmp_path):
     assert sc.load_config(tmp_path).sensitive_paths == ["a/", "b/*.py"]
 
 
+def test_loop_merge_defaults_to_auto_and_accepts_never(tmp_path):
+    write_config(tmp_path, "")
+    assert sc.load_config(tmp_path).loop["merge"] == "auto"
+    write_config(tmp_path, '[loop]\nmerge = "never"\n')
+    assert sc.config_problems(tmp_path) == []
+    assert sc.load_config(tmp_path).loop["merge"] == "never"
+
+
+@pytest.mark.parametrize("value", ['"always"', '"Never"', "true", "1"])
+def test_loop_merge_rejects_other_values(tmp_path, value):
+    write_config(tmp_path, f"[loop]\nmerge = {value}\n")
+    assert any("loop.merge" in p for p in sc.config_problems(tmp_path))
+
+
 def test_sensitive_paths_must_be_a_list_of_strings(tmp_path):
     write_config(tmp_path, "[security]\nsensitive_paths = [1]\n")
     assert any("sensitive_paths" in p for p in sc.config_problems(tmp_path))

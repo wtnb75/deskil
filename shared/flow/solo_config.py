@@ -19,6 +19,9 @@ LOOP_DEFAULTS: dict[str, object] = {
     "min_remaining_5h": 20,
     "min_remaining_weekly": 20,
     "merge_method": "squash",
+    # "auto": merge when every condition holds; "never": check the conditions, leave the pull
+    # request open and hand it to a person.
+    "merge": "auto",
     "update_wiki": False,
     "state_dir": "",
     "ci_appear_timeout": 120,  # seconds to wait for the first CI check to be registered
@@ -51,6 +54,7 @@ LOOP_INT_RANGES: dict[str, tuple[int, int]] = {
 }
 
 REQUIRE_CI_VALUES = ("auto", "always", "never")
+MERGE_VALUES = ("auto", "never")
 
 # section -> allowed keys
 
@@ -242,6 +246,9 @@ def _problems(raw: dict) -> list[str]:
         mode = loop.get("require_ci")
         if type(mode) is str and mode not in REQUIRE_CI_VALUES:
             out.append(f"loop.require_ci must be one of {', '.join(REQUIRE_CI_VALUES)}")
+        merge = loop.get("merge")
+        if type(merge) is str and merge not in MERGE_VALUES:
+            out.append(f"loop.merge must be one of {', '.join(MERGE_VALUES)}")
         # An estimate in USD, not in LOOP_DEFAULTS: unset means no cost limit.
         cost = loop.get("max_cost_usd")
         if "max_cost_usd" in loop and (type(cost) not in (int, float) or not cost > 0):

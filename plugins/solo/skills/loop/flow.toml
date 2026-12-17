@@ -89,7 +89,7 @@ goto = "review"
 [[states.review_check.choices]]
 label = "skip"
 when = "The last line is `skip: ...`"
-goto = "merge"
+goto = "mode_check"
 
 [states.review]
 notes = ["merge_only"]
@@ -111,7 +111,7 @@ on_exceed = "finish"
 [[states.review.choices]]
 label = "clean"
 when = "No findings, or the review could not be done"
-goto = "merge"
+goto = "mode_check"
 
 [[states.review.choices]]
 label = "findings"
@@ -142,11 +142,48 @@ on_exceed = "finish"
 [[states.review_fix.choices]]
 label = "fixed"
 when = "The findings were handled and pushed (`PR: <url>`)"
-goto = "merge"
+goto = "mode_check"
 
 [[states.review_fix.choices]]
 label = "failed"
 when = "The subagent ended with `FAILED: <reason>`"
+goto = "fail"
+
+[states.mode_check]
+notes = ["run_id"]
+prompt = """Run `deskil solo loop mode --run <record id>`. It prints `merge` when this run merges the pull requests (the setting `merge = "auto"`),
+or `handoff` when it leaves them open for a person to merge (the setting `merge = "never"`). The mode was fixed when the run started."""
+max_visits = 200
+on_exceed = "finish"
+
+[[states.mode_check.choices]]
+label = "merge"
+when = "It printed `merge`, or failed"
+goto = "merge"
+
+[[states.mode_check.choices]]
+label = "handoff"
+when = "It printed `handoff`"
+goto = "handoff"
+
+[states.handoff]
+notes = ["run_id", "merge_only"]
+prompt = """Run `deskil solo merge <ID> --check-only --run <record id>`. It checks every condition that `merge` checks (marked acceptance criteria,
+build, test and lint on the branch, CI, mergeability) but never merges: the pull request stays open for a person. Exit code 0 prints
+`checked: <url>` and records the item as handed over; exit code 1 prints `refused: <reason>` as its first line.
+The command waits for CI, so it can take several minutes. Run it with the maximum timeout that the tool you run it with allows (the default
+timeout is too short). If it still moves to the background, wait for its completion notice and use that result. Do not start it a second time."""
+max_visits = 200
+on_exceed = "finish"
+
+[[states.handoff.choices]]
+label = "checked"
+when = "It printed `checked: <url>`"
+goto = "next"
+
+[[states.handoff.choices]]
+label = "refused"
+when = "It printed `refused: <reason>`, or failed"
 goto = "fail"
 
 [states.merge]

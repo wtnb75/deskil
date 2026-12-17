@@ -81,6 +81,47 @@ def test_start_creates_a_record(repo):
     assert data["processed"] == 0 and data["tried"] == [] and data["failed"] == []
 
 
+def test_start_saves_the_merge_mode_and_a_later_config_change_does_not_alter_it(repo):
+    cfg = cfg_with(repo.work, '[loop]\nmerge = "never"\n')
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW)
+    assert run.merge_mode == "handoff"
+    cfg2 = cfg_with(repo.work, '[loop]\nmerge = "auto"\n')
+    assert sl.load_run(cfg2, run.id).merge_mode == "handoff"
+    settle(repo.work)
+    assert sl.start_run(cfg2, NOW + datetime.timedelta(seconds=5)).merge_mode == "merge"
+
+
+def test_cli_loop_mode_prints_the_mode_of_the_run(repo, monkeypatch, capsys):
+    cfg = cfg_with(repo.work, '[loop]\nmerge = "never"\n')
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "mode", "--run", run.id]) == 0
+    assert capsys.readouterr().out.strip() == "handoff"
+
+
+def test_a_run_record_without_merge_mode_is_a_merge_run(repo):
+    cfg = cfg_with(repo.work)
+    run = sl.start_run(cfg, NOW)
+    path = sl.state_dir(cfg) / "loop" / f"{run.id}.json"
+    data = json.loads(path.read_text())
+    data.pop("merge_mode")
+    path.write_text(json.dumps(data))
+    assert sl.load_run(cfg, run.id).merge_mode == "merge"
+
+
+def test_report_lists_the_handed_over_items_with_their_urls(repo):
+    cfg = cfg_with(repo.work, '[loop]\nmerge = "never"\n')
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW)
+    run.handed_over = [{"id": "B-012", "url": "https://example.test/pr/1"}]
+    run.processed = 1
+    text = sl.report(cfg, run)
+    assert "B-012: https://example.test/pr/1" in text
+    assert "1 item(s) processed" in text
+
+
 def test_start_refuses_dirty_backlog_with_publish_guidance(repo):
     cfg = cfg_with(repo.work)
     settle(repo.work)
