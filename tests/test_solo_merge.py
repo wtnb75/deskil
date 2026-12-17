@@ -376,6 +376,145 @@ def test_cli_exit_codes(tmp_path, fake_gh, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines()[0].startswith("refused: ")
 
 
+# --- check only ---
+
+
+def run_check(cfg, clock, run_id=None):
+    return sm.merge(
+        cfg, "B-012", run_id, sleep=clock.sleep, now=clock.now, check_only=True
+    )
+
+
+def start_loop_run(cfg):
+    return sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+
+
+def test_check_only_does_not_merge_and_records_the_handover(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    run = start_loop_run(cfg)
+    run.consecutive_failures = 2
+    sl.save_run(cfg, run)
+    assert run_check(cfg, clock, run.id) == PR_URL
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [{"id": "B-012", "url": PR_URL}]
+    assert after.processed == 1 and after.consecutive_failures == 0
+    assert after.merged == []
+
+
+def test_check_only_refuses_when_the_branch_moved_during_the_checks(
+    tmp_path, fake_gh, clock, monkeypatch
+):
+    # A plain merge is pinned to the checked commit; a check must not report a newer one.
+    repo, cfg = setup(tmp_path, fake_gh)
+    original = sm._check_ci_and_commands
+
+    def push_meanwhile(*args):
+        original(*args)
+        git(repo.origin, "update-ref", "refs/heads/solo/B-012", "refs/heads/main")
+
+    monkeypatch.setattr(sm, "_check_ci_and_commands", push_meanwhile)
+    run = start_loop_run(cfg)
+    with pytest.raises(sm.MergeRefused, match="changed while it was checked"):
+        run_check(cfg, clock, run.id)
+    assert sl.load_run(cfg, run.id).handed_over == []
+
+
+def test_check_only_compares_the_exact_ref_of_the_branch(
+    tmp_path, fake_gh, clock, monkeypatch
+):
+    # `ls-remote` matches the tail of a ref name, and this decoy sorts before the real branch.
+    repo, cfg = setup(tmp_path, fake_gh)
+    sha = git(repo.origin, "rev-parse", "refs/heads/solo/B-012").strip()
+    git(repo.origin, "update-ref", "refs/heads/refs/heads/solo/B-012", sha)
+    original = sm._check_ci_and_commands
+
+    def push_meanwhile(*args):
+        original(*args)
+        git(repo.origin, "update-ref", "refs/heads/solo/B-012", "refs/heads/main")
+
+    monkeypatch.setattr(sm, "_check_ci_and_commands", push_meanwhile)
+    with pytest.raises(sm.MergeRefused, match="changed while it was checked"):
+        run_check(cfg, clock)
+
+
+def test_check_only_twice_counts_the_item_once(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    run = start_loop_run(cfg)
+    run_check(cfg, clock, run.id)
+    run_check(cfg, clock, run.id)
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [{"id": "B-012", "url": PR_URL}]
+    assert after.processed == 1
+
+
+def test_check_only_without_a_run_id_does_not_count(tmp_path, fake_gh, clock):
+    # A check by hand must not count in the latest loop run.
+    _repo, cfg = setup(tmp_path, fake_gh)
+    run = start_loop_run(cfg)
+    assert run_check(cfg, clock) == PR_URL
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [] and after.processed == 0
+
+
+def test_check_only_refusal_without_a_run_id_goes_to_the_latest_run(
+    tmp_path, fake_gh, clock
+):
+    # The same as a refusal of a plain merge.
+    _repo, cfg = setup(tmp_path, fake_gh, mark=" ")
+    run = start_loop_run(cfg)
+    with pytest.raises(sm.MergeRefused):
+        run_check(cfg, clock)
+    assert sl.load_run(cfg, run.id).refusals["B-012"].startswith("refused: ")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "gh", "reason"),
+    [
+        ({"mark": " "}, None, "acceptance"),
+        ({"config": '[commands]\nbuild = "exit 1"\n'}, None, "build failed"),
+        ({"config": '[commands]\ntest = "exit 1"\n'}, None, "test failed"),
+        ({"config": '[commands]\nlint = "exit 1"\n'}, None, "lint failed"),
+        ({}, ("pr checks", [check("test", "fail")]), "CI failed"),
+        ({}, ("pr view", {"mergeable": "CONFLICTING"}), "conflicts"),
+    ],
+)
+def test_check_only_records_the_refusal(tmp_path, fake_gh, clock, kwargs, gh, reason):
+    _repo, cfg = setup(tmp_path, fake_gh, **kwargs)
+    if gh:
+        fake_gh.on(gh[0], stdout=json.dumps(gh[1]), replace=True)
+    run = start_loop_run(cfg)
+    with pytest.raises(sm.MergeRefused, match=reason):
+        run_check(cfg, clock, run.id)
+    assert merge_calls(fake_gh) == []
+    after = sl.load_run(cfg, run.id)
+    assert after.refusals["B-012"].startswith("refused: ")
+    assert reason in after.refusals["B-012"]
+    assert after.handed_over == [] and after.processed == 0
+
+
+def test_cli_check_only(tmp_path, fake_gh, monkeypatch, capsys):
+    repo, _cfg = setup(tmp_path, fake_gh)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["merge", "B-012", "--check-only"]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"checked: {PR_URL}"]
+    fake_gh.on("pr view", stdout=json.dumps({"mergeable": "CONFLICTING"}), replace=True)
+    assert solo.main(["merge", "B-012", "--check-only"]) == 1
+    assert capsys.readouterr().out.splitlines()[0].startswith("refused: ")
+    assert merge_calls(fake_gh) == []
+
+
+def test_a_run_record_without_handed_over_still_loads(tmp_path, fake_gh):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    run = start_loop_run(cfg)
+    path = sl.state_dir(cfg) / "loop" / f"{run.id}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("handed_over", None)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert sl.load_run(cfg, run.id).handed_over == []
+
+
 # --- the pull request cannot choose its own CI ---
 
 
