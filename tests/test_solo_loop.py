@@ -552,41 +552,25 @@ def fail(cfg, run, reason="tests did not pass"):
     return sl.fail_item(cfg, "B-012", reason, run.id, NOW)
 
 
-def record_branch(fake_gh):
-    heads = [
-        c[c.index("--head") + 1]
-        for c in fake_gh.calls()
-        if c[:2] == ["pr", "create"] and "--head" in c
-    ]
-    return [h for h in heads if h.startswith("solo/backlog-")][-1]
-
-
-def show_on_origin(repo, ref, path):
-    return git(repo.origin, "show", f"{ref}:{path}")
-
-
-def test_fail_resets_the_item_to_todo_with_a_record(repo, fake_gh):
+def test_fail_leaves_the_item_file_alone(repo, fake_gh):
+    # The parked PR holds the `done` version of the file: changing it on the default
+    # branch too would make that PR conflict.
     cfg = fail_setup(repo, fake_gh)
+    before = git(repo.origin, "rev-parse", "main")
     fail(cfg, fresh_run(cfg))
-    text = show_on_origin(repo, record_branch(fake_gh), "docs/backlog/B-012.md")
-    assert 'status = "todo"' in text and "closed" not in text
-    assert "## 失敗の記録" in text
-    assert "tests did not pass" in text and PR_URL in text
+    assert git(repo.origin, "rev-parse", "main") == before
+    text = git(repo.origin, "show", "main:docs/backlog/B-012.md")
+    assert 'status = "ready"' in text and "Failure record" not in text
+    assert "失敗の記録" not in text
+    creates = [c for c in fake_gh.calls() if c[:2] == ["pr", "create"]]
+    assert creates == []  # no backlog pull request
 
 
-def test_fail_record_heading_follows_the_language(repo, fake_gh):
-    cfg = fail_setup(repo, fake_gh, language="en")
-    fail(cfg, fresh_run(cfg))
-    text = show_on_origin(repo, record_branch(fake_gh), "docs/backlog/B-012.md")
-    assert "## Failure record" in text and "## 失敗の記録" not in text
-
-
-def test_fail_adds_to_an_existing_record(repo, fake_gh):
+def test_fail_keeps_an_existing_record_untouched(repo, fake_gh):
     cfg = fail_setup(repo, fake_gh, existing_record=True)
     fail(cfg, fresh_run(cfg))
-    text = show_on_origin(repo, record_branch(fake_gh), "docs/backlog/B-012.md")
-    assert text.count("## 失敗の記録") == 1
-    assert text.index("first try") < text.index("tests did not pass")
+    text = git(repo.origin, "show", "main:docs/backlog/B-012.md")
+    assert text.count("## 失敗の記録") == 1 and "tests did not pass" not in text
 
 
 def test_fail_makes_the_pr_draft_and_comments(repo, fake_gh):
@@ -611,17 +595,16 @@ def test_fail_without_a_branch_makes_no_pr(repo, fake_gh):
     cfg = fail_setup(repo, fake_gh, pr="nobranch")
     fake_gh.on("pr create", stdout="https://github.com/o/r/pull/10")
     out = fail(cfg, fresh_run(cfg))
-    creates = [c for c in fake_gh.calls() if c[:2] == ["pr", "create"]]
-    assert all("--draft" not in c for c in creates)  # only the backlog publish
+    assert not [c for c in fake_gh.calls() if c[:2] == ["pr", "create"]]
     assert "no pull request" in out
 
 
-def test_state_is_updated_even_when_publish_fails(repo, fake_gh):
-    cfg = fail_setup(repo, fake_gh)
+def test_state_is_updated_even_when_the_draft_pr_fails(repo, fake_gh):
+    cfg = fail_setup(repo, fake_gh, pr="none")
     fake_gh.on("pr create", stderr="boom", rc=1)
     run = fresh_run(cfg)
-    with pytest.raises(sc.SoloError, match="could not record"):
-        fail(cfg, run)
+    out = fail(cfg, run)
+    assert "could not create a draft pull request" in out
     after = sl.load_run(cfg, run.id)
     assert after.tried == ["B-012"] and after.consecutive_failures == 1
     assert after.processed == 1 and after.failed[0]["id"] == "B-012"
@@ -631,9 +614,7 @@ def test_state_is_updated_even_when_publish_fails(repo, fake_gh):
 def test_failed_item_is_not_picked_again_in_the_same_run(repo, fake_gh):
     cfg = fail_setup(repo, fake_gh, pr="nobranch")
     run = fresh_run(cfg)
-    fake_gh.on("pr create", stderr="boom", rc=1)
-    with pytest.raises(sc.SoloError):
-        fail(cfg, run)
+    fail(cfg, run)
     (item, _msg), _ = run_next(cfg, sl.load_run(cfg, run.id))
     assert item is None  # B-012 is still `ready` on origin, but it was tried
 
@@ -652,9 +633,8 @@ def test_cli_fail_exit_codes(repo, fake_gh, monkeypatch, capsys):
     monkeypatch.chdir(repo.work)
     assert solo.main(["loop", "fail", "B-012", "--reason", "x", "--run", "r1"]) == 0
     assert "B-012" in capsys.readouterr().out
-    fake_gh.on("pr create", stderr="boom", rc=1, replace=True)
     sl.save_run(cfg, fresh_run(cfg))
-    assert solo.main(["loop", "fail", "B-012", "--reason", "x", "--run", "r1"]) == 1
+    assert solo.main(["loop", "fail", "B-012", "--reason", "x", "--run", "r1"]) == 0
 
 
 # --- the reason of a failure never travels through a shell string ---
