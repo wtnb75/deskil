@@ -175,7 +175,7 @@ If the merge refused it, run `deskil solo loop fail <ID> --run <record id>` (it 
 If the implementation failed, take the reason from its `FAILED: <reason>` line, write it on one line to the file
 `.solo/cache/fail-reason.txt` with the Write tool (never with a shell command, never inside a quoted shell argument: it is text
 that came from another process), and run `deskil solo loop fail <ID> --run <record id> --reason-file .solo/cache/fail-reason.txt`.
-The command makes the pull request (if any) a draft with the reason as a comment, sends the item back to todo with a record,
+The command makes the pull request (if any) a draft with the reason as a comment, leaves the item file as it is (changing it would make the parked pull request conflict),
 and counts the failure. If the command itself fails, go on anyway: the failure is counted in the run record, and the item is not
 tried again in this run."""
 goto = "next"

@@ -482,9 +482,6 @@ def next_item(
 
 # --- loop fail ---
 
-RECORD_HEADINGS = {"ja": "## 失敗の記録"}
-RECORD_HEADING_DEFAULT = "## Failure record"
-
 
 def _gh_plain(cfg: Config, *args: str) -> subprocess.CompletedProcess[str]:
     return solo_proc.run_gh(cfg.root, *args)
@@ -579,27 +576,6 @@ def _park_pr(
     return created.stdout.strip().splitlines()[-1], notes
 
 
-def _with_failure_record(
-    item: solo_items.Item, heading: str, line: str, today: datetime.date
-) -> bytes:
-    text = solo_items.set_field(item, "status", "todo", today)
-    lines = text.split(item.newline)
-    for i, existing in enumerate(lines):
-        if existing.rstrip() == heading:
-            j = i + 1
-            while j < len(lines) and lines[j].strip() == "":
-                j += 1
-            while j < len(lines) and lines[j].startswith("- "):
-                j += 1
-            lines.insert(j, line)
-            break
-    else:
-        while lines and lines[-1] == "":
-            lines.pop()
-        lines += ["", heading, line, ""]
-    return item.newline.join(lines).encode("utf-8")
-
-
 REASON_MAX = 500
 
 
@@ -663,9 +639,11 @@ def fail_item(
     run_id: str | None,
     now: datetime.datetime,
 ) -> str:
-    """Give up on an item: park its work as a draft PR, send it back to `todo` with a record
-    of what went wrong (published from origin's version), and count the failure in the run.
+    """Give up on an item: park its work as a draft PR and count the failure in the run.
 
+    The item file is not touched: it stays `ready` on the default branch, so it cannot
+    conflict with the `done` version in the parked PR. `next_item` skips an item with an
+    open PR, and the reason is on the PR (comment) and in the run record.
     The run is updated whatever happens, so a failed item is not tried again in this run.
     """
     run = load_run(cfg, run_id)
@@ -678,29 +656,12 @@ def fail_item(
     default = solo_publish.default_branch(cfg.root)
     solo_publish.git(cfg.root, "fetch", "origin", check=False)
     url, notes = _park_pr(cfg, item_id, reason, default)
-    error: SoloError | None = None
-    try:
-        rel = f"{cfg.backlog_dir.relative_to(cfg.root).as_posix()}/{item_id}.md"
-        blob = solo_publish.git(cfg.root, "show", f"origin/{default}:{rel}")
-        item = solo_items.parse_item(Path(rel), blob.stdout.decode("utf-8"))
-        heading = RECORD_HEADINGS.get(cfg.language, RECORD_HEADING_DEFAULT)
-        line = f"- {now.date().isoformat()}: {reason}" + (
-            f" (PR: {url})" if url else ""
-        )
-        data = _with_failure_record(item, heading, line, now.date())
-        solo_publish.publish_contents(
-            cfg, {rel: data}, f"solo: record the failure of {item_id}", now
-        )
-    except SoloError as exc:
-        error = exc
     if item_id not in run.tried:
         run.tried.append(item_id)
     run.failed.append({"id": item_id, "reason": reason, "pr": url or ""})
     run.consecutive_failures += 1
     run.processed += 1
     save_run(cfg, run)
-    if error is not None:
-        raise SoloError(f"could not record the failure in the backlog: {error}")
     out = [f"failed: {item_id}: {reason}"]
     if url:
         out.append(f"draft pull request: {url}")

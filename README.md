@@ -464,8 +464,9 @@ latest one). With `--run ID`, a success is also recorded in that run: the ID and
 Without `--run`, a success changes no run record, so you can use it to check a pull request by hand. The check is refused when
 the branch changed while it ran; a push after the check is not noticed, so look at the pull request again before you merge it.
 
-A failed item becomes a draft pull request (if it has changes) with the reason as a comment, goes back to `todo` with a record
-(`## Failure record`) and is published to the default branch; `refine` takes it from there. `loop start` refuses to begin when
+A failed item becomes a draft pull request (if it has changes) with the reason as a comment, is left untouched (still `ready`, so the parked
+pull request does not conflict with the default branch; its open pull request keeps `loop` from picking it again). A person
+reviews and merges that pull request, or closes it and sets the item to `todo` or `dropped`. `loop start` refuses to begin when
 the working tree has uncommitted changes. `loop start max_items=3 min_remaining_5h=10` overrides the numeric `[loop]` values
 (`max_items`, `max_open_prs`, `max_consecutive_failures`, `min_remaining_5h`, `min_remaining_weekly`, `ci_appear_timeout`,
 `ci_timeout`, `local_check_timeout`, `git_timeout`, `review_min_lines`) for that run only; they are kept in the run record, used by `loop next` and `merge`, and shown by `loop report`.
