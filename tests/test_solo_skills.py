@@ -838,13 +838,16 @@ AGENT = ROOT / "plugins" / "solo" / "agents" / "impl-worker.md"
 @LOOP
 def test_loop_merged_path(tmp_path):
     out = path_of(
-        "loop", ["started", "next", "pr", "skip", "merged", "stop", "no"], tmp_path
+        "loop",
+        ["started", "next", "pr", "skip", "merge", "merged", "stop", "no"],
+        tmp_path,
     )
     assert out == [
         "start",
         "next",
         "implement",
         "review_check",
+        "mode_check",
         "merge",
         "next",
         "wiki_check",
@@ -867,13 +870,16 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
         "report",
     ]
     out = path_of(
-        "loop", ["started", "next", "pr", "skip", "refused", "stop", "no"], tmp_path
+        "loop",
+        ["started", "next", "pr", "skip", "merge", "refused", "stop", "no"],
+        tmp_path,
     )
     assert out == [
         "start",
         "next",
         "implement",
         "review_check",
+        "mode_check",
         "merge",
         "fail",
         "next",
@@ -886,25 +892,77 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
 @LOOP
 def test_loop_review_sits_between_implement_and_merge(tmp_path):
     base = ["started", "next", "pr"]
-    tail = ["merged", "stop", "no"]
-    assert path_of("loop", base + ["run", "clean"] + tail, tmp_path)[2:7] == [
+    tail = ["merge", "merged", "stop", "no"]
+    assert path_of("loop", base + ["run", "clean"] + tail, tmp_path)[2:8] == [
         "implement",
         "review_check",
         "review",
+        "mode_check",
         "merge",
         "next",
     ]
     out = path_of("loop", base + ["run", "findings", "fixed"] + tail, tmp_path)
-    assert out[2:8] == [
+    assert out[2:9] == [
         "implement",
         "review_check",
         "review",
         "review_fix",
+        "mode_check",
         "merge",
         "next",
     ]
     out = path_of("loop", base + ["run", "findings", "failed", "stop", "no"], tmp_path)
     assert out[2:7] == ["implement", "review_check", "review", "review_fix", "fail"]
+
+
+@LOOP
+def test_loop_handoff_path_skips_merge_and_goes_on(tmp_path):
+    out = path_of(
+        "loop",
+        ["started", "next", "pr", "run", "clean", "handoff", "checked", "stop", "no"],
+        tmp_path,
+    )
+    assert out == [
+        "start",
+        "next",
+        "implement",
+        "review_check",
+        "review",
+        "mode_check",
+        "handoff",
+        "next",
+        "wiki_check",
+        "finish",
+        "report",
+    ]
+    assert "merge" not in out
+
+
+@LOOP
+def test_loop_handoff_refusal_goes_to_fail(tmp_path):
+    out = path_of(
+        "loop",
+        ["started", "next", "pr", "skip", "handoff", "refused", "stop", "no"],
+        tmp_path,
+    )
+    assert out[2:8] == [
+        "implement",
+        "review_check",
+        "mode_check",
+        "handoff",
+        "fail",
+        "next",
+    ]
+    assert "merge" not in out
+
+
+@LOOP
+def test_loop_handoff_runs_check_only():
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    assert "deskil solo loop mode --run" in states["mode_check"]["prompt"]
+    assert "--check-only --run" in states["handoff"]["prompt"]
 
 
 @LOOP
@@ -932,7 +990,8 @@ def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
 
 @LOOP
 def test_loop_repetition_is_bounded_by_the_run_wide_visit_limit(tmp_path):
-    results = ["started", *["next", "pr", "skip", "merged"] * 201]
+    # The failed path is the shortest per item (the dry-run stops after 1000 steps).
+    results = ["started", *["next", "failed"] * 201]
     out = path_of("loop", results, tmp_path)
     assert out.count("next") == 200 and out[-2:] == ["finish", "report"]
 
@@ -950,7 +1009,7 @@ def test_loop_visit_limits_are_above_the_max_items_upper_bound():
 @pytest.mark.parametrize(
     "item",
     [
-        pytest.param(["next", "pr", "skip", "merged"], id="merged"),
+        pytest.param(["next", "pr", "skip", "merge", "merged"], id="merged"),
         pytest.param(["next", "failed"], id="failed"),
     ],
 )
@@ -1125,6 +1184,8 @@ def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_th
             "report": ["run_id"],
             "implement": ["run_id", "merge_only"],
             "review_check": ["run_id"],
+            "mode_check": ["run_id"],
+            "handoff": ["run_id", "merge_only"],
             "review": ["merge_only"],
             "review_fix": ["run_id", "merge_only"],
         }.get(name, [])

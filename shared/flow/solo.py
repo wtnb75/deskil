@@ -807,6 +807,9 @@ def cmd_loop(args: argparse.Namespace) -> int:
     if args.loop_command == "report":
         print(solo_loop.report(cfg, solo_loop.load_run(cfg, args.run)))
         return 0
+    if args.loop_command == "mode":
+        print(solo_loop.load_run(cfg, args.run).merge_mode)
+        return 0
     if args.loop_command == "finish":
         print(solo_loop.finish(cfg))
         return 0
@@ -1164,6 +1167,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     )
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     q = lsub.add_parser("report", help="print what a run did")
+    q.add_argument("--run", metavar="ID", help="default: the latest run")
+    q = lsub.add_parser(
+        "mode", help="print `merge` or `handoff`: what the run does with a checked PR"
+    )
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     lsub.add_parser(
         "finish",

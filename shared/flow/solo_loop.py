@@ -58,6 +58,9 @@ class LoopRun:
     notes: list[dict] = field(
         default_factory=list
     )  # {"id", "kind", "text"}: things noticed during the run (see NOTE_KINDS)
+    merge_mode: str = (
+        "merge"  # "merge" or "handoff": fixed by `loop start` from `[loop] merge`
+    )
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -169,6 +172,7 @@ def start_run(
         overrides=given,
         start_cost_usd=read_cost(now.timestamp())[0],
         category=category,
+        merge_mode="handoff" if cfg.loop.get("merge") == "never" else "merge",
     )
     save_run(cfg, run)
     return run
@@ -240,6 +244,9 @@ def report(cfg: Config, run: LoopRun) -> str:
             "overrides: " + ", ".join(f"{k}={v}" for k, v in run.overrides.items())
         )
     lines.append("merged: " + (", ".join(run.merged) if run.merged else "none"))
+    if run.merge_mode == "handoff" or run.handed_over:
+        lines.append("handed over (pull requests left open for a person to merge):")
+        lines += [f"  {h['id']}: {h['url']}" for h in run.handed_over] or ["  none"]
     if run.failed:
         lines.append("failed:")
         lines += [
