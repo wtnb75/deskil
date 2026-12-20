@@ -20,8 +20,8 @@ opencode configuration):
 opencode plugin add github:wtnb75/deskil
 ```
 
-The plugin registers the `deskil` and `solo` skills (except `flow-optimize` and `loop`, which are not
-supported in opencode). Install [the `deskil` command](#the-deskil-command) separately as well:
+The plugin registers the `deskil` and `solo` skills (except `flow-optimize`, which is not supported in
+opencode) and the agents of the [solo loop](#solo-loop-in-opencode). Install [the `deskil` command](#the-deskil-command) separately as well:
 
 ```
 uv tool install git+https://github.com/wtnb75/deskil
@@ -45,11 +45,30 @@ Differences from Claude Code:
 - `allowed-tools` in `SKILL.md` is ignored: what a skill may run is decided by your opencode permissions
   (the default `build` agent allows everything).
 - Agent definitions for `delegate` states are read from `.opencode/agents/`, not from `.claude/agents/`
-  or a plugin's `agents/`.
+  or a plugin's `agents/` (the plugin above registers the two workers of the solo loop itself).
 - `init` is also a built-in opencode command (guided `AGENTS.md` setup), and skills are not listed among
   the commands of the server API. To run the `solo` skill, write `@init` in your message (or ask for it
   in words, "use the init skill") instead of `/init`.
-- `flow-optimize` and `loop` are not supported.
+- `flow-optimize` is not supported.
+
+### solo loop in opencode
+
+The loop needs the plugin (the `skills` setting alone does not register its agents). Select the
+`solo-loop` agent, then ask for the `loop` skill. `solo-loop` and the workers `solo:impl-worker` and
+`solo:wiki-worker` deny `gh *` and `git *push*` in the shell tool; `deskil solo` runs git and gh itself
+and is not affected. Limits:
+
+- The rules match command strings, so they are not a complete barrier. `git *push*` also matches other git
+  commands that contain `push`, such as `git stash push`.
+- Permission rules in your own or the project's opencode configuration come after the plugin's rules, and
+  the later rule wins: if they allow the shell (for example `"bash": "allow"`), the denial is undone. Check
+  your configuration before you run the loop.
+- The `tools` list of the worker definitions is ignored: apart from the rules above, the workers may use
+  every tool your permissions allow.
+- Run the loop from another agent, such as `build`, and the session that merges is not restricted.
+- The independent review runs in the built-in `general` agent, which does not get these rules.
+- The limits on the usage windows and on the cost do not work in opencode. The loop still stops on the
+  other conditions (number of items, consecutive failures, open pull requests).
 
 ## The `deskil` command
 
