@@ -42,6 +42,6 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@latest
+        run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest
       - name: Validate and test the plugin mods
         run: task test:mod
