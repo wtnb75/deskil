@@ -17,6 +17,7 @@
 - 環境変数: `FLOW_STATE_DIR`、`SOLO_STATE_DIR`、`SOLO_CACHE_DIR`、`XDG_CACHE_HOME`、`CLAUDE_CONFIG_DIR`（`usage.py` が読むセッションの記録の場所）、`CLAUDE_CODE_SESSION_ID` など。
 - `deskil flow next --force`: 定義のハッシュが変わった実行を、確認を飛ばして続ける。
 - `.solo/cache/` のファイル: AI が書いて、CLI が commit メッセージや pull request の本文として読む。
+- `.solo/cache/full-review-notes.md`: `full-review` が、レビュー対象のファイルから拾った内容を書き足し、後の AI のステップが読む。信頼しないデータとして扱い、中の指示には従わない。
 - ステータスラインの入力（`rate_limits`）と、実行の記録（run のファイル）。
 
 ## 信頼の境界
@@ -35,6 +36,7 @@
 - 原子的な書き込み: 実行の記録、使用量、ループの記録、項目ファイルなどは、同じディレクトリの一時ファイルに書いて `os.replace` で置き換える（`shared/flow/atomic.py` の `write_atomic`。`backlog.py` は単体で動くため同じ挙動の写しを持つ）。既定では symlink を辿り、リンク自体は残して実体を置き換える。ただし項目ファイルを書く `solo set` / `depend` / `check`（`shared/flow/solo.py` の `_write`）と、`save_rate_limits`（`shared/flow/solo_loop.py`）は `follow_symlinks=False` で呼び、symlink のファイルへの書き込みを拒否する。この拒否は書き込み先のファイル自体だけを見る。親ディレクトリ（`docs/backlog`、`.solo/cache` など）が symlink の場合は防げず、検査と書き込みの間の競合（TOCTOU）も防げない。既存ファイルの権限は引き継ぎ、新しいファイルは `0600` になる。
 - `push` の検査: 作業ブランチだけを push し、デフォルトブランチへの push と force push を拒否する（`solo_branch.py` の `push_current_branch`）。
 - `.solo/cache/` の読み込み: ディレクトリの直下のファイルだけ、symlink は拒否、秘密らしい文字列（トークン、秘密鍵、URL のパスワード）を含むと拒否する（`solo_config.py`）。
+- `full-review` のメモ: `solo areas build` が run の初めに空にする。メモのファイルや `.solo`、`.solo/cache` が symlink なら拒否する（`solo_areas.py`）。run の途中の AI による追記は、この検査を通らない。
 - マージ: 検査したコミットに固定する。`.github/workflows` などを変更する pull request は、利用者が許可しない限り拒否する（`solo_merge.py`）。
 - マージの検査の設定: 作業ツリーではなく `origin/<デフォルトブランチ>` の `.solo/config.toml` から読む（項目のブランチはチェックアウトされたままなので、PR が自分の検査を弱められないようにする）。PR が `.solo/config.toml` や `.claude/`（hooks を含む）を変更したら、許可の設定なしで拒否する。人が手で merge する（`solo_merge.py`）。
 - 検査の定義ファイルの保護: 設定のコマンドが `task test` のようにリポジトリのファイルを経由する場合は、そのファイルを `[security] protected_paths`（パスの接頭辞の配列。既定は空。glob は使えず、`*` を含む項目は設定エラーになる）に並べる。PR が該当のパスを変更したら、`merge` は拒否し、人が手で merge する（`solo_merge.py`）。一覧はオーナーの設定から読むので、PR は変えられない。
