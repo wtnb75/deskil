@@ -6,7 +6,7 @@
 
 「調査の方法」から「`CLAUDE_CODE_SESSION_ID` がないときの影響」までは対応前の調査の記録で、「スキルごとの判定」と「手で確かめること」は対応後の状態である。次の点は B-185 で直した。
 
-- `SKILL.md` は、`Base directory for this skill:` の後のパスを `<base directory>` として `flow.toml` などを指す。`${CLAUDE_PLUGIN_ROOT}` を使うのは solo の `loop` と `hello` のサンプルだけである。
+- `SKILL.md` は、`Base directory for this skill:` の後のパスを `<base directory>` として `flow.toml` などを指す。`${CLAUDE_PLUGIN_ROOT}` を使うのは `hello` のサンプルだけである（solo の `loop` は B-194 で直した）。
 - `gate` の手順文は `AskUserQuestion` と `question` の両方を挙げ、質問を表示できないときは先へ進まないと指示する。
 - `delegate` の手順文は、Agent ツールの `subagent_type` と `subagent` ツールの `agent` の両方を示す。
 - 導入の手順、権限、エージェント定義の置き場所は `README.md` の「opencode」にある。導入方法は `opencode.json` の `skills` の指定である。
@@ -47,7 +47,7 @@ LLM を呼んで手順を通す確認は、まだしていない（「手で確�
 
 ### 導入方法
 
-- プラグインとして導入できる。リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` と solo の `loop` は除く）。導入コマンドは次のとおりで、グローバルの opencode 設定に追加される。
+- プラグインとして導入できる。リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` は除く）。`ctx.agent.transform` で loop 用のエージェントも登録する（「solo の loop」）。導入コマンドは次のとおりで、グローバルの opencode 設定に追加される。
 
   ```
   opencode plugin add git+https://github.com/wtnb75/deskil
@@ -92,7 +92,7 @@ Relative paths in this skill (e.g., scripts/, reference/) are relative to this b
 - ツール名は `subagent` で、引数は `subagent_type` ではなく `agent` である（バイナリの文字列: ``The `subagent` tool takes `agent` instead of `subagent_type` ``）。
 - エージェントの定義は `<project>/.opencode/agents/` のものは読まれ、`<project>/.claude/agents/` のものは読まれない（両方に置いて `GET /api/agent` で確認した）。プラグインの `agents/`（`solo:impl-worker`、`solo:wiki-worker`）も同じく別の場所なので、読まれない見込みである。
 - 組み込みの `general` エージェントは、`question` と `subagent` が `deny` である（バイナリの文字列）。サブエージェントから質問や入れ子の委任はできない。
-- 対象のスキルの flow で `delegate` を使うのは solo の loop だけである（`rg -n '^delegate' plugins/*/skills/*/flow.toml`）。loop は B-187 で扱う。利用者が書く `delegate` 付きの flow には影響する。
+- 対象のスキルの flow で `delegate` を使うのは solo の loop だけである（`rg -n '^delegate' plugins/*/skills/*/flow.toml`）。loop は B-194 で対応した（「solo の loop」）。利用者が書く `delegate` 付きの flow には影響する。
 
 ## `CLAUDE_CODE_SESSION_ID` がないときの影響
 
@@ -140,9 +140,26 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 | solo: `init` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した。組み込みの `init` コマンドと同名 |
 | solo: `full-review` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
 | solo: `wiki` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
-| solo: `loop`（対応は B-187） | あり | 直せば動く | `flow.toml` の指定。`delegate` 先のプラグインのエージェントが読まれない見込み。`CLAUDE_CODE_SESSION_ID` がないので費用の上限は無視される |
+| solo: `loop` | あり | 対応済み | B-194 で直した（「solo の loop」）。利用枠と費用の上限は効かない（B-187） |
 
 `init`、`full-review`、`wiki` も B-185 で同じように直した。
+
+## solo の loop
+
+B-194 の実装後の状態である。B-187 に残るのは利用枠と費用の上限、usage / timeline、画面表示である。
+
+- プラグインが `solo-loop`（primary）、`solo:impl-worker`、`solo:wiki-worker` を登録する。ワーカーの定義は `plugins/solo/agents/*.md` を読む。`skills` の指定だけではエージェントが登録されない。
+- 実行するときは `solo-loop` エージェントに切り替えて、`loop` スキルを呼ぶ。
+- 3 つのエージェントは shell の `gh *` と `git *push*` を deny にし、ワーカーは `question` と `subagent` も deny にする。`deskil solo` の中の git と gh は shell ツールを通らない。
+
+制限の限界:
+
+- コマンド文字列の照合なので、完全な防御ではない。`git *push*` は、`git stash push` のように `push` を含むほかの git コマンドにも一致する見込みである。
+- 利用者かプロジェクトの opencode 設定のルールは、プラグインのルールより後ろに並び、後のルールが勝つ。設定が shell を許可していると（`"bash": "allow"` など）、deny は打ち消される。実行前に設定を確かめる。
+- ワーカー定義の `tools` は読まれない。上の deny 以外は、利用者の権限が許すツールをすべて使える。
+- `build` など別のエージェントで実行すると、マージするセッションは制限されない。
+- 独立レビューを行う組み込みの `general` エージェントには、この deny は付かない見込みである（サブエージェントは自分の定義の権限で動く）。
+- 利用枠と費用の上限は効かない。件数、連続失敗、開いている PR 数などの条件では止まる。
 
 ## 手で確かめること
 
@@ -151,3 +168,9 @@ flow を使うスキル（例: `idea`）を opencode で起動し、次を確か
 1. `skills` に `plugins/solo/skills` を指定して、`idea` を呼び出せること。
 2. `<base directory>` の指定で、`flow start` がスキルのディレクトリの `flow.toml` を使うこと。
 3. `gate` のある手順で、`question` ツールで質問されること。
+4. `solo-loop` で、項目 1 件が実装からマージまで進むこと。
+5. `solo-loop` とワーカーで、`gh pr merge`、`git push`、`git -C . push` が拒否されること。2026-12-20 に確認済み（opencode v2.5.1）。
+   - 使い捨てのリポジトリ（push 先はローカルの bare リポジトリ）で `opencode run --standalone --agent solo-loop` を実行し、ワーカーは `subagent` ツールで起動した。3 つのエージェントのすべてで、3 つのコマンドが `permission.rejected`（`Permission denied: shell`）になり、push 先は変わらなかった。
+   - `XDG_CONFIG_HOME` を空のディレクトリに向けたので、利用者の設定がある状態は確かめていない。
+   - グローバル設定に `github:wtnb75/deskil`（main 版）があると、プロジェクトの `plugins` に書いたローカル版のエージェントは登録されなかった。同じプラグイン ID が原因とみているが、未確認である。
+6. 長いコマンド（`deskil solo run test`、`merge`）がタイムアウトしたとき、バックグラウンドに移って終了が通知され、同じコマンドが二重に起動されないこと。

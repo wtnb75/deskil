@@ -3,8 +3,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EXCLUDED = new Set(['flow-optimize', 'loop']);
+const EXCLUDED = new Set(['flow-optimize']);
 const BASES = ['plugins/deskil/skills', 'plugins/solo/skills'];
+
+// The loop merges unattended and opencode ignores `allowed-tools`, so its agents
+// deny these commands. `deskil solo` runs git and gh itself, not through the shell tool.
+const LOOP_DENY = [
+  { action: 'shell', resource: 'gh *', effect: 'deny' },
+  { action: 'shell', resource: 'git *push*', effect: 'deny' },
+];
+// Workers can neither ask the user nor delegate.
+const WORKER_DENY = [
+  { action: 'question', resource: '*', effect: 'deny' },
+  { action: 'subagent', resource: '*', effect: 'deny' },
+];
+const WORKERS = ['impl-worker', 'wiki-worker'];
 
 function parseFrontmatter(text) {
   const lines = text.split(/\r?\n/);
@@ -41,12 +54,42 @@ function collectSkills() {
   return skills;
 }
 
+function collectAgents() {
+  const agents = [
+    {
+      id: 'solo-loop',
+      mode: 'primary',
+      description: 'Run the solo loop with gh and git push denied',
+      permissions: LOOP_DENY,
+    },
+  ];
+  for (const name of WORKERS) {
+    const text = fs.readFileSync(path.join(ROOT, 'plugins/solo/agents', `${name}.md`), 'utf8');
+    agents.push({
+      id: `solo:${name}`,
+      mode: 'subagent',
+      description: parseFrontmatter(text).description || '',
+      system: text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim(),
+      permissions: [...LOOP_DENY, ...WORKER_DENY],
+    });
+  }
+  return agents;
+}
+
 const plugin = {
   id: 'deskil',
   async setup(ctx) {
     ctx.skill.transform((draft) => {
       for (const skill of collectSkills()) {
         draft.add(skill);
+      }
+    });
+    ctx.agent.transform((draft) => {
+      for (const { id, permissions, ...fields } of collectAgents()) {
+        draft.update(id, (agent) => {
+          Object.assign(agent, fields);
+          agent.permissions.push(...permissions.map((rule) => ({ ...rule })));
+        });
       }
     });
   },

@@ -16,7 +16,19 @@ def run_plugin():
     script = r"""
 import plugin from './server/index.mjs';
 const added = [];
+const agents = {};
 const ctx = {
+  agent: {
+    transform(fn) {
+      const draft = {
+        update(id, mutate) {
+          agents[id] ??= { permissions: [] };
+          mutate(agents[id]);
+        }
+      };
+      fn(draft);
+    }
+  },
   skill: {
     transform(fn) {
       const draft = { add(item) { added.push(item); } };
@@ -25,7 +37,7 @@ const ctx = {
   }
 };
 await plugin.setup(ctx);
-console.log(JSON.stringify(added));
+console.log(JSON.stringify({ skills: added, agents }));
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -44,7 +56,7 @@ def expected_skill_files():
             if not skill_dir.is_dir():
                 continue
             name = skill_dir.name
-            if name in {"flow-optimize", "loop"}:
+            if name == "flow-optimize":
                 continue
             files.append(skill_dir / "SKILL.md")
     return files
@@ -61,14 +73,14 @@ def test_package_exports_server():
 
 
 def test_plugin_registers_expected_skills():
-    added = run_plugin()
+    added = run_plugin()["skills"]
     by_name = {item["name"]: item for item in added}
 
     expected = expected_skill_files()
     assert len(added) == len(expected)
     assert set(by_name) == {p.parent.name for p in expected}
     assert "flow-optimize" not in by_name
-    assert "loop" not in by_name
+    assert "loop" in by_name
 
     for skill_md in expected:
         name = skill_md.parent.name
@@ -81,3 +93,41 @@ def test_plugin_registers_expected_skills():
         assert Path(item["path"]).is_file()
         # content should be the SKILL.md body/content as registered
         assert fm["name"] in item["content"]
+
+
+WORKERS = {"solo:impl-worker": "impl-worker", "solo:wiki-worker": "wiki-worker"}
+
+
+def denied(agent) -> set[tuple[str, str]]:
+    return {
+        (rule["action"], rule["resource"])
+        for rule in agent["permissions"]
+        if rule["effect"] == "deny"
+    }
+
+
+def test_plugin_registers_only_the_loop_agents():
+    agents = run_plugin()["agents"]
+    assert set(agents) == {"solo-loop", *WORKERS}
+    assert agents["solo-loop"]["mode"] == "primary"
+    for agent_id, stem in WORKERS.items():
+        text = (ROOT / "plugins/solo/agents" / f"{stem}.md").read_text(encoding="utf-8")
+        head, body = text.split("\n---\n", 1)
+        assert agents[agent_id]["mode"] == "subagent"
+        assert agents[agent_id]["system"] == body.strip()
+        fm = frontmatter(head + "\n---\n")
+        assert agents[agent_id]["description"] == fm["description"]
+
+
+def test_loop_agents_deny_gh_and_git_push():
+    agents = run_plugin()["agents"]
+    shell = {("shell", "gh *"), ("shell", "git *push*")}
+    ask = {("question", "*"), ("subagent", "*")}
+    assert denied(agents["solo-loop"]) == shell
+    for agent_id in WORKERS:
+        assert denied(agents[agent_id]) == shell | ask
+
+
+def test_package_ships_the_agent_definitions():
+    pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    assert "plugins/solo/agents" in pkg["files"]

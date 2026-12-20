@@ -1113,7 +1113,9 @@ def test_loop_flow_and_agent_do_not_rely_on_variables_nobody_expands():
 def test_loop_skill_checks_versions_and_starts_its_flow():
     text = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
     assert "deskil --version" in text and "deskil solo --version" in text
-    assert "deskil flow start ${CLAUDE_PLUGIN_ROOT}/skills/loop/flow.toml" in text
+    assert "deskil flow start <base directory>/flow.toml" in text
+    assert "`Base directory for this skill:`" in text
+    assert "CLAUDE_PLUGIN_ROOT" not in text
 
 
 def test_impl_finds_the_refine_flow_from_its_own_directory():
@@ -1126,7 +1128,7 @@ def test_impl_finds_the_refine_flow_from_its_own_directory():
 @LOOP
 def test_loop_skill_md_hands_over_the_plugin_root():
     skill = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
-    assert "`<plugin root>`" in skill and "${CLAUDE_PLUGIN_ROOT}" in skill
+    assert "`<plugin root>` means `<base directory>/../..`" in skill
     assert "<plugin root>/skills/impl/flow.toml" in flow_path("loop").read_text(
         encoding="utf-8"
     )
@@ -1505,3 +1507,18 @@ def test_wiki_show_diff_passes_a_fixed_approval_in_loop_mode():
     prompt = flow_states(flow_path("wiki"))["show_diff"]["prompt"]
     assert '--approval "loop.update_wiki=true"' in prompt
     assert "loop" in prompt
+
+
+@LOOP
+def test_loop_review_step_names_both_subagent_tools():
+    prompt = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"][
+        "review"
+    ]["prompt"]
+    assert "`Agent` tool" in prompt and "`subagent` tool" in prompt
+    assert "`general`" in prompt
+
+
+@LOOP
+def test_loop_skill_md_names_the_opencode_agent():
+    skill = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
+    assert "In opencode" in skill and "`solo-loop`" in skill

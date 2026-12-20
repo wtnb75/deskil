@@ -8,7 +8,9 @@ Before anything else, run `deskil --version` and `deskil solo --version`, and st
 
 This skill runs without anyone to answer: never ask the user anything while it runs. It merges pull requests, so it needs the permissions listed by the `init` skill (`deskil solo`, `deskil flow`, and the project's own build, test and lint commands), and it must not be given permission to run `gh pr merge`, to push to the default branch, or any git or gh wildcard.
 
-In the steps, `<plugin root>` means `${CLAUDE_PLUGIN_ROOT}` (this plugin's directory). When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file. Hand the subagent the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result.
+In opencode, run this skill with the `solo-loop` agent selected: it denies `gh` and `git push` in the shell, which `allowed-tools` cannot do there. If you know that another agent is running this skill in opencode, tell the user to switch and stop.
+
+In the steps, `<plugin root>` means `<base directory>/../..` (this plugin's directory), where `<base directory>` is the path after `Base directory for this skill:`; write it as a real path. When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file. Hand the subagent the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result.
 
 ## Arguments: overriding `[loop]` for this run
 
@@ -22,6 +24,6 @@ With no arguments, the skill works as before, with the values of the config file
 
 Run this skill as a step-by-step flow.
 
-1. Run `deskil flow start ${CLAUDE_PLUGIN_ROOT}/skills/loop/flow.toml`, with `--arg overrides="<key=value words>"` when there are overrides (a quoted, space-separated string).
+1. Run `deskil flow start <base directory>/flow.toml`, with `--arg overrides="<key=value words>"` when there are overrides (a quoted, space-separated string).
 2. Follow the instructions in the output. When the work is done, run the `next` command shown at the end of the output.
 3. Repeat until the output ends with `Flow complete.`

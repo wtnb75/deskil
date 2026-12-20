@@ -93,8 +93,8 @@ goto = "mode_check"
 
 [states.review]
 notes = ["merge_only"]
-prompt = """Review the change of `<ID>` with a reviewer that did not write it: start a new subagent with the `Agent` tool (a general-purpose one,
-not `solo:impl-worker`). Give it only two things: the diff and the acceptance criteria. The diff is the output of `deskil solo diff`
+prompt = """Review the change of `<ID>` with a reviewer that did not write it: start a new subagent with the `Agent` tool (in opencode, the `subagent` tool),
+using a general-purpose agent (`general` in opencode), not `solo:impl-worker`. Give it only two things: the diff and the acceptance criteria. The diff is the output of `deskil solo diff`
 (the subagent runs it itself; it is the whole change against origin's default branch). The acceptance criteria are the `## Acceptance`
 section of `deskil solo show <ID>`: paste that section into the prompt, and nothing else of the item. Do not give it the decision, the
 background, the author's report or this conversation.
