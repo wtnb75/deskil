@@ -1588,7 +1588,8 @@ def render_step(
     if st.delegate:
         sections.append(
             f"Delegate: hand this step to the subagent `{st.delegate}` "
-            f"(Agent tool, subagent_type = {st.delegate}). Give it this whole step text. "
+            f"(Agent tool: subagent_type = {st.delegate}; `subagent` tool: agent = {st.delegate}). "
+            "Give it this whole step text. "
             "It does the work, runs the command shown below, "
             "and returns that command's output to you. Continue from that output."
         )
@@ -1596,7 +1597,11 @@ def render_step(
     if st.gate:
         sections.append(
             "Gate: this step needs the user's approval. Ask the user to confirm "
-            "(use an interactive tool such as AskUserQuestion). "
+            "(use an interactive tool such as `AskUserQuestion` or `question`). "
+            "If the question cannot be shown to the user, or no answer comes back, stop, "
+            "even if the tool tells you to continue: do not run the `next` command "
+            "and never write an approval yourself "
+            "(unless this step itself says what to pass without asking). "
             "If approved, go on; if rejected, do not go on. "
             "Pass the user's answer with --approval."
         )

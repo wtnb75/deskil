@@ -11,12 +11,14 @@ definition. Writing the definition itself follows `flow-author`.
 
 Before writing anything, read these files:
 
-- `${CLAUDE_PLUGIN_ROOT}/skills/flow-author/SKILL.md`: how to write a definition.
-- `${CLAUDE_PLUGIN_ROOT}/skills/flow-author/reference.md`: the other keys, and "wire up".
-- `${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`: the writing guide.
+In these paths, `<base directory>` is the path after `Base directory for this skill:`.
+
+- `<base directory>/../flow-author/SKILL.md`: how to write a definition.
+- `<base directory>/../flow-author/reference.md`: the other keys, and "wire up".
+- `<base directory>/../flow-author/writing.md`: the writing guide.
 
 Run this skill as a step-by-step flow.
 
-1. Run `deskil flow start ${CLAUDE_PLUGIN_ROOT}/skills/flow-convert/flow.toml`.
+1. Run `deskil flow start <base directory>/flow.toml`, where `<base directory>` is the path after `Base directory for this skill:`.
 2. Follow the instructions in the output. When the work is done, run the `next` command shown at the end of the output.
 3. Repeat until the output ends with `Flow complete.`

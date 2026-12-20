@@ -60,7 +60,7 @@ prompt = """(Only in interactive mode.) The item `<ID>` is a `todo`. Make it rea
 this flow). The refine flow reads and edits the local files only, so first run `deskil solo show <ID>` and compare it with the item
 that `deskil solo show --origin <ID>` printed (the `blocked by:` line may differ). If the local command fails or the item text differs,
 do not start the refine flow: tell the user to bring the checkout up to date with the default branch of origin and run again, and
-choose `not_ready`. Otherwise run `deskil flow start <plugin root>/skills/refine/flow.toml` (with the real path for `<plugin root>`, given in SKILL.md).
+choose `not_ready`. Otherwise run `deskil flow start <base directory>/../refine/flow.toml` (`<base directory>` is the path after `Base directory for this skill:` of this `impl` skill).
 The refine flow has no argument for the item, so in its first step tell it that the target is `<ID>` and nothing else. Follow that flow to its
 end with its own run id, answering its questions with the user. Then run `deskil solo show <ID>` and read the status.
 If it is `ready`, go on: the item's decision and `## Acceptance` section are now written. The refine flow leaves its backlog changes

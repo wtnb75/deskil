@@ -2,6 +2,18 @@
 
 調査日は 2026-12-20、対象は opencode v2.5.1（Homebrew 版、`opencode --version`）。直す作業は B-185、solo の loop と usage / timeline、画面表示は B-187 で扱う。
 
+## B-185 の対応（実装後の状態）
+
+「調査の方法」から「`CLAUDE_CODE_SESSION_ID` がないときの影響」までは対応前の調査の記録で、「スキルごとの判定」と「手で確かめること」は対応後の状態である。次の点は B-185 で直した。
+
+- `SKILL.md` は、`Base directory for this skill:` の後のパスを `<base directory>` として `flow.toml` などを指す。`${CLAUDE_PLUGIN_ROOT}` を使うのは solo の `loop` と `hello` のサンプルだけである。
+- `gate` の手順文は `AskUserQuestion` と `question` の両方を挙げ、質問を表示できないときは先へ進まないと指示する。
+- `delegate` の手順文は、Agent ツールの `subagent_type` と `subagent` ツールの `agent` の両方を示す。
+- 導入の手順、権限、エージェント定義の置き場所は `README.md` の「opencode」にある。導入方法は `opencode.json` の `skills` の指定である。
+- `init` は、`/api/command` の一覧では組み込みのコマンド（`AGENTS.md` の準備）だけで、スキルはコマンドの一覧に出ない。TUI で `/init` と入力したときの動きは未確認である。
+
+LLM を呼んで手順を通す確認は、まだしていない（「手で確かめること」）。
+
 ## 調査の方法
 
 - 公式ドキュメントのページは取得していない。根拠は、実機で実行したコマンドとその結果である。参照先として、opencode の組み込みスキル `opencode` の本文に `https://opencode.ai/docs/` がある（中身は未確認）。
@@ -102,34 +114,35 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 
 判定の意味は次のとおり。LLM を呼んで通して実行した確認はしていないので、どれも見込みである。
 
+- 対応済み: B-185 で本文と手順文を直した。LLM を呼ぶ確認はしていない。
 - そのまま動く: 読み込めて、本文の指示どおりに進められる。
 - 直せば動く: 読み込めるが、本文か手順文を直す必要がある。
 - 動かない: 本文を直しても、必要なデータや機能がない。
 
 | スキル | flow | 判定 | 理由 |
 |---|---|---|---|
-| deskil: `flow-author` | なし | 直せば動く | `writing.md`、`reference.md` を `${CLAUDE_PLUGIN_ROOT}` で指す |
-| deskil: `flow-convert` | あり | 直せば動く | 同上。`gate` がある |
-| deskil: `flow-export` | あり | 直せば動く | `flow.toml` を `${CLAUDE_PLUGIN_ROOT}` で指す |
-| deskil: `flow-review` | なし | 直せば動く | `writing.md` を `${CLAUDE_PLUGIN_ROOT}` で指す |
+| deskil: `flow-author` | なし | 対応済み | `<base directory>` を基準にした指定にした |
+| deskil: `flow-convert` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
+| deskil: `flow-export` | あり | 対応済み | `<base directory>` を基準にした指定にした |
+| deskil: `flow-review` | なし | 対応済み | `<base directory>` を基準にした指定にした |
 | deskil: `flow-optimize` | なし | 動かない | Claude Code のセッションログから取る usage が前提。opencode の run には usage がない（対応は B-187 の usage による） |
-| feature-a: `review-loop`（flow で動くサンプル） | あり | 直せば動く | `flow.toml` を `${CLAUDE_PLUGIN_ROOT}` で指す |
-| solo: `idea` | あり | 直せば動く | `flow.toml` の指定 |
-| solo: `refine` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
-| solo: `impl` | あり | 直せば動く | `flow.toml` の指定 |
-| solo: `prio` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
-| solo: `triage` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
-| solo: `init` | あり | 直せば動く | `flow.toml` の指定。`gate` がある。組み込みの `init` コマンドと同名 |
-| solo: `full-review` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
-| solo: `wiki` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
+| feature-a: `review-loop`（flow で動くサンプル） | あり | 対応済み | `<base directory>` を基準にした指定にした |
+| solo: `idea` | あり | 対応済み | `<base directory>` を基準にした指定にした |
+| solo: `refine` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
+| solo: `impl` | あり | 対応済み | `<base directory>` を基準にした指定にした |
+| solo: `prio` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
+| solo: `triage` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
+| solo: `init` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した。組み込みの `init` コマンドと同名 |
+| solo: `full-review` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
+| solo: `wiki` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
 | solo: `loop`（対応は B-187） | あり | 直せば動く | `flow.toml` の指定。`delegate` 先のプラグインのエージェントが読まれない見込み。`CLAUDE_CODE_SESSION_ID` がないので費用の上限は無視される |
 
-`init`、`full-review`、`wiki` に対応するかは、B-185 で決める。
+`init`、`full-review`、`wiki` も B-185 で同じように直した。
 
 ## 手で確かめること
 
 flow を使うスキル（例: `idea`）を opencode で起動し、次を確かめる。まだ実施していない。
 
 1. `skills` に `plugins/solo/skills` を指定して、`idea` を呼び出せること。
-2. `${CLAUDE_PLUGIN_ROOT}` のままの指示で、`flow start` がどう失敗するか（またはモデルがスキルのディレクトリから補うか）。
+2. `<base directory>` の指定で、`flow start` がスキルのディレクトリの `flow.toml` を使うこと。
 3. `gate` のある手順で、`question` ツールで質問されること。

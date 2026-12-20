@@ -10,7 +10,7 @@ Review a flow definition or debug a run. Run the commands below as written,
 replacing each `<...>` placeholder.
 
 Before reviewing, read the writing guide:
-`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`.
+`<base directory>/../flow-author/writing.md`, where `<base directory>` is the path after `Base directory for this skill:`.
 
 ## Review a definition
 
