@@ -23,7 +23,8 @@ tasks:
   icons:
     desc: Regenerate the plugin icons with jdenticon (needs pnpm)
     cmds:
-      # The version is pinned so that a new release cannot change the images.
+      # Only jdenticon itself is pinned. Its dependencies are not locked
+      # (canvas-renderer ~2.2.0), so a new patch release may change the images.
       - pnpm dlx jdenticon@3.3.0 deskil-deskil -s 512 -o plugins/deskil/.claude-plugin/icon.png
       - pnpm dlx jdenticon@3.3.0 deskil-solo -s 512 -o plugins/solo/.claude-plugin/icon.png
       - pnpm dlx jdenticon@3.3.0 deskil-deskil-panel -s 512 -o plugins/deskil-panel/.claude-plugin/icon.png
