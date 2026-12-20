@@ -61,17 +61,17 @@ project, there are two ways to install it (neither has been tested with `solo`):
 - Everything, as a plugin:
 
   ```
-  opencode plugin add "opencode-power-pack@git+https://github.com/waybarrios/opencode-power-pack.git"
+  opencode plugin add "opencode-power-pack@git+https://github.com/waybarrios/opencode-power-pack.git#v0.6.0"
   ```
 
 - Selected skills, copied to `~/.agents/skills`:
 
   ```
-  npx @waybarrios/opencode-power-pack install --profile recommended
+  npx @waybarrios/opencode-power-pack@0.6.0 install code-review security-review
   ```
 
-It is third-party code, and the default `build` agent of opencode allows almost everything. Read its contents
-before you install it.
+It is third-party code, and the default `build` agent of opencode allows almost everything. Both commands are
+pinned to release 0.6.0 (tag `v0.6.0`): read the contents of that release before you install it.
 
 ### solo loop in opencode
 

@@ -170,9 +170,11 @@ B-194 の実装後の状態である。B-187 に残るのは利用枠と費用�
 
 - `SKILL.md` 形式で `code-review`、`security-review` を含み、OpenCode 1.18.7 以降と 2.x に対応と書かれている。`simplify` に当たるスキルはないようなので、`simplify` の手順は自前の文で進める。
 - 導入方法は 2 つある。
-  - プラグインで全部入れる: `opencode plugin add "opencode-power-pack@git+https://github.com/waybarrios/opencode-power-pack.git"`
-  - 選んで `~/.agents/skills` にコピーする: `npx @waybarrios/opencode-power-pack install --profile recommended`
-- 第三者のコードであり、opencode の既定の `build` エージェントは権限がほぼすべて許可なので、導入前に中身を確認する。
+  - プラグインで全部入れる: `opencode plugin add "opencode-power-pack@git+https://github.com/waybarrios/opencode-power-pack.git#v0.6.0"`
+  - 選んで `~/.agents/skills` にコピーする: `npx @waybarrios/opencode-power-pack@0.6.0 install code-review security-review`
+- 上の 2 つのコマンドはリリース 0.6.0（タグ `v0.6.0`）に固定してある。`--profile recommended` には `security-review` が含まれないので、スキル名を指定する（2026-12-21 に `v0.6.0` の `skillsets.json` で確認）。
+- 第三者のコードであり、opencode の既定の `build` エージェントは権限がほぼすべて許可なので、導入前に同じタグの中身を確認する。
+- `v0.6.0` の `security-review` は、基準のコミットの指定も PR も upstream もないと「未完了」で終わると書かれている。`solo` の項目のブランチは push するまで upstream がないので、`impl` の `security_review` の手順文で、`origin/<デフォルトブランチ>` との merge base を基準として渡すように指示している（動作は未確認）。
 - `impl` の `review` で `code-review` が実際に呼ばれるかは、未確認である（「手で確かめること」の 7）。
 
 ## 手で確かめること
@@ -188,4 +190,4 @@ flow を使うスキル（例: `idea`）を opencode で起動し、次を確か
    - `XDG_CONFIG_HOME` を空のディレクトリに向けたので、利用者の設定がある状態は確かめていない。
    - グローバル設定に `github:wtnb75/deskil`（main 版）があると、プロジェクトの `plugins` に書いたローカル版のエージェントは登録されなかった。同じプラグイン ID が原因とみているが、未確認である。
 6. 長いコマンド（`deskil solo run test`、`merge`）がタイムアウトしたとき、バックグラウンドに移って終了が通知され、同じコマンドが二重に起動されないこと。
-7. `HOME` と `XDG_*` を別のディレクトリに分けた環境の opencode v2.5.1 に、中身を確認してから opencode-power-pack を導入し、`impl` の `review` で `code-review` が呼ばれること。結果はこの文書に書き、呼ばれない場合は README と `init` の案内もその結果に合わせる。
+7. `HOME` と `XDG_*` を別のディレクトリに分けた環境の opencode v2.5.1 に、中身を確認してから opencode-power-pack を導入し、`impl` の `review` で `code-review` が呼ばれ、`security_review` で `security-review` が呼ばれて「未完了」にならずに終わること。結果はこの文書に書き、呼ばれない場合は README と `init` の案内もその結果に合わせる。

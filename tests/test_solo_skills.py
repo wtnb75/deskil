@@ -514,6 +514,7 @@ def test_impl_security_review_prompts():
     )
     assert "actual behavior" in prompt and "rejected/<ID>.md" in prompt
     assert "B-110" in prompt
+    assert "no upstream" in prompt and "explicit baseline" in prompt
     assert states["simplify"]["choices"][1]["goto"] == "security_check"
     assert states["security_review"]["max_visits"] == 2
 
