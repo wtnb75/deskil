@@ -1,0 +1,465 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "deskil solo configuration (.solo/config.toml)",
+  "description": "Structure of .solo/config.toml. Checks that a schema cannot express are done by `deskil solo lint`.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "project": {
+      "description": "Where the backlog is and how its items are numbered.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backlog_dir": {
+          "description": "Directory of the item files, relative to the project root.",
+          "type": "string",
+          "default": "docs/backlog"
+        },
+        "id_prefix": {
+          "description": "Prefix of the item ids, upper-case letters.",
+          "type": "string",
+          "pattern": "^[A-Z]+$",
+          "default": "B"
+        }
+      }
+    },
+    "docs": {
+      "description": "The project's documents.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "description": "Language the documents and the item templates are written in.",
+          "type": "string",
+          "default": "ja"
+        }
+      }
+    },
+    "env": {
+      "description": "Where build / test / lint run. Set `image` or `prefix`, not both.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "description": "Container image the commands run in.",
+          "type": "string"
+        },
+        "prefix": {
+          "description": "Words put in front of every command.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "commands": {
+      "description": "The project's commands: a shell command, or a table with its own image.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "description": "Command that builds the project.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "run"
+              ],
+              "properties": {
+                "run": {
+                  "description": "Shell command.",
+                  "type": "string"
+                },
+                "image": {
+                  "description": "Container image for this command.",
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "lint": {
+          "description": "Command that runs the linters.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "run"
+              ],
+              "properties": {
+                "run": {
+                  "description": "Shell command.",
+                  "type": "string"
+                },
+                "image": {
+                  "description": "Container image for this command.",
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "test": {
+          "description": "Command that runs the tests.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "run"
+              ],
+              "properties": {
+                "run": {
+                  "description": "Shell command.",
+                  "type": "string"
+                },
+                "image": {
+                  "description": "Container image for this command.",
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "loop": {
+      "description": "Limits and behaviour of the unattended loop and of `merge`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_items": {
+          "description": "Items one run of the loop implements at most.",
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100
+        },
+        "max_open_prs": {
+          "description": "Stop when this many implementation pull requests are open.",
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 100
+        },
+        "max_consecutive_failures": {
+          "description": "Stop after this many failures in a row.",
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 100
+        },
+        "min_remaining_5h": {
+          "description": "Stop below this remaining share (%) of the 5 hour limit.",
+          "type": "integer",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 100
+        },
+        "min_remaining_weekly": {
+          "description": "Stop below this remaining share (%) of the weekly limit.",
+          "type": "integer",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 100
+        },
+        "merge_method": {
+          "description": "How pull requests are merged (squash, merge, rebase).",
+          "type": "string",
+          "default": "squash"
+        },
+        "merge": {
+          "description": "\"auto\": merge when every condition holds; \"never\": check the conditions and leave the pull request to a person.",
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "never"
+          ]
+        },
+        "update_wiki": {
+          "description": "Update the wiki when the loop ends.",
+          "type": "boolean",
+          "default": false
+        },
+        "state_dir": {
+          "description": "Directory of the run records (empty: the default place).",
+          "type": "string",
+          "default": ""
+        },
+        "ci_appear_timeout": {
+          "description": "Seconds to wait for the first CI check to be registered.",
+          "type": "integer",
+          "default": 120,
+          "minimum": 0,
+          "maximum": 604800
+        },
+        "ci_timeout": {
+          "description": "Seconds to wait for the CI checks to finish.",
+          "type": "integer",
+          "default": 1800,
+          "minimum": 0,
+          "maximum": 604800
+        },
+        "local_check_timeout": {
+          "description": "Seconds each build / test / lint command may run before merge.",
+          "type": "integer",
+          "default": 1800,
+          "minimum": 1,
+          "maximum": 604800
+        },
+        "git_timeout": {
+          "description": "Seconds a git / gh call may run (network git commands: 5 times that).",
+          "type": "integer",
+          "default": 120,
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "review_min_lines": {
+          "description": "Changed lines from which the loop runs an independent review.",
+          "type": "integer",
+          "default": 200,
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "require_ci": {
+          "description": "\"auto\": wait when the pull request has required checks or a pull_request workflow exists; \"always\": wait even then; \"never\": do not wait.",
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ]
+        },
+        "allow_workflow_changes": {
+          "description": "Let `merge` accept a pull request that edits .github/workflows.",
+          "type": "boolean",
+          "default": false
+        },
+        "max_cost_usd": {
+          "description": "Cost limit of a run, an estimate in USD (unset: no limit).",
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "wiki": {
+      "description": "The project's wiki.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "remote": {
+          "description": "Git address of the wiki, when it is not the origin's with .wiki.git.",
+          "type": "string",
+          "pattern": "^([^-]|$)"
+        }
+      }
+    },
+    "security": {
+      "description": "What counts as security relevant.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "patterns": {
+          "description": "Patterns added to the built-in ones, per language.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^.+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "extensions": {
+                "description": "File extensions of the language, such as `.java`.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^\\.[A-Za-z0-9_+-]+$"
+                }
+              },
+              "strong": {
+                "description": "Regexes of lines that need a security review.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "weak": {
+                "description": "Regexes that count only in a sensitive path.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "protected_paths": {
+          "description": "Path prefixes (not globs) that `merge` refuses to change.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^*]*$"
+          }
+        },
+        "sensitive_paths": {
+          "description": "Globs of the paths whose changes are security reviewed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "skills": {
+      "description": "Overrides of the solo skills: `[skills.<skill>.<state>]`.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "prompt_append": {
+              "description": "Text added to the prompt of the state.",
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "prompt": {
+              "description": "Text that replaces the prompt of the state.",
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "prompt_base_sha256": {
+              "description": "SHA-256 of the prompt that `prompt` replaces.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "max_visits": {
+              "description": "Visit limit of the state (only a state that has one).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        }
+      }
+    },
+    "modules": {
+      "description": "Directories with their own test / lint: `[modules.<name>]`.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "lint": {
+            "description": "Command that runs the linters of the module, in its path.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "run"
+                ],
+                "properties": {
+                  "run": {
+                    "description": "Shell command.",
+                    "type": "string"
+                  },
+                  "image": {
+                    "description": "Container image for this command.",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "path": {
+            "description": "Directory of the module, relative to the project root.",
+            "type": "string"
+          },
+          "sensitive_paths": {
+            "description": "Sensitive path globs, relative to `path`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "test": {
+            "description": "Command that runs the tests of the module, in its path.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "run"
+                ],
+                "properties": {
+                  "run": {
+                    "description": "Shell command.",
+                    "type": "string"
+                  },
+                  "image": {
+                    "description": "Container image for this command.",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "categories": {
+      "description": "The categories of the items.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "names": {
+          "description": "Names an item's `category` may have.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          },
+          "default": [
+            "security",
+            "performance",
+            "feature",
+            "bugfix",
+            "refactor",
+            "docs"
+          ]
+        }
+      }
+    }
+  }
+}

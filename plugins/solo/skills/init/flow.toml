@@ -38,7 +38,8 @@ prompt = """Show the user a proposed `.solo/config.toml`: the project table (id 
 the env table only when commands must run in a container, the commands table with build / test / lint (leave out what the project does not have),
 and the defaults for the loop table. Ask whether the wiki should be updated when the loop ends (the setting for updating the wiki, in the loop table, default off:
 the wiki skill writes the pages of the project's GitHub wiki, which is public if the repository is) and mention the optional wiki table
-(a remote address, for a wiki that is not at the origin's address with .wiki.git added). Explain where each command came from. Ask for confirmation and wait for the answer."""
+(a remote address, for a wiki that is not at the origin's address with .wiki.git added). Mention that for completion and key checks in an editor (Taplo / Even Better TOML),
+`deskil solo schema > .solo/config.schema.json` writes a JSON Schema, and `#:schema config.schema.json` as the first line of the config uses it (you do not do this yourself). Explain where each command came from. Ask for confirmation and wait for the answer."""
 max_visits = 4
 on_exceed = "report_aborted"
 

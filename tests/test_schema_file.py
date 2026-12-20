@@ -63,9 +63,11 @@ def test_every_shipped_definition_uses_only_known_keys(flow):
 
 def test_taplo_config_points_at_the_schema():
     cfg = tomllib.loads((ROOT / ".taplo.toml").read_text(encoding="utf-8"))
-    (rule,) = cfg["rule"]
-    assert rule["include"] == ["plugins/*/skills/*/flow.toml"]
-    assert (ROOT / rule["schema"]["path"]).resolve() == SCHEMA_PATH
+    rules = {r["include"][0]: ROOT / r["schema"]["path"] for r in cfg["rule"]}
+    assert rules == {
+        "plugins/*/skills/*/flow.toml": SCHEMA_PATH,
+        ".solo/config.toml": SCHEMA_PATH.with_name("solo.schema.json"),
+    }
 
 
 def test_patterns_match_linter(flow, schema):
