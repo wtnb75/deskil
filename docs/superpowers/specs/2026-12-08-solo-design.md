@@ -18,7 +18,7 @@ loop   : ready を 1 件選ぶ → impl → 条件を確認 → マージ → �
 
 ## ゴール
 
-1. プラグイン `solo`（`plugins/solo/`）に、8 つのスキル `init` / `idea` / `prio` / `refine` / `impl` / `triage` / `wiki` / `loop` を置く。
+1. プラグイン `solo`（`plugins/solo/`）に、9 つのスキル `init` / `idea` / `prio` / `refine` / `impl` / `triage` / `full-review` / `wiki` / `loop` を置く。
 2. CLI を `deskil solo …` として `deskil` コマンドに載せる（B-066 で見送った件の再開）。
 3. バックログは 1 項目 1 ファイルで、メタデータは TOML front matter に置く。
 4. スキルの本文は、特定の言語・ビルドツール・コンテナを前提にしない。違いは `.solo/config.toml` に置く。
@@ -88,6 +88,8 @@ title = "CSV で出力する"
 status = "ready"
 priority = "P2"
 depends = ["B-009"]
+category = "feature"
+modules = ["web"]
 created = 2026-12-08
 closed = 2026-12-10
 +++
@@ -105,6 +107,7 @@ closed = 2026-12-10
 
 - front matter のキーは英語で、**1 キー 1 行**（配列もインライン）。CLI が行単位で安全に書き換えられるようにするためで、`lint` で検査する。
 - `status`: `todo` / `ready` / `done` / `dropped`。`priority`: `P1` / `P2` / `P3`（`todo` / `ready` では必須）。`closed` は `done` / `dropped` のときだけ。
+- `category`（任意、1 つ）は `[categories] names` の名前（表がなければ既定の一覧）、`modules`（任意、配列）は `[modules.<name>]` で宣言した名前だけを書ける。詳しくは `README.md` の「Solo development」の Categories と `[modules]` の説明を参照する。
 - 本文は自由な markdown で、言語は設定の `docs.language` に従う。
 - 例外として、受け入れ条件の見出しだけは **`## Acceptance` に固定**する（CLI が言語に依存せず読むため。**私の判断**）。`ready` には 1 件以上のチェック項目が必須。実機でしか確認できない条件は `(manual)` を付ける。
 - 依存先が `done` でない項目は「ブロック中」で、実装の対象にしない。
@@ -185,7 +188,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 ### バックログの変更を main に届ける
 
-`init` / `idea` / `prio` / `refine` / `triage` は、人が考えながら決めていく作業なので、**自動でマージしない**。変更は未 commit のまま作業ツリーに残し、利用者が指示したときに `publish` で反映する。
+`init` / `idea` / `prio` / `refine` / `triage` / `full-review` は、人が考えながら決めていく作業なので、**自動でマージしない**。変更は未 commit のまま作業ツリーに残し、利用者が指示したときに `publish` で反映する。
 
 `loop` は `origin/<デフォルトブランチ>` の項目を読むので、反映するまで対象にならない。各スキルは終了時にそのことを伝える。`publish` は、変更が `backlog_dir` の中（と、`init` では `.solo/` の設定と移行で触るファイル）だけであることを確かめて、ブランチ → PR → マージする。main への直接 push はしない。
 

@@ -3,6 +3,7 @@
 import dataclasses
 import datetime
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -988,3 +989,10 @@ def test_cli_start_takes_overrides(repo, monkeypatch, capsys):
     assert "overrides: max_items=3" in capsys.readouterr().out
     assert solo.main(["loop", "start", "require_ci=never"]) == 1
     assert "cannot be overridden" in capsys.readouterr().err
+
+
+def test_cli_start_help_lists_every_overridable_key(monkeypatch, capsys):
+    monkeypatch.setenv("COLUMNS", "200")
+    assert solo.main(["loop", "start", "--help"]) == 0
+    words = set(re.findall(r"\w+", capsys.readouterr().out))
+    assert not set(sc.LOOP_INT_RANGES) - words

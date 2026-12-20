@@ -3,7 +3,7 @@ start = "discuss"
 
 [notes]
 always = [
-  "Items are files `<backlog_dir>/<ID>.md` with TOML front matter between `+++` lines (one key per line: title, status, priority, depends, created, closed). `deskil solo --help` lists the commands; `deskil solo show <ID>` prints an item.",
+  "Items are files `<backlog_dir>/<ID>.md` with TOML front matter between `+++` lines (one key per line; follow the template that `deskil solo new` writes and check with `deskil solo lint`). `deskil solo --help` lists the commands; `deskil solo show <ID>` prints an item.",
   "Never guess an id and never write the front matter by hand: create each item with `deskil solo new`, which takes the next id and creates the file in one step.",
   "Body text follows the language set in the config (`docs.language`). Acceptance criteria are not written here: refine does that.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
