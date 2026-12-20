@@ -1,0 +1,135 @@
+# opencode で flow とスキルを動かすための調査
+
+調査日は 2026-12-20、対象は opencode v2.5.1（Homebrew 版、`opencode --version`）。直す作業は B-185、solo の loop と usage / timeline、画面表示は B-187 で扱う。
+
+## 調査の方法
+
+- 公式ドキュメントのページは取得していない。根拠は、実機で実行したコマンドとその結果である。参照先として、opencode の組み込みスキル `opencode` の本文に `https://opencode.ai/docs/` がある（中身は未確認）。
+- 実機の確認は、利用者の設定に触れないように、`HOME` と `XDG_*` を空のディレクトリに向け、`OPENCODE_PASSWORD` を付けて、検証用のプロジェクトで `opencode serve --port <port>` を起動し、`opencode api get <path> --server http://127.0.0.1:<port>` で問い合わせた。起動直後の `/api/skill` は空を返すことがあるので、少し待ってから問い合わせた。
+- 「バイナリの文字列」は `strings -n 6 /opt/homebrew/bin/opencode` の出力を `rg` で絞った結果である。動作ではなく実装の文字列なので、動作の確認より弱い根拠である。
+- LLM を呼ぶ確認（`opencode run` や TUI でのスキル起動）はしていない。下の判定は、ここまでの確認からの見込みである。
+
+## スキルの探し方と導入方法
+
+### 探し方
+
+検証用に次の場所へ `SKILL.md` を置き、`opencode api get /api/skill` で一覧を取った。
+
+| 置いた場所 | 一覧に出たか |
+|---|---|
+| `<project>/.claude/skills/<name>/` | 出た |
+| `<project>/.agents/skills/<name>/` | 出た |
+| `<project>/.opencode/skills/<name>/` | 出た |
+| `~/.claude/skills/<name>/` | 出た |
+| `opencode.json` の `"skills": ["<dir>"]` に書いたディレクトリ | 出た（絶対パスと相対パス） |
+| `<project>/plugins/<p>/skills/` と `.claude-plugin/marketplace.json` | 出ない |
+| `~/.claude/plugins/cache/<m>/<p>/<version>/skills/` | 出ない |
+
+- `.claude-plugin/` と marketplace の定義は使われない。Claude Code でプラグインを導入済みでも、opencode からは見えない。
+- このリポジトリの `plugins/deskil/skills` と `plugins/solo/skills` を `skills` に指定すると、14 個すべてが一覧に出た。`SKILL.md` の形式は、そのまま読める。
+- 一覧の項目は `id`、`name`、`description`、`path`、`content` で、`allowed-tools` は持たない。`content` は本文そのままで、変数は置換されない。
+- `id` はディレクトリ名、`name` は front matter の `name`（`dir-name/SKILL.md` に `name: front-name` を書くと、`id=dir-name`、`name=front-name`）。
+- プラグイン名による名前空間（`solo:idea` の形）はない。同じ `id` が 2 つあると 1 つだけが残る（`skills` に並べた 2 つの `hello` は、後に書いたほうが残った）。`plugins/feature-a` と `plugins/feature-b` の `hello` はこれに当たる。
+- 組み込みのコマンドに `init` がある（`GET /api/command` の結果は `init`、`review`、`goal`、`automation`）。solo の `init` スキルは一覧に並んで出るが、名前で呼んだときにどちらになるかは未確認。
+- バイナリの文字列には、`.claude` の読み込みを止める環境変数 `OPENCODE_DISABLE_CLAUDE_CODE` と `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` がある。
+
+### 導入方法
+
+- 確認できた方法は 2 つある。`opencode.json` の `skills` にこのリポジトリの `plugins/*/skills` を書く方法と、スキルのディレクトリを `~/.claude/skills/` などに置く方法である。
+- `~/.claude/skills/` へのシンボリックリンクでの導入は未確認。
+- `opencode plugin add <package>`（npm か Git の指定、`opencode plugin add --help`）でプラグインを配布する方法もある。プラグインからスキルを登録できるかは未確認（バイナリの文字列に `skill.transform` という API はある）。
+- どの方法でも、`deskil` コマンドは別に導入する（`uv tool install git+https://github.com/wtnb75/deskil`）。
+
+## `${CLAUDE_PLUGIN_ROOT}` の代わり
+
+opencode は `${CLAUDE_PLUGIN_ROOT}` を設定しない。
+
+- 検証用のセッションで `POST /api/session/{id}/shell` を使い、`echo "PLUGIN_ROOT=[${CLAUDE_PLUGIN_ROOT}]"` を実行すると、`PLUGIN_ROOT=[]` になった。
+- スキルの本文は置換されない（`/api/skill` の `content` に `${CLAUDE_PLUGIN_ROOT}` がそのまま残る）。
+- したがって `SKILL.md` の指示どおりに実行すると、`deskil flow dry-run /skills/idea/flow.toml` と同じ形になり、`error: /skills/idea/flow.toml: cannot read file (No such file or directory)` で失敗する。
+
+代わりになるのは、スキルのディレクトリである。バイナリの文字列では、`skill` ツールは本文の後に次の 2 行を付ける。
+
+```
+Base directory for this skill: <dir>
+Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.
+```
+
+`flow.toml` は `SKILL.md` と同じディレクトリにあるので、「このスキルのディレクトリの `flow.toml`」と書けば解決できる見込みである（LLM を呼ぶ確認はしていない）。本文は置換されないので、`${CLAUDE_SKILL_DIR}` のような別の変数に替えても直らない見込みである（この変数そのものは未確認）。
+
+対象は `rg -n 'CLAUDE_PLUGIN_ROOT' plugins/` で出る箇所で、各スキルの `flow.toml` の指定のほか、`flow-author`、`flow-convert`、`flow-review` が `flow-author` の `writing.md` などを指している。`flow-author/reference.md` は、利用者が書くスキルにもこの変数を勧めている。
+
+## 質問・承認・サブエージェントの代わり
+
+エンジンの手順文（`shared/flow/flow.py`）は、`gate` で「`AskUserQuestion` のような対話のツール」を、`delegate` で「Agent ツール、`subagent_type`」を名指しする（`rg -n 'AskUserQuestion|Agent tool' shared/flow/flow.py`）。
+
+### 質問と承認
+
+- opencode には `question` ツールがある。`opencode debug agents --standalone` の結果で、既定のエージェント `build` は `{"action": "question", "resource": "*", "effect": "allow"}` を持つ。
+- 手順文は「`AskUserQuestion` のような」という例の形なので、`question` ツールに読み替えられる見込みである。
+- 注意: バイナリの文字列に、質問を表示できないクライアントでは「回答なしで続け、妥当な仮定を置く」という内容のツール結果がある（`The question couldn't be shown to the user in this client. Continue without an answer: ...`）。`gate` は利用者の承認が前提なので、この場合に先へ進まない指示が手順文に必要である。`opencode run` がこの場合に当たるかは未確認。
+- `allowed-tools` は読まれず、`build` の既定の権限は `*` が `allow` である。Claude Code でのツールの絞り込みは効かない。
+
+### サブエージェント
+
+- ツール名は `subagent` で、引数は `subagent_type` ではなく `agent` である（バイナリの文字列: ``The `subagent` tool takes `agent` instead of `subagent_type` ``）。
+- エージェントの定義は `<project>/.opencode/agents/` のものは読まれ、`<project>/.claude/agents/` のものは読まれない（両方に置いて `GET /api/agent` で確認した）。プラグインの `agents/`（`solo:impl-worker`、`solo:wiki-worker`）も同じく別の場所なので、読まれない見込みである。
+- 組み込みの `general` エージェントは、`question` と `subagent` が `deny` である（バイナリの文字列）。サブエージェントから質問や入れ子の委任はできない。
+- 対象のスキルの flow で `delegate` を使うのは solo の loop だけである（`rg -n '^delegate' plugins/*/skills/*/flow.toml`）。loop は B-187 で扱う。利用者が書く `delegate` 付きの flow には影響する。
+
+## `CLAUDE_CODE_SESSION_ID` がないときの影響
+
+対象のスキルで手順を進めるうえでは、困らない。
+
+opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる変数のない環境でサーバーを起動し、上の `/api/session/{id}/shell` で `env` を見ると、`CLAUDE` で始まる変数はなかった。Claude Code の中から opencode を起動すると親の環境を引き継ぐ可能性があるが、これは未確認。バイナリの文字列では、`shell` ツールは `OPENCODE_SESSION_ID` を設定する（`_e.env.OPENCODE_SESSION_ID=L.sessionID`）。上の利用者操作のシェルでは設定されなかった。
+
+`CLAUDE` で始まる変数をすべて外して、空のプロジェクトで `deskil flow` を実行した結果は次のとおり（`FLOW_STATE_DIR` は設定したままで、run は利用者の共通の状態ディレクトリに置かれた）。
+
+| コマンド | 結果 |
+|---|---|
+| `start` を続けて 2 回 | 別々の run id ができ、両方とも進められる |
+| `runs` | 状態ディレクトリにある全部の run が出る（もともとセッションで絞らない） |
+| `status <run id>` | 状態が出る |
+| `next <run id>` | 次の手順に進む |
+| `progress --session "" --json` | `{"schema": 1, "runs": []}` |
+| `usage <run id>` | `error: no usage data for run <run id>: no session log and no saved usage.json` |
+
+- run の特定は run id で行うので、再開と並行実行は変わらない。run のファイルには `"session_id": ""` が記録される。
+- 影響があるのは、セッションで絞る `progress`（画面表示）、セッションのログを読む `usage` と `timeline`、loop の費用の上限（`shared/flow/solo_loop.py` の `read_cost` は、変数がないと上限を無視する）である。どれも B-187 の範囲。
+- どの run が今のセッションのものかは、記録からは分からない。会話をまたいで再開するときは、`deskil flow runs` の定義と更新時刻で選ぶ。
+
+## スキルごとの判定
+
+判定の意味は次のとおり。LLM を呼んで通して実行した確認はしていないので、どれも見込みである。
+
+- そのまま動く: 読み込めて、本文の指示どおりに進められる。
+- 直せば動く: 読み込めるが、本文か手順文を直す必要がある。
+- 動かない: 本文を直しても、必要なデータや機能がない。
+
+| スキル | flow | 判定 | 理由 |
+|---|---|---|---|
+| deskil: `flow-author` | なし | 直せば動く | `writing.md`、`reference.md` を `${CLAUDE_PLUGIN_ROOT}` で指す |
+| deskil: `flow-convert` | あり | 直せば動く | 同上。`gate` がある |
+| deskil: `flow-export` | あり | 直せば動く | `flow.toml` を `${CLAUDE_PLUGIN_ROOT}` で指す |
+| deskil: `flow-review` | なし | 直せば動く | `writing.md` を `${CLAUDE_PLUGIN_ROOT}` で指す |
+| deskil: `flow-optimize` | なし | 動かない | Claude Code のセッションログから取る usage が前提。opencode の run には usage がない（対応は B-187 の usage による） |
+| feature-a: `review-loop`（flow で動くサンプル） | あり | 直せば動く | `flow.toml` を `${CLAUDE_PLUGIN_ROOT}` で指す |
+| solo: `idea` | あり | 直せば動く | `flow.toml` の指定 |
+| solo: `refine` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
+| solo: `impl` | あり | 直せば動く | `flow.toml` の指定 |
+| solo: `prio` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
+| solo: `triage` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
+| solo: `init` | あり | 直せば動く | `flow.toml` の指定。`gate` がある。組み込みの `init` コマンドと同名 |
+| solo: `full-review` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
+| solo: `wiki` | あり | 直せば動く | `flow.toml` の指定。`gate` がある |
+| solo: `loop`（対応は B-187） | あり | 直せば動く | `flow.toml` の指定。`delegate` 先のプラグインのエージェントが読まれない見込み。`CLAUDE_CODE_SESSION_ID` がないので費用の上限は無視される |
+
+`init`、`full-review`、`wiki` に対応するかは、B-185 で決める。
+
+## 手で確かめること
+
+flow を使うスキル（例: `idea`）を opencode で起動し、次を確かめる。まだ実施していない。
+
+1. `skills` に `plugins/solo/skills` を指定して、`idea` を呼び出せること。
+2. `${CLAUDE_PLUGIN_ROOT}` のままの指示で、`flow start` がどう失敗するか（またはモデルがスキルのディレクトリから補うか）。
+3. `gate` のある手順で、`question` ツールで質問されること。
