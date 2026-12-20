@@ -112,7 +112,7 @@ goto = "show_setup"
 [states.show_setup]
 prompt = """Tell the user what is set up and what is not yet done:
 - The backlog directory and `.solo/config.toml`; all changes are uncommitted and are not on the default branch yet.
-  To put them there, the user runs `deskil solo publish`: it opens a pull request for the backlog directory and the config, and merges it.
+  To put them there, the user runs `deskil solo publish`: it opens a pull request for the backlog directory, the config and `docs/security.md` (if changed), and merges it.
   Other files that this setup changed (the old backlog file that was removed, CLAUDE.md, .gitignore) are carried only when named:
   give the exact command, for example `deskil solo publish --include CLAUDE.md --include .gitignore`.
 - The `loop` skill implements and merges ready items without asking anyone, so it needs permission for the commands it runs.
