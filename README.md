@@ -113,7 +113,7 @@ plugins/<name>/
 | Plugin | What it is |
 |---|---|
 | `deskil` | Skills for writing, reviewing, debugging, optimizing and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-optimize`, `flow-convert`, `flow-export`). |
-| `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Skills: `init`, `idea`, `prio`, `refine`, `impl`, `triage`, `full-review`, `loop`, `wiki`. |
+| `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Skills: `init`, `idea`, `prio`, `refine`, `impl`, `triage`, `full-review`, `design-review`, `loop`, `wiki`. |
 | `deskil-panel` | A pane showing where the flow runs of the session are (see [Progress panel](#progress-panel)). |
 | `feature-a` | Sample plugin. Includes `review-loop`, a skill written as a flow. |
 | `feature-b` | Sample plugin that uses the shared script. |
@@ -371,7 +371,7 @@ category = "security"                  # in the front matter of docs/backlog/B-N
 - `list`, `browse`, `board` and `stats` take `--category <name>`. `stats` adds a table with one row per category
   (and an `uncategorized` row) as soon as one item has a category, so the rows add up to the number of items.
 - `deskil solo new --category <name>` and `deskil solo set <ID> category <name>` check the name too. `set <ID> category ""` removes the category.
-  The `idea`, `full-review` and `triage` skills give each new item a category.
+  The `idea`, `full-review`, `design-review` and `triage` skills give each new item a category.
 - `deskil solo loop start --category <name>` records the category in the run, and `loop next` then picks only the ready
   items of that category (every other condition is unchanged). A name that is not declared is refused by `loop start`.
   Without `--category` the loop picks from all items, as before.
@@ -413,15 +413,16 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
 | `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
 | `full-review` | Review the whole repository (or given paths) area by area (code, CI and build files, skills and flows, docs, config), then cross-check the areas for mismatches between guidance and implementation and for duplicated procedures, keep `docs/security.md` up to date, report what was and was not read, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
+| `design-review` | Find design problems that a code review passes: write a throwaway design document (`.solo/cache/design-review.md`) from the source, have a reviewer that reads only that document look for contradictions, unnatural flow and complexity against the principles, verify the findings against the source and the decisions of the items, and turn them into `todo` items after you approve the list (at most 15 per run). |
 | `loop` | Implement and merge ready items one after another without asking anyone (see [The loop](#the-loop)). |
 | `wiki` | Keep the README short and put the detailed documentation in the project's GitHub wiki (see [The wiki](#the-wiki)). |
 
-`init`, `idea`, `prio`, `refine`, `triage` and `full-review` leave their changes uncommitted in the working tree. Run
+`init`, `idea`, `prio`, `refine`, `triage`, `full-review` and `design-review` leave their changes uncommitted in the working tree. Run
 `deskil solo publish` to carry them to the default branch (it merges the pull request and deletes its work branch).
 
 The main approval steps are gates: `deskil flow next` refuses to leave them without
 `--approval "<your answer>"`, and the answer is kept in the run history. They are `confirm` of `prio`, `triage` and
-`full-review`, `options` of `refine`, the config, result and cleanup confirmations of `init`, and the first-run proposal and the
+`full-review`, `confirm` (and `confirm_principles`) of `design-review`, `options` of `refine`, the config, result and cleanup confirmations of `init`, and the first-run proposal and the
 publish step of `wiki` (`deskil:flow-convert` has them too). A `loop` run of the wiki skill passes the fixed text
 `loop.update_wiki=true`, the setting that agreed to publishing. The questions of `impl` in interactive mode are not gates,
 because the same steps run unattended in `loop` mode.
