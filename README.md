@@ -33,8 +33,8 @@ Install [the `deskil` command](#the-deskil-command) as well. Differences from Cl
 - Agent definitions for `delegate` states are read from `.opencode/agents/`, not from `.claude/agents/`
   or a plugin's `agents/`.
 - `init` is also a built-in opencode command (guided `AGENTS.md` setup), and skills are not listed among
-  the commands of the server API. To run the `solo` skill, ask for it in words ("use the init skill")
-  instead of `/init`.
+  the commands of the server API. To run the `solo` skill, write `@init` in your message (or ask for it
+  in words, "use the init skill") instead of `/init`.
 - `flow-optimize` and `loop` are not supported.
 
 ## The `deskil` command

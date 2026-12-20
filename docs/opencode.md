@@ -10,7 +10,7 @@
 - `gate` の手順文は `AskUserQuestion` と `question` の両方を挙げ、質問を表示できないときは先へ進まないと指示する。
 - `delegate` の手順文は、Agent ツールの `subagent_type` と `subagent` ツールの `agent` の両方を示す。
 - 導入の手順、権限、エージェント定義の置き場所は `README.md` の「opencode」にある。導入方法は `opencode.json` の `skills` の指定である。
-- `init` は、`/api/command` の一覧では組み込みのコマンド（`AGENTS.md` の準備）だけで、スキルはコマンドの一覧に出ない。TUI で `/init` と入力したときの動きは未確認である。
+- `init` は、`/api/command` の一覧では組み込みのコマンド（`AGENTS.md` の準備）だけで、スキルはコマンドの一覧に出ない。TUI で `@init` と書くと solo の `init` スキルが呼ばれる。`/init` と入力したときの動きは未確認である。
 
 LLM を呼んで手順を通す確認は、まだしていない（「手で確かめること」）。
 
@@ -42,7 +42,7 @@ LLM を呼んで手順を通す確認は、まだしていない（「手で確�
 - 一覧の項目は `id`、`name`、`description`、`path`、`content` で、`allowed-tools` は持たない。`content` は本文そのままで、変数は置換されない。
 - `id` はディレクトリ名、`name` は front matter の `name`（`dir-name/SKILL.md` に `name: front-name` を書くと、`id=dir-name`、`name=front-name`）。
 - プラグイン名による名前空間（`solo:idea` の形）はない。同じ `id` が 2 つあると 1 つだけが残る（`skills` に並べた 2 つの `hello` は、後に書いたほうが残った）。`plugins/feature-a` と `plugins/feature-b` の `hello` はこれに当たる。
-- 組み込みのコマンドに `init` がある（`GET /api/command` の結果は `init`、`review`、`goal`、`automation`）。solo の `init` スキルは一覧に並んで出るが、名前で呼んだときにどちらになるかは未確認。
+- 組み込みのコマンドに `init` がある（`GET /api/command` の結果は `init`、`review`、`goal`、`automation`）。solo の `init` スキルは一覧に並んで出るが、`@init` と書くと solo のスキルが呼ばれる（手で確認）。`/init` の動きは未確認。
 - バイナリの文字列には、`.claude` の読み込みを止める環境変数 `OPENCODE_DISABLE_CLAUDE_CODE` と `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` がある。
 
 ### 導入方法
