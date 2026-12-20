@@ -13,7 +13,17 @@ from solo_config import LOOP_INT_RANGES
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "plugins" / "solo" / "skills"
 ENGINE = ROOT / "shared" / "flow" / "flow.py"
-SKILLS = ["idea", "prio", "refine", "impl", "triage", "loop", "wiki", "full-review"]
+SKILLS = [
+    "idea",
+    "prio",
+    "refine",
+    "impl",
+    "triage",
+    "loop",
+    "wiki",
+    "full-review",
+    "design-review",
+]
 PRESENT = [s for s in SKILLS if (SKILLS_DIR / s).is_dir()]
 ALLOWED_TOOLS = "Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)"
 
@@ -804,6 +814,126 @@ def test_full_review_creates_items_only_after_approval_with_a_limit():
     assert 'label = "approved"' in before_create
 
 
+# --- design-review -------------------------------------------------------------
+
+DESIGN_DOC = ".solo/cache/design-review.md"
+
+
+def design_states() -> dict:
+    return flow_states(flow_path("design-review"))
+
+
+def words(state: str) -> str:
+    return " ".join(design_states()[state]["prompt"].split())
+
+
+def test_design_review_goes_through_the_steps_in_order(tmp_path):
+    steps = ["generate", "review", "verify", "confirm", "create", "lint", "report"]
+    results = ["findings", "found", "approved", "ok"]
+    assert path_of("design-review", ["found", *results], tmp_path) == [
+        "principles",
+        *steps,
+    ]
+    assert path_of("design-review", ["missing", "approved", *results], tmp_path) == [
+        "principles",
+        "confirm_principles",
+        *steps,
+    ]
+
+
+@pytest.mark.parametrize(
+    "results,last",
+    [
+        (["missing", "cancel"], "report_none"),
+        (["found", "none"], "report_none"),
+        (["found", "failed"], "report_no_review"),
+        (["found", "findings", "none"], "report_none"),
+        (["found", "findings", "found", "cancel"], "report_none"),
+    ],
+)
+def test_design_review_ends_without_creating_items(results, last, tmp_path):
+    out = path_of("design-review", results, tmp_path)
+    assert out[-1] == last and "create" not in out
+
+
+def test_design_review_revising_the_list_verifies_again(tmp_path):
+    results = ["found", "findings", "found", "revise", "found", "approved", "ok"]
+    out = path_of("design-review", results, tmp_path)
+    assert out[out.index("confirm") + 1] == "verify"
+    assert out.count("verify") == 2 and out[-1] == "report"
+
+
+def test_design_review_lint_failures_end_in_report_fail(tmp_path):
+    results = ["found", "findings", "found", "approved", "errors", "errors", "errors"]
+    out = path_of("design-review", results, tmp_path)
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+
+
+def test_design_review_creates_items_only_after_approval_and_lints():
+    states = design_states()
+    into_create = [
+        (name, c["label"])
+        for name, st in states.items()
+        for c in st.get("choices", [])
+        if c["goto"] == "create"
+    ]
+    assert into_create == [("confirm", "approved")]
+    assert not any(st.get("goto") == "create" for st in states.values())
+    for name, st in states.items():
+        if name != "create":
+            assert "deskil solo new" not in st.get("prompt", ""), name
+    # a title comes from reviewed text: the shell must not expand it
+    assert "deskil solo new --title '<title>'" in words("create")
+    assert states["create"]["goto"] == "lint"
+    assert "deskil solo lint" in states["lint"]["prompt"]
+
+
+def test_design_review_takes_principles_from_people():
+    assert "written by people" in words("principles")
+    proposal = words("confirm_principles")
+    assert "candidates" in proposal and "wait for the answer" in proposal
+
+
+def test_design_review_generation_states_what_the_document_holds():
+    prompt = words("generate")
+    for needle in (
+        DESIGN_DOC,
+        "purpose, non-goals and anti-goals",
+        "features added later",
+        "where it is stored, and who writes, carries and reads it",
+        "duties of each role",
+        "exceptions",
+        "`file:line`",
+        "Never guess a reason",
+    ):
+        assert needle in prompt, needle
+    # decisions come with line numbers from one search, not one call per item
+    assert "deskil solo show" not in prompt
+    for needle in ("backlog directory", "line numbers", "printed whole"):
+        assert needle in prompt, needle
+
+
+def test_design_review_reviewer_reads_only_the_design_document():
+    states = design_states()
+    assert "delegate" not in states["review"]
+    prompt = words("review")
+    for needle in (
+        "new subagent",
+        "`general`",
+        f"Read only the file `{DESIGN_DOC}`",
+        "Do not read source code",
+        "Give it nothing else",
+        "do not review the document yourself",
+    ):
+        assert needle in prompt, needle
+
+
+def test_design_review_verifies_against_source_and_decisions():
+    prompt = words("verify")
+    for needle in ("source", "decision", "deskil solo list --all --archived"):
+        assert needle in prompt, needle
+
+
 DIRECT_GIT_AND_GH = (
     "git fetch",
     "git switch",
@@ -1469,6 +1599,7 @@ def test_impl_pick_avoids_the_modules_of_open_pull_requests():
 # which passes a fixed approval text.
 APPROVAL_GATES = {
     "solo:full-review": ["confirm"],
+    "solo:design-review": ["confirm_principles", "confirm"],
     "solo:prio": ["confirm"],
     "solo:triage": ["confirm"],
     "solo:refine": ["options"],
