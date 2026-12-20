@@ -13,8 +13,22 @@ Claude Code plugin marketplace.
 
 ### opencode
 
-opencode does not read `.claude-plugin/` or the marketplace, so point it at the skill directories of a
-clone of this repository. Add this to `opencode.json` (use the absolute path of your clone):
+opencode does not read `.claude-plugin/` or the marketplace. Install the plugin (added to the global
+opencode configuration):
+
+```
+opencode plugin add git+https://github.com/wtnb75/deskil
+```
+
+The plugin registers the `deskil` and `solo` skills (except `flow-optimize` and `loop`, which are not
+supported in opencode). Install [the `deskil` command](#the-deskil-command) separately as well:
+
+```
+uv tool install git+https://github.com/wtnb75/deskil
+```
+
+As an alternative, point opencode at the skill directories of a clone of this repository. Add this to
+`opencode.json` (use the absolute path of your clone):
 
 ```json
 {
@@ -25,7 +39,7 @@ clone of this repository. Add this to `opencode.json` (use the absolute path of 
 }
 ```
 
-Install [the `deskil` command](#the-deskil-command) as well. Differences from Claude Code:
+Differences from Claude Code:
 
 - Skill names have no plugin prefix (`idea`, not `solo:idea`). Of two skills with the same name, only one is kept.
 - `allowed-tools` in `SKILL.md` is ignored: what a skill may run is decided by your opencode permissions
