@@ -1,0 +1,17 @@
+{
+  "name": "deskil-opencode-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenCode plugin that registers deskil and solo skills",
+  "license": "MIT",
+  "main": "./server/index.mjs",
+  "exports": {
+    "./server": "./server/index.mjs"
+  },
+  "files": [
+    "server",
+    "plugins/deskil/skills",
+    "plugins/solo/skills"
+  ]
+}

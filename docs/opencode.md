@@ -47,10 +47,15 @@ LLM を呼んで手順を通す確認は、まだしていない（「手で確�
 
 ### 導入方法
 
-- 確認できた方法は 2 つある。`opencode.json` の `skills` にこのリポジトリの `plugins/*/skills` を書く方法と、スキルのディレクトリを `~/.claude/skills/` などに置く方法である。
+- プラグインとして導入できる。リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` と solo の `loop` は除く）。導入コマンドは次のとおりで、グローバルの opencode 設定に追加される。
+
+  ```
+  opencode plugin add git+https://github.com/wtnb75/deskil
+  ```
+
+- `deskil` コマンドは別に導入する（`uv tool install git+https://github.com/wtnb75/deskil`）。
+- 代わりに、`opencode.json` の `skills` にこのリポジトリの `plugins/*/skills` を書く方法と、スキルのディレクトリを `~/.claude/skills/` などに置く方法もある。
 - `~/.claude/skills/` へのシンボリックリンクでの導入は未確認。
-- `opencode plugin add <package>`（npm か Git の指定、`opencode plugin add --help`）でプラグインを配布する方法もある。プラグインからスキルを登録できるかは未確認（バイナリの文字列に `skill.transform` という API はある）。
-- どの方法でも、`deskil` コマンドは別に導入する（`uv tool install git+https://github.com/wtnb75/deskil`）。
 
 ## `${CLAUDE_PLUGIN_ROOT}` の代わり
 
