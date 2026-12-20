@@ -83,7 +83,9 @@ Otherwise run `deskil solo status` (it prints `clean`, or one line per changed f
 directory) would be lost to the new branch or mixed into it. If there are none, choose `clean`.
 If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with
 `deskil solo publish` (`publish_first`), and wait for the answer. Changes outside the backlog are the user's work in progress:
-do not touch them, and do not carry them."""
+do not touch them, and do not carry them.
+One exception: `publish` always carries `docs/security.md`, although `status` lists it as `other`. If it is listed, say in your
+question that `publish_first` publishes its changes too."""
 notes = ["no_gate"]
 
 [[states.check_unpublished.choices]]

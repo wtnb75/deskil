@@ -15,10 +15,11 @@ def repo(tmp_path):
 
 
 def test_allowed_paths_default_and_include(repo):
-    assert sp.allowed_paths(repo.cfg, []) == ["docs/backlog", ".solo/config.toml"]
+    always = ["docs/backlog", ".solo/config.toml", "docs/security.md"]
+    assert sp.allowed_paths(repo.cfg, []) == always
+    assert sp.allowed_paths(repo.cfg, ["docs/security.md"]) == always
     assert sp.allowed_paths(repo.cfg, ["CLAUDE.md", "docs/BACKLOG.md"]) == [
-        "docs/backlog",
-        ".solo/config.toml",
+        *always,
         "CLAUDE.md",
         "docs/BACKLOG.md",
     ]
@@ -393,6 +394,47 @@ def test_publish_include_moves_extra_files(repo, fake_gh, monkeypatch, capsys):
     assert "CLAUDE.md" in git(repo.origin, "ls-tree", "--name-only", "main")
     assert solo.main(["publish", "--include", "../x"]) == 1
     assert "outside" in capsys.readouterr().err
+
+
+def origin_file(repo, path: str) -> str:
+    return git(repo.origin, "show", f"main:{path}")
+
+
+def test_publish_carries_a_new_security_memo_without_include(
+    repo, fake_gh, monkeypatch
+):
+    monkeypatch.chdir(repo.work)
+    (repo.work / "docs/security.md").write_text("memo\n", encoding="utf-8")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert origin_file(repo, "docs/security.md") == "memo\n"
+    assert origin_file(repo, "docs/backlog/B-002.md") == ITEM
+    assert git(repo.work, "status", "--porcelain") == ""
+
+
+def test_publish_carries_a_modified_security_memo_alone(repo, fake_gh, monkeypatch):
+    monkeypatch.chdir(repo.work)
+    (repo.seed / "docs/security.md").write_text("memo\n", encoding="utf-8")
+    git(repo.seed, "add", "-A")
+    git(repo.seed, "commit", "-m", "memo")
+    git(repo.seed, "push", "origin", "main")
+    git(repo.work, "pull", "--ff-only")
+    (repo.work / "docs/security.md").write_text("fixed\n", encoding="utf-8")
+    assert solo.main(["publish"]) == 0
+    assert origin_file(repo, "docs/security.md") == "fixed\n"
+    assert git(repo.work, "status", "--porcelain") == ""
+
+
+def test_publish_without_a_security_memo_carries_the_backlog_only(
+    repo, fake_gh, monkeypatch
+):
+    monkeypatch.chdir(repo.work)
+    assert not (repo.work / "docs/security.md").exists()
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert origin_file(repo, "docs/backlog/B-002.md") == ITEM
+    tree = git(repo.origin, "ls-tree", "-r", "--name-only", "main")
+    assert "docs/security.md" not in tree
 
 
 # --- publish_contents ---

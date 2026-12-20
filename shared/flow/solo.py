@@ -1038,7 +1038,8 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "merges it (the method is `[loop] merge_method` in the config, `squash` by "
             "default) and deletes the work branch. It does not stop at the pull request. "
             "On success it prints `merged: <url>`; if the merge fails it prints an error "
-            "with the PR URL instead."
+            "with the PR URL instead. It carries the backlog directory, "
+            "`.solo/config.toml` and `docs/security.md`; add other files with `--include`."
         ),
     )
     p.add_argument(
