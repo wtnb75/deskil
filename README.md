@@ -469,8 +469,8 @@ deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F
 `publish` does not switch your branch or touch other uncommitted work: it builds the change in a temporary
 worktree of `origin/<default branch>` under `.solo/cache/`, pushes `solo/backlog-<time>`, opens a pull request
 and merges it with `loop.merge_method` (`squash` by default), then deletes the work branch. On success it prints
-`merged: <url>`; if the merge fails it prints an error with the pull request URL, never `merged`. It carries only the backlog directory and
-`.solo/config.toml` (the config is always carried on purpose; the loop's merge check leaves it to the owner only for pull requests made by others); name other files with `--include`.
+`merged: <url>`; if the merge fails it prints an error with the pull request URL, never `merged`. It carries only the backlog directory,
+`.solo/config.toml` (the config is always carried on purpose; the loop's merge check leaves it to the owner only for pull requests made by others) and `docs/security.md` (the memo that `full-review` writes); name other files with `--include`.
 `--include` refuses `.github/workflows/`, `.github/actions/` and `.claude/`, and any path that contains them, such as `.` or `.github`: change those with a pull request made by hand. These protected paths are matched case-insensitively (`.Claude/` counts as `.claude/`), by the same rule in `--include`, in the refusal of `deskil solo merge` (which also covers `.solo/config.toml`) and in the security check, where a change of `.solo/config.toml` or `.claude/` is always a sensitive path. It then undoes the published changes in your tree and
 fast-forwards it to `origin/<default branch>`, on any branch whose commits are all on `origin/<default branch>`
 (a worktree's own branch, a branch after its merge, a detached HEAD). A branch with commits that are not there
