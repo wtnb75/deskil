@@ -412,7 +412,7 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `refine` | Compare approaches for todo items and make them `ready` with `## Acceptance` criteria (or drop or defer them). |
 | `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
 | `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
-| `full-review` | Review the whole repository (or given paths) area by area (code, CI and build files, skills and flows, docs, config), keep `docs/security.md` up to date, report what was and was not read, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
+| `full-review` | Review the whole repository (or given paths) area by area (code, CI and build files, skills and flows, docs, config), then cross-check the areas for mismatches between guidance and implementation and for duplicated procedures, keep `docs/security.md` up to date, report what was and was not read, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
 | `loop` | Implement and merge ready items one after another without asking anyone (see [The loop](#the-loop)). |
 | `wiki` | Keep the README short and put the detailed documentation in the project's GitHub wiki (see [The wiki](#the-wiki)). |
 

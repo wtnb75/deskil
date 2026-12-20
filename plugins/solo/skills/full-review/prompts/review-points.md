@@ -15,7 +15,8 @@ What to look at, by the kind of an area. The kind of a file comes from its path 
   commands and arguments that are written but do not exist (check them against `--help`);
   `allowed-tools` wider than the skill needs;
   paths where the AI reads an outside string (an issue, a pull request, a file of the repository under review) and then runs it or acts on it (prompt injection);
-  disagreement with the README and the design documents.
+  disagreement with the README and the design documents;
+  in a skill or a flow that is distributed to other projects, an item ID of the backlog of the repository that ships it (it means nothing, or something else, in the project that runs it).
 - docs (`README.md`, `docs/`):
   statements that differ from the current code; mentions of files, commands, options or items that do not exist; stale status of backlog items; the language rules of the project.
 - config-data (`.solo/config.toml`, `.gitignore`, JSON, TOML and YAML data):

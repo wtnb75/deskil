@@ -695,6 +695,7 @@ def test_full_review_paths(tmp_path):
         "security_memo",
         "review",
         "check_areas",
+        "cross_check",
         "dedupe",
         "confirm",
         "create",
@@ -712,10 +713,10 @@ def test_full_review_reviews_one_area_per_visit_until_none_is_left(tmp_path):
     out = path_of("full-review", ["left", "left", "complete", "none"], tmp_path)
     assert out[:2] == ["scope", "security_memo"]
     assert out.count("review") == 3 and out.count("check_areas") == 3
-    assert out[-2:] == ["dedupe", "report_none"]
+    assert out[-3:] == ["cross_check", "dedupe", "report_none"]
 
 
-def test_full_review_dedupe_is_only_reached_through_the_area_check():
+def test_full_review_dedupe_is_only_reached_through_the_cross_check():
     import tomllib
 
     states = tomllib.loads(flow_path("full-review").read_text(encoding="utf-8"))[
@@ -727,11 +728,12 @@ def test_full_review_dedupe_is_only_reached_through_the_area_check():
         if st.get("goto") == "dedupe"
         or any(c["goto"] == "dedupe" for c in st.get("choices", []))
     }
-    assert into_dedupe == {"check_areas", "confirm"}
+    assert into_dedupe == {"cross_check", "confirm"}
     assert [c["goto"] for c in states["check_areas"]["choices"]] == [
         "review",
-        "dedupe",
+        "cross_check",
     ]
+    assert states["cross_check"]["goto"] == "dedupe"
     assert "deskil solo areas check" in states["check_areas"]["prompt"]
     assert states["review"]["goto"] == "check_areas"
     assert states["review"]["max_visits"] >= 100
@@ -749,6 +751,29 @@ def test_full_review_review_reads_each_area_with_read():
     assert "deskil solo areas build" in states["scope"]["prompt"]
     assert "deskil solo areas report" in states["confirm"]["prompt"]
     assert "unclassified" in states["confirm"]["prompt"]
+
+
+def test_full_review_cross_check_uses_the_notes_of_this_run():
+    states = tomllib.loads(flow_path("full-review").read_text(encoding="utf-8"))[
+        "states"
+    ]
+    notes = ".solo/cache/full-review-notes.md"
+    for state in ("scope", "review", "cross_check"):
+        assert notes in states[state]["prompt"]
+    assert "Empty the notes file" in states["scope"]["prompt"]
+    review = states["review"]["prompt"]
+    assert "depends on another area" in review and "copied" in review
+    assert review.index(notes) < review.index("deskil solo areas done")
+    cross = states["cross_check"]["prompt"]
+    assert "Read the notes file" in cross and "source" in cross
+    assert "only after" in cross
+
+
+def test_full_review_points_forbid_repository_item_ids_in_distributed_skills():
+    points = SKILLS_DIR / "full-review" / "prompts" / "review-points.md"
+    text = points.read_text(encoding="utf-8")
+    flow_skill = text[text.index("- flow-skill (") : text.index("- docs (")]
+    assert "item ID" in flow_skill and "distributed" in flow_skill
 
 
 def test_full_review_points_table_covers_every_kind_and_is_referenced():
