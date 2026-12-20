@@ -13,7 +13,7 @@
 
 ## バックログ
 
-- 初版では「やらない」と決めたアイデアや、後で確認する事項は、決めたその場で `docs/backlog/` に項目として追加する（`solo:idea` を使う。`deskil solo next-id` で採番し、`deskil solo lint` で確かめる）。
+- 初版では「やらない」と決めたアイデアや、後で確認する事項は、決めたその場で `docs/backlog/` に項目として追加する（`solo:idea` を使う。`deskil solo new` で項目を作り（ID はこのコマンドが採番する）、`deskil solo lint` で確かめる）。
 - 書式は設計書 `docs/superpowers/specs/2026-12-08-solo-design.md` の「ファイル配置と形式」に従う。項目は 1 項目 1 ファイル（`docs/backlog/B-NNN.md`、TOML front matter + 本文、受け入れ条件は `## Acceptance`）。
 - 追加・優先度・判断・実装は `solo` のスキル（`idea` / `prio` / `refine` / `impl` / `triage`）で行う。変更は未 commit のまま残るので、反映は `deskil solo publish`。
 - 設計書の「非ゴール」には、バックログの ID（`B-NNN`）を参照として書く。

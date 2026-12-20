@@ -32,6 +32,7 @@ import solo_wiki
 from atomic import write_atomic
 from solo_config import (
     COMMAND_NAMES,
+    LOOP_INT_RANGES,
     Config,
     SoloError,
     check_runs,
@@ -1140,9 +1141,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "overrides",
         nargs="*",
         metavar="key=value",
-        help="numeric [loop] values for this run only "
-        "(max_items, max_open_prs, max_consecutive_failures, min_remaining_5h, "
-        "min_remaining_weekly, ci_appear_timeout, ci_timeout, local_check_timeout, git_timeout)",
+        help=f"numeric [loop] values for this run only ({', '.join(LOOP_INT_RANGES)})",
     )
     q = lsub.add_parser("next", help="print `next <ID>` or `stop <code>: <message>`")
     q.add_argument("--run", metavar="ID", help="default: the latest run")

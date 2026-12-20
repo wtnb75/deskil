@@ -40,7 +40,8 @@ longer needed. If you did, migrate a skill like this:
 shared/scripts/                   scripts shared by plugins (single source of truth)
 shared/flow/flow.py               the flow engine
 shared/flow/deskil.py             the `deskil` entry point (`deskil flow ...` runs the engine)
-pyproject.toml                    packages the two modules above as the `deskil` command
+shared/flow/*.py                  the other modules of the command (`deskil solo ...` and its helpers)
+pyproject.toml                    packages every module in shared/flow/ (`py-modules`) as the `deskil` command
 shared/backlog/backlog.py         the backlog tool
 plugins/<name>/
   .claude-plugin/plugin.json
@@ -53,7 +54,7 @@ plugins/<name>/
 | Plugin | What it is |
 |---|---|
 | `deskil` | Skills for writing, reviewing, debugging, optimizing and converting to and from flow definitions (`flow-author`, `flow-review`, `flow-optimize`, `flow-convert`, `flow-export`). |
-| `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Skills so far: `init`, `idea`, `prio`, `refine`, `impl`, `triage`. |
+| `solo` | Backlog and development-loop skills for any project (see [Solo development](#solo-development)). Skills: `init`, `idea`, `prio`, `refine`, `impl`, `triage`, `full-review`, `loop`, `wiki`. |
 | `deskil-panel` | A pane showing where the flow runs of the session are (see [Progress panel](#progress-panel)). |
 | `feature-a` | Sample plugin. Includes `review-loop`, a skill written as a flow. |
 | `feature-b` | Sample plugin that uses the shared script. |

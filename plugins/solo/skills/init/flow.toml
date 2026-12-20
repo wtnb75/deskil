@@ -4,7 +4,7 @@ start = "doctor"
 [notes]
 always = [
   "Never lose an existing item or a recorded decision: every item, its state, and its reasoning must reach the new files.",
-  "Item files are `<backlog_dir>/<ID>.md` with TOML front matter between `+++` lines (one key per line: title, status, priority, depends, created, closed). Run `deskil solo lint` to check the format; `deskil solo --help` lists the commands.",
+  "Item files are `<backlog_dir>/<ID>.md` with TOML front matter between `+++` lines (one key per line). Follow the template that `deskil solo new` writes, and run `deskil solo lint` to check the format; `deskil solo --help` lists the commands.",
   "Acceptance criteria go under the exact heading `## Acceptance` as `- [ ]` lines; mark what only a person can check with `(manual)`. Other headings follow the language set in the config (`docs.language`).",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
   "Leave every change uncommitted in the working tree. Commit, push or publish only when the user asks.",
