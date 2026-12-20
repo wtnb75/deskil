@@ -760,12 +760,13 @@ def test_full_review_cross_check_uses_the_notes_of_this_run():
     notes = ".solo/cache/full-review-notes.md"
     for state in ("scope", "review", "cross_check"):
         assert notes in states[state]["prompt"]
-    assert "Empty the notes file" in states["scope"]["prompt"]
+    assert "empties the notes file" in states["scope"]["prompt"]
     review = states["review"]["prompt"]
     assert "depends on another area" in review and "copied" in review
     assert review.index(notes) < review.index("deskil solo areas done")
     cross = states["cross_check"]["prompt"]
     assert "Read the notes file" in cross and "source" in cross
+    assert "read it in parts" in cross
     assert "only after" in cross
 
 

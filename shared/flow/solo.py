@@ -1119,7 +1119,8 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         help="the review areas of full-review (.solo/cache/full-review-areas.toml)",
         description=(
             "Walk through the review areas of `full-review` one at a time. `build` splits "
-            "the tracked files into areas (kind by path pattern); `next` opens the next area "
+            "the tracked files into areas (kind by path pattern) and empties the notes file "
+            "(.solo/cache/full-review-notes.md); `next` opens the next area "
             "and lists its files; `done` (or `skip --reason`) closes it; `check` exits "
             "non-zero while an area is left; `report` lists what was read, what was not "
             "(with reasons) and the unclassified files."
@@ -1128,7 +1129,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     asub = p.add_subparsers(
         dest="areas_command", metavar="<areas command>", required=True
     )
-    q = asub.add_parser("build", help="make the area list of the tracked files")
+    q = asub.add_parser("build", help="make the area list, empty the notes")
     q.add_argument(
         "paths", nargs="*", metavar="PATH", help="only the files under these paths"
     )

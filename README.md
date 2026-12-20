@@ -462,7 +462,7 @@ deskil solo loop start [--category C] [key=value ...] | next | fail <ID> --reaso
 deskil solo loop mode [--run ID]    # print `merge` or `handoff` (from [loop] merge, fixed at loop start)
 deskil solo loop finish              # leave the item branch: detach at origin's default branch (clean tree only)
 deskil solo statusline [-- <cmd>]    # save the usage limit from the status line input
-deskil solo areas build [PATH...] | next | done | skip --reason R | check | report   # full-review's review areas (.solo/cache/full-review-areas.toml)
+deskil solo areas build [PATH...] | next | done | skip --reason R | check | report   # full-review's review areas (.solo/cache/full-review-areas.toml); build also empties full-review-notes.md
 deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F | diff | push | enabled   # the project's wiki
 ```
 

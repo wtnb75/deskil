@@ -101,6 +101,27 @@ def test_build_refuses_bad_paths(repo, monkeypatch, capsys, bad):
     assert "solo:" in capsys.readouterr().err
 
 
+def test_build_empties_the_notes_of_an_earlier_run(repo, monkeypatch):
+    notes = repo.work / ".solo/cache/full-review-notes.md"
+    assert run(repo, monkeypatch, "build") == 0
+    assert notes.read_text(encoding="utf-8") == sa.NOTES_HEADING
+    notes.write_text("an earlier run\n", encoding="utf-8")
+    assert run(repo, monkeypatch, "build") == 0
+    assert notes.read_text(encoding="utf-8") == sa.NOTES_HEADING
+
+
+def test_build_refuses_a_symlinked_notes_file(repo, monkeypatch, capsys, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep\n", encoding="utf-8")
+    cache = repo.work / ".solo/cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "full-review-notes.md").symlink_to(outside)
+    assert run(repo, monkeypatch, "build") == 1
+    assert "symlink" in capsys.readouterr().err
+    assert outside.read_text(encoding="utf-8") == "keep\n"
+    assert not (cache / "full-review-areas.toml").exists()
+
+
 def test_areas_before_build_say_so(repo, monkeypatch, capsys):
     assert run(repo, monkeypatch, "next") == 1
     assert "areas build" in capsys.readouterr().err
