@@ -514,6 +514,7 @@ def test_impl_security_review_prompts():
     )
     assert "actual behavior" in prompt and "rejected/<ID>.md" in prompt
     assert "B-110" in prompt
+    assert "no upstream" in prompt and "explicit baseline" in prompt
     assert states["simplify"]["choices"][1]["goto"] == "security_check"
     assert states["security_review"]["max_visits"] == 2
 
@@ -573,6 +574,21 @@ def test_impl_review_prompts_do_not_trust_comments():
         assert "actual behavior" in prompt and "acceptance" in prompt
         assert "rejected/<ID>.md" in prompt
     assert states["review"]["choices"][1]["goto"] == "simplify"
+
+
+@IMPL
+def test_impl_review_prompt_lists_the_built_in_points_of_view():
+    import tomllib
+
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    prompt = " ".join(states["review"]["prompt"].split())
+    for point in (
+        "error handling and behavior on failure",
+        "boundary values and empty input",
+        "concurrency and re-runs",
+        "existing callers and compatibility",
+    ):
+        assert point in prompt
 
 
 @IMPL

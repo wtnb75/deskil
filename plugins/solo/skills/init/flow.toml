@@ -128,6 +128,13 @@ prompt = """Tell the user what is set up and what is not yet done:
 - The loop reads the usage limit of the account from the status line input. To enable that, the user wraps the status line command
   in `deskil solo statusline -- <the current command>` (or uses just `deskil solo statusline` when there is none); without it the loop
   still runs and warns that the usage limit is unknown. Show the exact `statusLine` setting for their current command.
+- Only in opencode: the review steps use the skills `code-review` and `security-review` when they exist, and otherwise the
+  model reviews by itself. Third-party skills can provide them, for example opencode-power-pack
+  (https://github.com/waybarrios/opencode-power-pack). Its project describes two ways to install it (not tested with solo):
+  all of it as a plugin, `opencode plugin add "opencode-power-pack@git+https://github.com/waybarrios/opencode-power-pack.git#v0.6.0"`,
+  or selected skills copied to `~/.agents/skills`, `npx @waybarrios/opencode-power-pack@0.6.0 install code-review security-review`.
+  It is third-party code and the default `build` agent of opencode allows almost everything, so tell the user to read the
+  contents of that release (tag `v0.6.0`) before installing it. Do not install it yourself.
 Report what was migrated (counts) or that nothing was."""
 end = true
 
