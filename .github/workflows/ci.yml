@@ -28,3 +28,20 @@ jobs:
         run: task lint-flow
       - name: Lint the backlog and the solo config
         run: task lint-solo
+
+  test-mod:
+    # A separate job: it installs the latest Claude Code, so a change there can
+    # fail it on an unrelated pull request without hiding the other checks.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Claude Code
+        run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest
+      - name: Validate and test the plugin mods
+        run: task test:mod
