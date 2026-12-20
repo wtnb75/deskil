@@ -31,8 +31,9 @@ LOOP_DEFAULTS: dict[str, object] = {
     # The loop runs an independent review of an item's change that has at least this many
     # changed lines (or that the security signals flag).
     "review_min_lines": 200,
-    # "auto": wait when the pull request has required checks (or a pull_request workflow
-    # exists); "always": wait for the checks even then; "never": do not wait for CI.
+    # "auto": wait for the required checks, or, when there are none, for all checks if a
+    # pull_request workflow exists; "always": the same, but without required checks wait for
+    # all checks even without such a workflow; "never": do not wait for CI.
     "require_ci": "auto",
     # A pull request that edits .github/workflows is refused unless the owner allows it.
     "allow_workflow_changes": False,
@@ -119,8 +120,9 @@ SCHEMA_DESCRIPTIONS = {
     "loop.local_check_timeout": "Seconds each build / test / lint command may run before merge.",
     "loop.git_timeout": "Seconds a git / gh call may run (network git commands: 5 times that).",
     "loop.review_min_lines": "Changed lines from which the loop runs an independent review.",
-    "loop.require_ci": '"auto": wait when the pull request has required checks or a '
-    'pull_request workflow exists; "always": wait even then; "never": do not wait.',
+    "loop.require_ci": '"auto": wait for the required checks, or, when there are none, for '
+    'all checks if a pull_request workflow exists; "always": the same, but without required '
+    'checks wait for all checks even without such a workflow; "never": do not wait for CI.',
     "loop.allow_workflow_changes": "Let `merge` accept a pull request that edits "
     ".github/workflows.",
     "loop.max_cost_usd": "Cost limit of a run, an estimate in USD (unset: no limit).",
@@ -132,7 +134,8 @@ SCHEMA_DESCRIPTIONS = {
     "security.patterns": "Patterns added to the built-in ones, per language.",
     "security.patterns.*.extensions": "File extensions of the language, such as `.java`.",
     "security.patterns.*.strong": "Regexes of lines that need a security review.",
-    "security.patterns.*.weak": "Regexes that count only in a sensitive path.",
+    "security.patterns.*.weak": "Regexes of weaker signals: alone they start a "
+    "security review only in loop mode.",
     "skills": "Overrides of the solo skills: `[skills.<skill>.<state>]`.",
     "skills.*.*.prompt_append": "Text added to the prompt of the state.",
     "skills.*.*.prompt": "Text that replaces the prompt of the state.",

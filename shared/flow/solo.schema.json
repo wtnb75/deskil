@@ -235,7 +235,7 @@
           "maximum": 1000000
         },
         "require_ci": {
-          "description": "\"auto\": wait when the pull request has required checks or a pull_request workflow exists; \"always\": wait even then; \"never\": do not wait.",
+          "description": "\"auto\": wait for the required checks, or, when there are none, for all checks if a pull_request workflow exists; \"always\": the same, but without required checks wait for all checks even without such a workflow; \"never\": do not wait for CI.",
           "type": "string",
           "default": "auto",
           "enum": [
@@ -299,7 +299,7 @@
                 }
               },
               "weak": {
-                "description": "Regexes that count only in a sensitive path.",
+                "description": "Regexes of weaker signals: alone they start a security review only in loop mode.",
                 "type": "array",
                 "items": {
                   "type": "string"
