@@ -47,13 +47,17 @@ prompt = """Write the design document from the source to `.solo/cache/design-rev
 then replace the whole content). It is a throwaway file of this run: never commit it and never copy it to `docs/`.
 Write it in the language of the config's `docs.language`. It must be enough for a reader who sees nothing else. Its contents:
 1. Principles: the purpose, non-goals and anti-goals settled in the previous steps, and the decisions on features added later (from the
-   design documents and the decision sections of the backlog items: `deskil solo list --all --archived`, then `deskil solo show <ID>`).
+   design documents and the decision sections of the backlog items). Do not open the items one by one: search the item files under the
+   config's backlog directory (`archive/` included) once for the decision heading used in this backlog, with line numbers and the lines that
+   follow it (the `Grep` tool with line numbers and `-A`, in opencode `grep`, or `rg -n -A`), and `Read` an item file only where the
+   printed lines do not give its whole decision.
 2. Data: for each piece of data (files, records, settings, messages between parts), where it is stored, and who writes, carries and reads it.
    Include every copy when there is more than one source of truth, and the steps that reconcile them.
 3. Roles: the duties of each role (commands, skills, flows, agents, hooks, people), and the exceptions given to them, such as an instruction
    to ignore part of another role's definition or to borrow it for another job.
 Rules of writing:
-- Say what is done, with `file:line` for every statement, read from the source with `Read` (a search result is not reading).
+- Say what is done, with `file:line` for every statement, read from the source with `Read` (a search result is not reading; the only
+  exception is a decision that the search of point 1 printed whole, with its line numbers).
 - Never guess a reason. Give a reason only when a document or a decision states it, with its `file:line`; otherwise give none.
 - Do not judge: no problems, suggestions or opinions in the document.
 - Do not leave out something because it looks odd: the reviewer can only find what the document shows."""

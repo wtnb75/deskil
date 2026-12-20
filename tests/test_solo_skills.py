@@ -856,6 +856,19 @@ def test_design_review_ends_without_creating_items(results, last, tmp_path):
     assert out[-1] == last and "create" not in out
 
 
+def test_design_review_revising_the_list_verifies_again(tmp_path):
+    results = ["found", "findings", "found", "revise", "found", "approved", "ok"]
+    out = path_of("design-review", results, tmp_path)
+    assert out[out.index("confirm") + 1] == "verify"
+    assert out.count("verify") == 2 and out[-1] == "report"
+
+
+def test_design_review_lint_failures_end_in_report_fail(tmp_path):
+    results = ["found", "findings", "found", "approved", "errors", "errors", "errors"]
+    out = path_of("design-review", results, tmp_path)
+    assert out[-1] == "report_fail" and out.count("fix") == 2
+
+
 def test_design_review_creates_items_only_after_approval_and_lints():
     states = design_states()
     into_create = [
@@ -893,6 +906,10 @@ def test_design_review_generation_states_what_the_document_holds():
         "`file:line`",
         "Never guess a reason",
     ):
+        assert needle in prompt, needle
+    # decisions come with line numbers from one search, not one call per item
+    assert "deskil solo show" not in prompt
+    for needle in ("backlog directory", "line numbers", "printed whole"):
         assert needle in prompt, needle
 
 
