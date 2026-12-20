@@ -194,6 +194,7 @@ deskil solo list [--status ready]        # ordered by state, priority, id; marks
 deskil solo show <ID>
 deskil solo next-id                      # print the next free item id
 deskil solo lint                         # check the items and the config
+deskil solo schema                       # print the JSON Schema of .solo/config.toml
 deskil solo set <ID> <key> <value>       # one front matter key
 deskil solo archive                      # move done and dropped items to docs/backlog/archive/
 deskil solo publish                      # carry backlog changes to the default branch through a merged PR
@@ -208,6 +209,21 @@ language or layout. Run the `init` skill once in a project. It writes `.solo/con
 test and lint; an optional container) and migrates an existing backlog into one file per item under
 `docs/backlog/` (TOML front matter between `+++` lines, then markdown; acceptance criteria under
 `## Acceptance`).
+
+Editor support: `deskil solo schema` prints the JSON Schema of `.solo/config.toml`, so that Taplo (Even Better TOML in VS
+Code) completes keys and warns about unknown keys, wrong types and out-of-range values. In your project, write it next to the
+config, with the `deskil` version you use, and name it on the first line of `.solo/config.toml`:
+
+```
+deskil solo schema > .solo/config.schema.json
+```
+
+```toml
+#:schema config.schema.json
+```
+
+Run the command again after updating `deskil`. The schema covers the structure only; `deskil solo lint` checks the rest.
+(This repository commits the output as `shared/flow/solo.schema.json`, which `.taplo.toml` assigns to its config.)
 
 Sensitive paths: `[security] sensitive_paths = ["shared/flow/", "plugins/*/hooks/", "plugins/*/skills/", "plugins/*/agents/"]` in `.solo/config.toml` lists globs (relative
 to the project root; a trailing `/` means a directory) of the places where a change needs a security review. An unset key is an
@@ -367,6 +383,7 @@ deskil solo check <ID> <number>      # mark an acceptance criterion
 deskil solo archive [--older-than DAYS]   # move done / dropped items to <backlog_dir>/archive/ (still read by show, next-id, depends, lint; list and board read it only with `--archived`, so `list --all` no longer shows archived items (breaking change: use `list --all --archived`); `set <ID> status todo` moves one back)
 deskil solo pending                  # unchecked (manual) criteria of done items; `list` and `stats` end with a count when there are any (`--quiet` hides it); after trying one on a device, mark it with `check <ID> <n>`
 deskil solo lint                     # items and config; exit 1 on problems
+deskil solo schema                   # print the JSON Schema (draft-07) of .solo/config.toml
 deskil solo doctor                   # check gh (2.50 or newer), git (2.23 or newer) and the OS; exit 1 when a tool is missing or too old, silent on success (init runs it first)
 deskil solo run <build|test|lint> [--item ID]   # run the command from the config (in its container, if set); test / lint use the modules of the item
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge

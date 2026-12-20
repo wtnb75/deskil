@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import os
 import re
 import shutil
@@ -36,6 +37,7 @@ from solo_config import (
     Config,
     SoloError,
     check_runs,
+    config_schema,
     find_root,
     load_config,
 )
@@ -519,6 +521,15 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 
 COMMANDS["lint"] = cmd_lint
+
+
+def cmd_schema(args: argparse.Namespace) -> int:
+    # No project is read: the schema describes what this version of deskil accepts.
+    print(json.dumps(config_schema(), indent=2))
+    return 0
+
+
+COMMANDS["schema"] = cmd_schema
 
 
 def _item_modules(cfg: Config, item_id: str | None) -> list[str]:
@@ -1209,6 +1220,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("name", choices=COMMAND_NAMES)
     p.add_argument("--item", metavar="ID", help=ITEM_HELP)
     sub.add_parser("lint", help="check the items and the config")
+    sub.add_parser("schema", help="print the JSON Schema of .solo/config.toml")
     sub.add_parser("pending", help="unchecked (manual) criteria of done items")
     p = sub.add_parser(
         "stats",

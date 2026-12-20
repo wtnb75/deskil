@@ -31,8 +31,9 @@ LOOP_DEFAULTS: dict[str, object] = {
     # The loop runs an independent review of an item's change that has at least this many
     # changed lines (or that the security signals flag).
     "review_min_lines": 200,
-    # "auto": wait when the pull request has required checks (or a pull_request workflow
-    # exists); "always": wait for the checks even then; "never": do not wait for CI.
+    # "auto": wait for the required checks, or, when there are none, for all checks if a
+    # pull_request workflow exists; "always": the same, but without required checks wait for
+    # all checks even without such a workflow; "never": do not wait for CI.
     "require_ci": "auto",
     # A pull request that edits .github/workflows is refused unless the owner allows it.
     "allow_workflow_changes": False,
@@ -85,6 +86,248 @@ CATEGORY_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 MODULE_COMMAND_NAMES = ("test", "lint")
 MODULE_KEYS = {"path", "sensitive_paths", *MODULE_COMMAND_NAMES}
 MODULE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+
+# `description` of every table and key in the schema below, by dotted path (`*`: a free name).
+SCHEMA_DESCRIPTIONS = {
+    "project": "Where the backlog is and how its items are numbered.",
+    "project.id_prefix": "Prefix of the item ids, upper-case letters.",
+    "project.backlog_dir": "Directory of the item files, relative to the project root.",
+    "docs": "The project's documents.",
+    "docs.language": "Language the documents and the item templates are written in.",
+    "env": "Where build / test / lint run. Set `image` or `prefix`, not both.",
+    "env.image": "Container image the commands run in.",
+    "env.prefix": "Words put in front of every command.",
+    "commands": "The project's commands: a shell command, or a table with its own image.",
+    "commands.build": "Command that builds the project.",
+    "commands.test": "Command that runs the tests.",
+    "commands.lint": "Command that runs the linters.",
+    "commands.*.run": "Shell command.",
+    "commands.*.image": "Container image for this command.",
+    "loop": "Limits and behaviour of the unattended loop and of `merge`.",
+    "loop.max_items": "Items one run of the loop implements at most.",
+    "loop.max_open_prs": "Stop when this many implementation pull requests are open.",
+    "loop.max_consecutive_failures": "Stop after this many failures in a row.",
+    "loop.min_remaining_5h": "Stop below this remaining share (%) of the 5 hour limit.",
+    "loop.min_remaining_weekly": "Stop below this remaining share (%) of the weekly limit.",
+    "loop.merge_method": "How pull requests are merged (squash, merge, rebase).",
+    "loop.merge": '"auto": merge when every condition holds; "never": check the conditions '
+    "and leave the pull request to a person.",
+    "loop.update_wiki": "Update the wiki when the loop ends.",
+    "loop.state_dir": "Directory of the run records (empty: the default place).",
+    "loop.ci_appear_timeout": "Seconds to wait for the first CI check to be registered.",
+    "loop.ci_timeout": "Seconds to wait for the CI checks to finish.",
+    "loop.local_check_timeout": "Seconds each build / test / lint command may run before merge.",
+    "loop.git_timeout": "Seconds a git / gh call may run (network git commands: 5 times that).",
+    "loop.review_min_lines": "Changed lines from which the loop runs an independent review.",
+    "loop.require_ci": '"auto": wait for the required checks, or, when there are none, for '
+    'all checks if a pull_request workflow exists; "always": the same, but without required '
+    'checks wait for all checks even without such a workflow; "never": do not wait for CI.',
+    "loop.allow_workflow_changes": "Let `merge` accept a pull request that edits "
+    ".github/workflows.",
+    "loop.max_cost_usd": "Cost limit of a run, an estimate in USD (unset: no limit).",
+    "wiki": "The project's wiki.",
+    "wiki.remote": "Git address of the wiki, when it is not the origin's with .wiki.git.",
+    "security": "What counts as security relevant.",
+    "security.sensitive_paths": "Globs of the paths whose changes are security reviewed.",
+    "security.protected_paths": "Path prefixes (not globs) that `merge` refuses to change.",
+    "security.patterns": "Patterns added to the built-in ones, per language.",
+    "security.patterns.*.extensions": "File extensions of the language, such as `.java`.",
+    "security.patterns.*.strong": "Regexes of lines that need a security review.",
+    "security.patterns.*.weak": "Regexes of weaker signals: alone they start a "
+    "security review only in loop mode.",
+    "skills": "Overrides of the solo skills: `[skills.<skill>.<state>]`.",
+    "skills.*.*.prompt_append": "Text added to the prompt of the state.",
+    "skills.*.*.prompt": "Text that replaces the prompt of the state.",
+    "skills.*.*.prompt_base_sha256": "SHA-256 of the prompt that `prompt` replaces.",
+    "skills.*.*.max_visits": "Visit limit of the state (only a state that has one).",
+    "modules": "Directories with their own test / lint: `[modules.<name>]`.",
+    "modules.*.path": "Directory of the module, relative to the project root.",
+    "modules.*.test": "Command that runs the tests of the module, in its path.",
+    "modules.*.lint": "Command that runs the linters of the module, in its path.",
+    "modules.*.sensitive_paths": "Sensitive path globs, relative to `path`.",
+    "categories": "The categories of the items.",
+    "categories.names": "Names an item's `category` may have.",
+}
+
+
+def _described(path: str, schema: dict) -> dict:
+    return {"description": SCHEMA_DESCRIPTIONS[path], **schema}
+
+
+def _table(properties: dict, **extra: object) -> dict:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        **extra,
+        "properties": properties,
+    }
+
+
+def _anchored(pattern: re.Pattern[str]) -> str:
+    """A `pattern` of JSON Schema for a regex that the checker uses with `fullmatch`."""
+    return f"^{pattern.pattern}$"
+
+
+def _string_list() -> dict:
+    return {"type": "array", "items": {"type": "string"}}
+
+
+def _command_schema() -> dict:
+    return {
+        "oneOf": [
+            {"type": "string"},
+            _table(
+                {
+                    "run": _described("commands.*.run", {"type": "string"}),
+                    "image": _described("commands.*.image", {"type": "string"}),
+                },
+                required=["run"],
+            ),
+        ]
+    }
+
+
+def _loop_key_schema(key: str, default: object) -> dict:
+    # `bool` is matched by its exact type: it is a subclass of `int`.
+    kind = {bool: "boolean", int: "integer", str: "string"}[type(default)]
+    out: dict = {"type": kind, "default": default}
+    if key in LOOP_INT_RANGES:
+        out["minimum"], out["maximum"] = LOOP_INT_RANGES[key]
+    enums = {"require_ci": REQUIRE_CI_VALUES, "merge": MERGE_VALUES}
+    if key in enums:
+        out["enum"] = list(enums[key])
+    return out
+
+
+def _key_schemas() -> dict[str, dict[str, dict]]:
+    """section -> key -> schema, for the sections whose keys are fixed."""
+    import solo_security  # late: solo_security imports this module
+
+    pattern_lists = {key: _string_list() for key in sorted(solo_security.PATTERN_KEYS)}
+    pattern_lists["extensions"] = {
+        "type": "array",
+        "items": {"type": "string", "pattern": r"^\.[A-Za-z0-9_+-]+$"},
+    }
+    patterns = {
+        "type": "object",
+        # Any language name: one that is not built in only needs `extensions`.
+        "propertyNames": {"pattern": "^.+$"},
+        "additionalProperties": _table(
+            {
+                key: _described(f"security.patterns.*.{key}", value)
+                for key, value in pattern_lists.items()
+            }
+        ),
+    }
+    loop = {key: _loop_key_schema(key, value) for key, value in LOOP_DEFAULTS.items()}
+    loop["max_cost_usd"] = {"type": "number", "exclusiveMinimum": 0}
+    return {
+        "project": {
+            "id_prefix": {"type": "string", "pattern": "^[A-Z]+$", "default": "B"},
+            "backlog_dir": {"type": "string", "default": "docs/backlog"},
+        },
+        "docs": {"language": {"type": "string", "default": "ja"}},
+        "env": {"image": {"type": "string"}, "prefix": _string_list()},
+        "commands": {name: _command_schema() for name in COMMAND_NAMES},
+        "loop": loop,
+        "wiki": {"remote": {"type": "string", "pattern": "^([^-]|$)"}},
+        "security": {
+            "sensitive_paths": _string_list(),
+            "protected_paths": {
+                "type": "array",
+                "items": {"type": "string", "pattern": "^[^*]*$"},
+            },
+            "patterns": patterns,
+        },
+        "categories": {
+            "names": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": True,
+                "items": {"type": "string", "pattern": _anchored(CATEGORY_NAME_RE)},
+                "default": list(DEFAULT_CATEGORIES),
+            }
+        },
+    }
+
+
+def _skills_schema() -> dict:
+    keys = {
+        "prompt_append": {"type": "string", "pattern": r"\S"},
+        "prompt": {"type": "string", "pattern": r"\S"},
+        "prompt_base_sha256": {
+            "type": "string",
+            "pattern": _anchored(solo_skills.SHA256_RE),
+        },
+        "max_visits": {
+            "type": "integer",
+            "minimum": solo_skills.MAX_VISITS_RANGE[0],
+            "maximum": solo_skills.MAX_VISITS_RANGE[1],
+        },
+    }
+    state = _table(
+        {
+            key: _described(f"skills.*.*.{key}", keys[key])
+            for key in solo_skills.OVERRIDE_KEYS
+        }
+    )
+    # The names are free here: `deskil solo lint` checks that the skill and the state exist.
+    return {
+        "type": "object",
+        "additionalProperties": {"type": "object", "additionalProperties": state},
+    }
+
+
+def _modules_schema() -> dict:
+    keys = {
+        "path": {"type": "string"},
+        "sensitive_paths": _string_list(),
+        **{name: _command_schema() for name in MODULE_COMMAND_NAMES},
+    }
+    module = _table(
+        {key: _described(f"modules.*.{key}", keys[key]) for key in sorted(MODULE_KEYS)},
+        required=["path"],
+    )
+    return {
+        "type": "object",
+        "propertyNames": {"pattern": _anchored(MODULE_NAME_RE)},
+        "additionalProperties": module,
+    }
+
+
+def config_schema() -> dict:
+    """The JSON Schema (draft-07) of the config file, built from the constants of the checker.
+
+    It covers the structure, types, ranges and allowed values. What needs more than that (paths
+    inside the project, valid regexes, skills and states that exist, ...) is left to `lint`.
+    Sets are sorted, so that the output is the same in every process.
+    """
+    fixed = _key_schemas()
+    free = {"skills": _skills_schema, "modules": _modules_schema}
+    sections = {}
+    for section, keys in KNOWN_KEYS.items():
+        if section in free:
+            sections[section] = _described(section, free[section]())
+            continue
+        order = list(LOOP_DEFAULTS) if section == "loop" else []
+        order += sorted(keys - set(order))
+        sections[section] = _described(
+            section,
+            _table(
+                {
+                    key: _described(f"{section}.{key}", fixed[section][key])
+                    for key in order
+                }
+            ),
+        )
+    return {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "deskil solo configuration (.solo/config.toml)",
+        "description": "Structure of .solo/config.toml. Checks that a schema cannot express "
+        "are done by `deskil solo lint`.",
+        **_table(sections),
+    }
 
 
 _git_timeout: int = 120
