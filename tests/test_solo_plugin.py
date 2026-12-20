@@ -68,7 +68,9 @@ def test_skill_frontmatter():
 def test_skill_checks_the_versions_first():
     text = SKILL.read_text(encoding="utf-8")
     assert "deskil --version" in text and "deskil solo --version" in text
-    assert "deskil flow start ${CLAUDE_PLUGIN_ROOT}/skills/init/flow.toml" in text
+    assert "deskil flow start <base directory>/flow.toml" in text
+    assert "`Base directory for this skill:`" in text
+    assert "CLAUDE_PLUGIN_ROOT" not in text
 
 
 def test_flow_lints_clean(tmp_path):

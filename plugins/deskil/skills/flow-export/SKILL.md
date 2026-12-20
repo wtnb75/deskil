@@ -11,7 +11,7 @@ ordinary `SKILL.md`. This is the reverse of `flow-convert`.
 
 Run this skill as a step-by-step flow.
 
-1. Run `deskil flow start ${CLAUDE_PLUGIN_ROOT}/skills/flow-export/flow.toml`.
+1. Run `deskil flow start <base directory>/flow.toml`, where `<base directory>` is the path after `Base directory for this skill:`.
 2. Follow the instructions in the output. When the work is done, run the `next` command shown at the end of the output.
 3. Repeat until the output ends with `Flow complete.`
 

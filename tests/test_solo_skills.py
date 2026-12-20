@@ -66,11 +66,13 @@ def test_skill_frontmatter(skill):
     assert fm["allowed-tools"] == ALLOWED_TOOLS
 
 
-@pytest.mark.parametrize("skill", PRESENT)
+@pytest.mark.parametrize("skill", [s for s in PRESENT if s != "loop"])
 def test_skill_checks_versions_and_starts_its_flow(skill):
     text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
     assert "deskil --version" in text and "deskil solo --version" in text
-    assert f"deskil flow start ${{CLAUDE_PLUGIN_ROOT}}/skills/{skill}/flow.toml" in text
+    assert "deskil flow start <base directory>/flow.toml" in text
+    assert "`Base directory for this skill:`" in text
+    assert "CLAUDE_PLUGIN_ROOT" not in text
 
 
 @pytest.mark.parametrize("skill", PRESENT)
@@ -382,7 +384,7 @@ def test_impl_todo_not_ready_after_refine_ends_without_implementing(tmp_path):
 def test_impl_prompts_distinguish_loop_and_todo_candidates():
     text = (SKILLS_DIR / "impl" / "flow.toml").read_text()
     assert "In `loop` mode" in text and "--status todo --unblocked" in text
-    assert "skills/refine/flow.toml" in text
+    assert "../refine/flow.toml" in text
 
 
 @IMPL
@@ -1105,6 +1107,20 @@ def test_loop_flow_and_agent_do_not_rely_on_variables_nobody_expands():
     # would show it to the model literally.
     assert "${" not in flow_path("loop").read_text(encoding="utf-8")
     assert "${" not in AGENT.read_text(encoding="utf-8")
+
+
+@LOOP
+def test_loop_skill_checks_versions_and_starts_its_flow():
+    text = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
+    assert "deskil --version" in text and "deskil solo --version" in text
+    assert "deskil flow start ${CLAUDE_PLUGIN_ROOT}/skills/loop/flow.toml" in text
+
+
+def test_impl_finds_the_refine_flow_from_its_own_directory():
+    text = flow_path("impl").read_text(encoding="utf-8")
+    assert "<base directory>/../refine/flow.toml" in text
+    assert "`Base directory for this skill:`" in text
+    assert "<plugin root>" not in text
 
 
 @LOOP

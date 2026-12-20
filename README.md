@@ -11,6 +11,32 @@ Claude Code plugin marketplace.
 /plugin install deskil-panel@deskil
 ```
 
+### opencode
+
+opencode does not read `.claude-plugin/` or the marketplace, so point it at the skill directories of a
+clone of this repository. Add this to `opencode.json` (use the absolute path of your clone):
+
+```json
+{
+  "skills": [
+    "/path/to/deskil/plugins/deskil/skills",
+    "/path/to/deskil/plugins/solo/skills"
+  ]
+}
+```
+
+Install [the `deskil` command](#the-deskil-command) as well. Differences from Claude Code:
+
+- Skill names have no plugin prefix (`idea`, not `solo:idea`). Of two skills with the same name, only one is kept.
+- `allowed-tools` in `SKILL.md` is ignored: what a skill may run is decided by your opencode permissions
+  (the default `build` agent allows everything).
+- Agent definitions for `delegate` states are read from `.opencode/agents/`, not from `.claude/agents/`
+  or a plugin's `agents/`.
+- `init` is also a built-in opencode command (guided `AGENTS.md` setup), and skills are not listed among
+  the commands of the server API. To run the `solo` skill, write `@init` in your message (or ask for it
+  in words, "use the init skill") instead of `/init`.
+- `flow-optimize` and `loop` are not supported.
+
 ## The `deskil` command
 
 Skills that run on a flow definition call the `deskil` command, which you install once per machine

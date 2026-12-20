@@ -52,7 +52,10 @@ def saved(env, rid):
 def test_gate_step_shows_guidance_and_approval_hint(flow, env):
     rid, out = start(flow, env)
     assert "Gate: this step needs the user's approval" in out
-    assert "AskUserQuestion" in out
+    assert "`AskUserQuestion`" in out and "`question`" in out
+    assert "If the question cannot be shown to the user" in out
+    assert "do not run the `next` command" in out
+    assert "unless this step itself says what to pass without asking" in out
     assert f'flow next {rid} --result go --approval "<the user\'s answer>"' in out
 
 

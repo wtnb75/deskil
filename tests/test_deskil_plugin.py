@@ -84,7 +84,8 @@ def test_author_wire_up_recommends_the_command_not_a_symlink():
 @pytest.mark.parametrize("skill", ["flow-convert", "flow-export"])
 def test_flow_driven_skill_runs_its_definition(skill):
     text = (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
-    assert f"deskil flow start ${{CLAUDE_PLUGIN_ROOT}}/skills/{skill}/flow.toml" in text
+    assert "deskil flow start <base directory>/flow.toml" in text
+    assert "`Base directory for this skill:`" in text
     assert "Flow complete." in text
     assert (CORE / "skills" / skill / "flow.toml").is_file()
 
@@ -166,13 +167,16 @@ def test_export_removes_the_deskil_entry_and_keeps_no_symlink_step():
     assert "symlink" not in write
 
 
-GUIDE = "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md"
+GUIDE = "<base directory>/../flow-author/writing.md"
+AUTHOR_GUIDE = "<base directory>/writing.md"
 
 
 @pytest.mark.parametrize("skill", ["flow-author", "flow-convert", "flow-review"])
 def test_skills_read_the_writing_guide(skill):
     assert (CORE / "skills" / "flow-author" / "writing.md").is_file()
-    assert GUIDE in (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    text = (CORE / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert (AUTHOR_GUIDE if skill == "flow-author" else GUIDE) in text
+    assert "`Base directory for this skill:`" in text
 
 
 def test_writing_guide_asks_for_concrete_conditions():
@@ -187,7 +191,7 @@ def test_author_keeps_key_details_in_the_reference():
     base = CORE / "skills" / "flow-author"
     skill = (base / "SKILL.md").read_text(encoding="utf-8")
     ref = (base / "reference.md").read_text(encoding="utf-8")
-    assert "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/reference.md" in skill
+    assert "<base directory>/reference.md" in skill
     for needle in (
         "delegate",
         "gate",
@@ -237,13 +241,14 @@ def test_export_explains_only_what_was_dropped():
     assert "For each item in it" in flow["states"]["report_lost"]["prompt"]
 
 
-def test_generated_skills_name_the_flow_file_by_a_variable():
-    # SKILL.md bodies expand ${CLAUDE_PLUGIN_ROOT}, so the literal forms live in
-    # the reference, which is read as a file and therefore not expanded.
+def test_generated_skills_name_the_flow_file_by_the_base_directory():
+    # Not every agent expands variables, so generated skills anchor the path on the
+    # base directory line that the agent adds when it loads a skill.
     base = CORE / "skills"
     ref = (base / "flow-author" / "reference.md").read_text(encoding="utf-8")
-    assert "${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml" in ref
-    assert "${CLAUDE_SKILL_DIR}/flow.toml" in ref
+    assert "<base directory>/flow.toml" in ref
+    assert "`Base directory for this skill:`" in ref
+    assert "${CLAUDE_" not in ref
     flow = tomllib.loads(
         (base / "flow-convert" / "flow.toml").read_text(encoding="utf-8")
     )
@@ -259,7 +264,7 @@ def test_convert_tells_the_converter_to_read_the_author_files():
     intro = text.split("Run this skill", 1)[0]
     assert "Before writing anything, read these files" in intro
     for name in ("SKILL.md", "reference.md", "writing.md"):
-        assert "${CLAUDE_PLUGIN_ROOT}/skills/flow-author/" + name in intro
+        assert "<base directory>/../flow-author/" + name in intro
 
 
 def test_review_walks_paths_with_placeholder_labels():

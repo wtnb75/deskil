@@ -10,7 +10,7 @@ Turn a procedure into a flow definition, or edit an existing one. Run the
 commands below as written, replacing each `<...>` placeholder.
 
 Before writing anything, read the writing guide:
-`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/writing.md`.
+`<base directory>/writing.md`, where `<base directory>` is the path after `Base directory for this skill:`.
 
 ## 1. Understand the procedure
 
@@ -60,7 +60,7 @@ Rules:
 - Put long text in a file: `prompt = { file = "prompts/step.md" }`. The path is relative to the definition and stays inside its directory.
 
 Other keys. Before using one, read its section in
-`${CLAUDE_PLUGIN_ROOT}/skills/flow-author/reference.md`:
+`<base directory>/reference.md`:
 
 - `delegate`: a subagent does the state.
 - `gate`: the state needs the user's approval.

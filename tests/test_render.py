@@ -85,7 +85,7 @@ def test_render_delegate(flow, write_def, tmp_path):
         "[a] (run: R1)\n"
         "Do A\n"
         "\n"
-        "Delegate: hand this step to the subagent `reviewer` (Agent tool, subagent_type = reviewer). "
+        "Delegate: hand this step to the subagent `reviewer` (Agent tool: subagent_type = reviewer; `subagent` tool: agent = reviewer). "
         "Give it this whole step text. It does the work, runs the command shown below, "
         "and returns that command's output to you. Continue from that output.\n"
         "\n"

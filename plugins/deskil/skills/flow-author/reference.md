@@ -12,7 +12,7 @@
 
 `gate = true` makes a state need the user's approval.
 
-- The rendered step tells the caller to ask the user (for example with `AskUserQuestion`) and to stop if rejected.
+- The rendered step tells the caller to ask the user (for example with `AskUserQuestion` or `question`) and to stop if rejected.
 - Leaving the state needs `deskil flow next --approval "<the user's answer>"`. The answer and time are recorded in the run's history. The engine cannot check that the answer is real: it is a record, not enforcement.
 - An end state cannot have `gate`. `gate` cannot be combined with `delegate`.
 - To branch on the answer, give the gate state `choices` (for example `approve` and `reject`, each with its own `goto`). The rendered `next` command then takes both `--result <label>` and `--approval`. A rejection needs no special syntax: route the `reject` choice to a fix-up or end state.
@@ -48,7 +48,6 @@ An end state of a part is named by the `exits` keys of every include state that 
 
 ## wire up
 
-In the generated `SKILL.md`, write the path of `flow.toml` with a variable, copied literally. Never write an absolute path or a path relative to the current directory.
+In the generated `SKILL.md`, name `flow.toml` relative to the skill's own directory, in a plugin or not. Never write an absolute path, a path relative to the current directory, or a variable (not every agent expands one). Copy this sentence:
 
-- In a plugin: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/flow.toml`, with `<name>` replaced by the skill's directory name.
-- Otherwise: `${CLAUDE_SKILL_DIR}/flow.toml`.
+> Run `deskil flow start <base directory>/flow.toml`, where `<base directory>` is the path after `Base directory for this skill:`.
