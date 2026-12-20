@@ -17,7 +17,7 @@ opencode does not read `.claude-plugin/` or the marketplace. Install the plugin 
 opencode configuration):
 
 ```
-opencode plugin add git+https://github.com/wtnb75/deskil
+opencode plugin add github:wtnb75/deskil
 ```
 
 The plugin registers the `deskil` and `solo` skills (except `flow-optimize` and `loop`, which are not
