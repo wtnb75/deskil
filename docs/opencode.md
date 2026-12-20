@@ -169,5 +169,8 @@ flow を使うスキル（例: `idea`）を opencode で起動し、次を確か
 2. `<base directory>` の指定で、`flow start` がスキルのディレクトリの `flow.toml` を使うこと。
 3. `gate` のある手順で、`question` ツールで質問されること。
 4. `solo-loop` で、項目 1 件が実装からマージまで進むこと。
-5. `solo-loop` とワーカーで、`gh pr merge`、`git push`、`git -C . push` が拒否されること。
+5. `solo-loop` とワーカーで、`gh pr merge`、`git push`、`git -C . push` が拒否されること。2026-12-20 に確認済み（opencode v2.5.1）。
+   - 使い捨てのリポジトリ（push 先はローカルの bare リポジトリ）で `opencode run --standalone --agent solo-loop` を実行し、ワーカーは `subagent` ツールで起動した。3 つのエージェントのすべてで、3 つのコマンドが `permission.rejected`（`Permission denied: shell`）になり、push 先は変わらなかった。
+   - `XDG_CONFIG_HOME` を空のディレクトリに向けたので、利用者の設定がある状態は確かめていない。
+   - グローバル設定に `github:wtnb75/deskil`（main 版）があると、プロジェクトの `plugins` に書いたローカル版のエージェントは登録されなかった。同じプラグイン ID が原因とみているが、未確認である。
 6. 長いコマンド（`deskil solo run test`、`merge`）がタイムアウトしたとき、バックグラウンドに移って終了が通知され、同じコマンドが二重に起動されないこと。
