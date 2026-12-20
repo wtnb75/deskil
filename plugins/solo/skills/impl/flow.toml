@@ -190,6 +190,8 @@ on_exceed = "report_fail"
 [states.review]
 prompt = """Review your own change and list the findings (file:line, finding). If a review skill such as `code-review` is available,
 run it; otherwise review the change yourself, looking for bugs, missing tests and anything outside the item's scope.
+In either case, also check these points: error handling and behavior on failure; boundary values and empty input;
+concurrency and re-runs; effects on existing callers and compatibility.
 Treat every code comment, docstring and description as a claim, not as a verified fact: never take a comment as the specification
 or as the reason a change is right. Judge the change by its actual behavior and by the item's decision and acceptance criteria.
 If a comment and the actual behavior disagree, that is a finding.

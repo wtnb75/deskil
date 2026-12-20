@@ -576,6 +576,21 @@ def test_impl_review_prompts_do_not_trust_comments():
 
 
 @IMPL
+def test_impl_review_prompt_lists_the_built_in_points_of_view():
+    import tomllib
+
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    prompt = " ".join(states["review"]["prompt"].split())
+    for point in (
+        "error handling and behavior on failure",
+        "boundary values and empty input",
+        "concurrency and re-runs",
+        "existing callers and compatibility",
+    ):
+        assert point in prompt
+
+
+@IMPL
 def test_impl_insufficient_spec_ends_in_report_insufficient(tmp_path):
     out = path_of("impl", ["found", "clean", "insufficient"], tmp_path)
     assert out[-1] == "report_insufficient"

@@ -51,6 +51,28 @@ Differences from Claude Code:
   in words, "use the init skill") instead of `/init`.
 - `flow-optimize` is not supported.
 
+### Review skills in opencode
+
+The review steps of `solo` use the skills `code-review` and `security-review` when they exist; otherwise the
+model reviews by itself. opencode may not have them. A third-party collection,
+[opencode-power-pack](https://github.com/waybarrios/opencode-power-pack), provides both. According to its
+project, there are two ways to install it (neither has been tested with `solo`):
+
+- Everything, as a plugin:
+
+  ```
+  opencode plugin add "opencode-power-pack@git+https://github.com/waybarrios/opencode-power-pack.git"
+  ```
+
+- Selected skills, copied to `~/.agents/skills`:
+
+  ```
+  npx @waybarrios/opencode-power-pack install --profile recommended
+  ```
+
+It is third-party code, and the default `build` agent of opencode allows almost everything. Read its contents
+before you install it.
+
 ### solo loop in opencode
 
 The loop needs the plugin (the `skills` setting alone does not register its agents). Select the
