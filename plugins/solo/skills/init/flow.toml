@@ -76,7 +76,7 @@ goto = "show_setup"
 prompt = """Convert every item into its own file under the backlog directory. Keep the original ids when they fit the id format (prefix, a hyphen, and a number of 3 or more digits);
 give the others a new id from `deskil solo next-id`. Include done and dropped items (set `closed`).
 Map the states to todo / ready / done / dropped, keep each priority (todo and ready items need one; use P2 when unknown),
-and keep dependencies. Put the background and the decisions into the body, and the checks into `## Acceptance`.
+and keep dependencies as `depends = ["<ID>", ...]` (lint does not check for unknown keys, so another name silently drops them). Put the background and the decisions into the body, and the checks into `## Acceptance`.
 Write the body in the configured language. When a decision record has no checks, leave a ready item out of `ready`: use `todo`.
 Finish by running `deskil solo lint`; fix what it reports."""
 goto = "confirm_counts"
