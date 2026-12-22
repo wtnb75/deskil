@@ -95,6 +95,56 @@ def status_lines(cfg: Config) -> list[str]:
     return [f"{'backlog' if kind == 0 else 'other'} {s} {p}" for kind, p, s in rows]
 
 
+def sync_default(cfg: Config) -> str:
+    """Fast-forward the checked-out commit to origin's default branch.
+
+    Nothing else is done to the checkout (no stash, reset or rebase): when a fast-forward is
+    not possible, HEAD and the working tree are left as they were. Returns what happened.
+    """
+    default = solo_publish.default_branch(cfg.root)
+    solo_publish.git(cfg.root, "fetch", "origin")
+    base = f"origin/{default}"
+
+    def is_ancestor(old: str, new: str) -> bool:
+        res = solo_publish.git(
+            cfg.root, "merge-base", "--is-ancestor", old, new, check=False
+        )
+        # 1 means "no"; anything else is a failure of git itself
+        if res.returncode not in (0, 1):
+            first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
+            raise SoloError(
+                f"git merge-base failed: {first[0] if first else res.returncode}"
+            )
+        return res.returncode == 0
+
+    if is_ancestor(base, "HEAD"):
+        return "up to date"
+    if not is_ancestor("HEAD", base):
+        raise SoloError(
+            f"cannot fast-forward: HEAD and {base} have diverged "
+            f"(switch to a branch without local commits, for example one cut from "
+            f"{base}, and run again)"
+        )
+    # a user's merge.autoStash must not stash the uncommitted changes
+    res = solo_publish.git(
+        cfg.root,
+        "-c",
+        "merge.autoStash=false",
+        "merge",
+        "--ff-only",
+        # git overwrites ignored files by default
+        "--no-overwrite-ignore",
+        base,
+        check=False,
+    )
+    if res.returncode != 0:
+        # git names the files it would overwrite on the lines after the first one
+        reason = " ".join(res.stderr.decode(errors="replace").split())
+        raise SoloError(f"cannot fast-forward to {base}: {reason}")
+    head = solo_publish.git(cfg.root, "rev-parse", "--short", "HEAD")
+    return f"fast-forwarded to {head.stdout.decode().strip()} ({base})"
+
+
 # --- item ids and branches ---
 
 

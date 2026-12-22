@@ -110,6 +110,17 @@ def make_repo(tmp_path: Path, config: str = "") -> SimpleNamespace:
     return SimpleNamespace(origin=origin, seed=seed, work=work, cfg=cfg)
 
 
+def commit_on_origin(repo, files):
+    """Push `files` to origin's main without fetching in `work` (a stale checkout)."""
+    for rel, text in files.items():
+        path = repo.seed / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    git(repo.seed, "add", "-A")
+    git(repo.seed, "commit", "-qm", "x")
+    git(repo.seed, "push", "-q", "origin", "main")
+
+
 def push_to_main(
     repo: SimpleNamespace, files: dict[str, str], message: str = "x"
 ) -> None:

@@ -12,9 +12,20 @@ always = [
 ]
 
 [states.pick]
-prompt = """Choose the items to work on. If the user named an item, use it. If the user asked for a batch such as "top 10" or "P2 10",
-take that many of the todo items from `deskil solo list --status todo --unblocked`, highest priority first (P2 10 means ten P2 items).
-Otherwise take the first item of that list. Show the chosen ids and titles."""
+prompt = """First run `deskil solo sync`: it fetches origin and fast-forwards this checkout to the default branch of origin (it never
+stashes, resets or rebases; when a fast-forward is not possible it changes nothing and exits non-zero). If it fails, tell the user the
+error, edit no item and choose `none`.
+Then choose the items to work on. If the user named an item, use it: run `deskil solo show --origin <ID>`. If it is not `todo`
+(for example `done` or `dropped`), tell the user and do not refine it. If it is `todo` and has an open pull request (`show --origin` prints `open pull request:` with its URL),
+list them with `deskil solo prs <ID>` (one line per open pull request), ask the user whether to close them and wait for the answer:
+after a yes, close each one with `deskil solo prs <ID> --close <number>` and go on; if any of them stays open, do not refine the item.
+If the user named no item, use `deskil solo list --origin --status todo --unblocked` (it leaves out the items with an open
+implementation pull request): for a batch such as "top 10" or "P2 10" take that many of its items, highest priority first (P2 10 means
+ten P2 items), otherwise take the first one.
+If a command with `--origin` fails, do not read the local files instead: tell the user the error and choose `none`
+(`unrecognized arguments: --origin` or `invalid choice: 'sync'` means the installed deskil is old: tell the user to run
+`uv tool upgrade deskil`).
+Show the chosen ids and titles."""
 
 [[states.pick.choices]]
 label = "found"
@@ -23,14 +34,12 @@ goto = "investigate"
 
 [[states.pick.choices]]
 label = "none"
-when = "There is no todo item to refine, or the named item does not exist or is not todo"
+when = "No item can be refined now: none is todo, the named item cannot be refined, or the sync or a command with `--origin` failed"
 goto = "report_none"
 
 [states.investigate]
 prompt = """For each chosen item run `deskil solo show <ID>` and read it, then look at the code it touches.
-If the item has a record of a failed implementation attempt, read it first: it says what went wrong.
-If an old pull request for the item is still open (run `deskil solo prs <ID>`: one line per open pull request), ask the user whether
-to close it, and close it only after a yes, with `deskil solo prs <ID> --close <number>`."""
+If the item has a record of a failed implementation attempt, read it first: it says what went wrong."""
 goto = "options"
 
 [states.options]
@@ -145,8 +154,10 @@ branches see them only after the user runs `deskil solo publish`, which opens a 
 end = true
 
 [states.report_none]
-prompt = """Tell the user that there is no item to refine and why (nothing is todo, the named item is not todo, or every todo item is
-blocked by an unfinished dependency)."""
+prompt = """Tell the user that there is no item to refine and why: nothing is todo, the named item does not exist, is not todo (for example
+`done` or `dropped` on origin) or has an open pull request that stays open, every todo item is blocked by an unfinished dependency or has
+an open pull request, `deskil solo sync` could not fast-forward the checkout, or a command with `--origin` failed. Give the error of a
+failed command. No item was edited."""
 end = true
 
 [states.report_fail]

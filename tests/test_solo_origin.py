@@ -4,7 +4,7 @@ import json
 
 import pytest
 import solo
-from solo_helpers import git, item_text, make_repo
+from solo_helpers import commit_on_origin, git, item_text, make_repo
 
 
 @pytest.fixture
@@ -12,17 +12,6 @@ def repo(tmp_path, monkeypatch):
     repo = make_repo(tmp_path)
     monkeypatch.chdir(repo.work)
     return repo
-
-
-def commit_on_origin(repo, files):
-    """Push `files` to origin's main without fetching in `work` (a stale checkout)."""
-    for rel, text in files.items():
-        path = repo.seed / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    git(repo.seed, "add", "-A")
-    git(repo.seed, "commit", "-qm", "x")
-    git(repo.seed, "push", "-q", "origin", "main")
 
 
 def stale_item(repo, item_id, local, remote):

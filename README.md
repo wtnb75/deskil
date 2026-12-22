@@ -431,7 +431,7 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `init` | Write `.solo/config.toml` and migrate an existing backlog. |
 | `idea` | Develop an idea or a problem found on a real device into `todo` items (P2). |
 | `prio` | Propose priorities (and merges or drops), apply them after you approve. |
-| `refine` | Compare approaches for todo items and make them `ready` with `## Acceptance` criteria (or drop or defer them). |
+| `refine` | Fast-forward the checkout (`deskil solo sync`), then compare approaches for the todo items of origin's default branch and make them `ready` with `## Acceptance` criteria (or drop or defer them). Items with an open implementation pull request are left out; for a named one it asks whether to close the pull request. |
 | `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
 | `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
 | `full-review` | Review the whole repository (or given paths) area by area (code, CI and build files, skills and flows, docs, config), then cross-check the areas for mismatches between guidance and implementation and for duplicated procedures, keep `docs/security.md` up to date, report what was and was not read, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
@@ -470,6 +470,7 @@ deskil solo doctor                   # check gh (2.50 or newer), git (2.23 or ne
 deskil solo run <build|test|lint> [--item ID]   # run the command from the config (in its container, if set); test / lint use the modules of the item
 deskil solo publish [--include PATH]... [--title TEXT]   # backlog changes -> pull request -> merge
 deskil solo status                   # changed files: `backlog ...` lines and `other ...` lines, or `clean`
+deskil solo sync                     # fast-forward the checkout to origin's default branch; if that is not possible, change nothing and exit 1
 deskil solo branch <ID>              # cut solo/<ID> (or solo/<ID>-N) from origin's default branch
 deskil solo commit --message-file F [--follow-up]  # everything on the item branch as one commit (--follow-up: one more commit on top, keeps the history)
 deskil solo pr <ID> --title-file F --body-file F   # push the item branch and open its pull request (never merges)
