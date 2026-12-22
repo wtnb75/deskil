@@ -57,10 +57,9 @@ goto = "report_none"
 
 [states.refine_todo]
 prompt = """(Only in interactive mode.) The item `<ID>` is a `todo`. Make it ready with the refine flow, as its own run (like the loop flow starts
-this flow). The refine flow reads and edits the local files only, so first run `deskil solo show <ID>` and compare it with the item
-that `deskil solo show --origin <ID>` printed (the `blocked by:` line may differ). If the local command fails or the item text differs,
-do not start the refine flow: tell the user to bring the checkout up to date with the default branch of origin and run again, and
-choose `not_ready`. Otherwise run `deskil flow start <base directory>/../refine/flow.toml` (`<base directory>` is the path after `Base directory for this skill:` of this `impl` skill).
+this flow). Run `deskil flow start <base directory>/../refine/flow.toml` (`<base directory>` is the path after `Base directory for this skill:` of this `impl` skill).
+The refine flow brings this checkout up to date with the default branch of origin itself (`deskil solo sync`) and reads the item from
+origin, so do not compare the local item yourself. If it cannot, it ends without editing the item.
 The refine flow has no argument for the item, so in its first step tell it that the target is `<ID>` and nothing else. Follow that flow to its
 end with its own run id, answering its questions with the user. Then run `deskil solo show <ID>` and read the status.
 If it is `ready`, go on: the item's decision and `## Acceptance` section are now written. The refine flow leaves its backlog changes
@@ -74,7 +73,7 @@ goto = "plan"
 
 [[states.refine_todo.choices]]
 label = "not_ready"
-when = "The item is not ready after the refine flow (dropped, still todo, or the flow failed), or the local item is not current"
+when = "The item is not ready after the refine flow (dropped, still todo, the checkout could not be brought up to date, or the flow failed)"
 goto = "report_none"
 
 [states.check_unpublished]
@@ -320,8 +319,8 @@ end = true
 
 [states.report_none]
 prompt = """Tell the user that no item can be implemented now and why (nothing is ready, every ready item is blocked,
-the named item is not ready or has an open pull request, a command with `--origin` failed (give its error), or the local item is
-not current for the refine flow). If a todo item could be made ready, suggest the refine skill.
+the named item is not ready or has an open pull request, a command with `--origin` failed (give its error), or the refine flow did
+not make the item ready, for example because it could not bring the checkout up to date). If a todo item could be made ready, suggest the refine skill.
 In `loop` mode the last line of your reply is exactly `FAILED: <reason>`."""
 end = true
 

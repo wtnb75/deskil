@@ -295,6 +295,38 @@ def test_refine_defer_creates_new_items_with_solo_new():
     assert "front matter by hand" in prompt
 
 
+def refine_state(name: str) -> str:
+    data = tomllib.loads(flow_path("refine").read_text(encoding="utf-8"))
+    return " ".join(data["states"][name]["prompt"].split())
+
+
+@REFINE
+def test_refine_syncs_then_picks_from_origin():
+    pick = refine_state("pick")
+    assert "deskil solo list --origin --status todo --unblocked" in pick
+    assert "deskil solo list --status" not in pick
+    assert "deskil solo show --origin <ID>" in pick
+    assert "deskil solo show <ID>" not in pick
+    # the checkout is brought up to date before anything is chosen or edited
+    assert pick.index("deskil solo sync") < pick.index("Then choose the items")
+    assert "edit no item and choose `none`" in pick
+
+
+@REFINE
+def test_refine_pick_skips_closed_items_and_asks_about_open_prs():
+    pick = refine_state("pick")
+    assert "not `todo` (for example `done` or `dropped`)" in pick
+    assert "tell the user and do not refine it" in pick
+    assert "ask the user whether to close them" in pick
+    assert "close each one with `deskil solo prs <ID> --close <number>`" in pick
+    assert "if any of them stays open, do not refine the item" in pick
+    assert "do not read the local files instead" in pick
+    assert "uv tool upgrade deskil" in pick
+    none = refine_state("report_none")
+    assert "open pull request" in none and "`--origin` failed" in none
+    assert "deskil solo sync" in none
+
+
 @REFINE
 def test_refine_teaches_the_acceptance_format():
     text = flow_path("refine").read_text(encoding="utf-8")
@@ -414,9 +446,10 @@ def test_impl_pick_and_plan_read_origin():
     for text in (pick, plan):
         assert "uv tool upgrade deskil" in text
     refine = " ".join(flow["states"]["refine_todo"]["prompt"].split())
-    # the refine flow reads local files only, so a stale or missing local item stops here
-    assert "deskil solo show --origin <ID>" in refine
-    assert "do not start the refine flow" in refine
+    # the refine flow syncs the checkout and reads origin itself: no comparison is left here
+    assert "deskil solo sync" in refine
+    assert "do not compare the local item yourself" in refine
+    assert "do not start the refine flow" not in refine
     none = " ".join(flow["states"]["report_none"]["prompt"].split())
     assert "open pull request" in none and "`--origin` failed" in none
 

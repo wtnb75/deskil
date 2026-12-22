@@ -604,6 +604,11 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sync(args: argparse.Namespace) -> int:
+    print(solo_branch.sync_default(_config()))
+    return 0
+
+
 def cmd_security_signals(args: argparse.Namespace) -> int:
     cfg = _config()
     modules = _item_modules(cfg, args.item)
@@ -742,6 +747,7 @@ COMMANDS.update(
     {
         "wiki": cmd_wiki,
         "status": cmd_status,
+        "sync": cmd_sync,
         "branch": cmd_branch,
         "security-signals": cmd_security_signals,
         "review-signals": cmd_review_signals,
@@ -1065,6 +1071,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     wsub.add_parser("push", help="publish the committed pages (never forced)")
     wsub.add_parser("enabled", help="yes or no: loop.update_wiki")
     sub.add_parser("status", help="changed files: backlog changes and the rest")
+    sub.add_parser(
+        "sync",
+        help="fast-forward the checkout to origin's default branch (or change nothing)",
+    )
     p = sub.add_parser(
         "security-signals",
         help="signals that decide whether the security review runs (last line: run or skip)",
