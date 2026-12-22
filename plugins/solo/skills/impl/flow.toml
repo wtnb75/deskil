@@ -61,19 +61,22 @@ this flow). Run `deskil flow start <base directory>/../refine/flow.toml` (`<base
 The refine flow brings this checkout up to date with the default branch of origin itself (`deskil solo sync`) and reads the item from
 origin, so do not compare the local item yourself. If it cannot, it ends without editing the item.
 The refine flow has no argument for the item, so in its first step tell it that the target is `<ID>` and nothing else. Follow that flow to its
-end with its own run id, answering its questions with the user. Then run `deskil solo show <ID>` and read the status.
-If it is `ready`, go on: the item's decision and `## Acceptance` section are now written. The refine flow leaves its backlog changes
-uncommitted; they are carried in this item's pull request (do not ask whether to publish them first). If the status is anything else (dropped, deferred, still todo, or the refine flow failed),
-choose `not_ready`: nothing is implemented."""
+end with its own run id, answering its questions with the user.
+Go on only if this refine run recorded `<ID>` as ready (you chose `ready` for it, wrote it, and the run ended at its report), and
+`deskil solo show <ID>` then says `ready`: the item's decision and `## Acceptance` section are now written. The refine flow leaves its
+backlog changes uncommitted; they are carried in this item's pull request (do not ask whether to publish them first).
+If the refine run ended without recording it (for example `deskil solo sync` failed), choose `not_ready` even if the local item says
+`ready`: that status can come from a local commit that origin does not have. Also choose `not_ready` when the item was dropped or
+deferred, or the refine flow failed: nothing is implemented."""
 
 [[states.refine_todo.choices]]
 label = "ready"
-when = "The item is now ready"
+when = "This refine run recorded the item as ready, and its status is ready"
 goto = "plan"
 
 [[states.refine_todo.choices]]
 label = "not_ready"
-when = "The item is not ready after the refine flow (dropped, still todo, the checkout could not be brought up to date, or the flow failed)"
+when = "The refine run ended without recording it as ready (dropped, still todo, the checkout could not be brought up to date, or the flow failed)"
 goto = "report_none"
 
 [states.check_unpublished]

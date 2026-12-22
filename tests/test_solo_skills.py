@@ -450,6 +450,13 @@ def test_impl_pick_and_plan_read_origin():
     assert "deskil solo sync" in refine
     assert "do not compare the local item yourself" in refine
     assert "do not start the refine flow" not in refine
+    # a failed sync leaves a local status that may differ from origin: it must not be trusted
+    assert "Go on only if this refine run recorded `<ID>` as ready" in refine
+    assert "ended without recording it" in refine
+    assert "even if the local item says `ready`" in refine
+    choices = {c["label"]: c for c in flow["states"]["refine_todo"]["choices"]}
+    assert "refine run recorded the item as ready" in choices["ready"]["when"]
+    assert "ended without recording it" in choices["not_ready"]["when"]
     none = " ".join(flow["states"]["report_none"]["prompt"].split())
     assert "open pull request" in none and "`--origin` failed" in none
 
