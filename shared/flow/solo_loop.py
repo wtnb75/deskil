@@ -61,6 +61,9 @@ class LoopRun:
     merge_mode: str = (
         "merge"  # "merge" or "handoff": fixed by `loop start` from `[loop] merge`
     )
+    deadline: str | None = (
+        None  # no item is started from this time on (ISO, with its UTC offset)
+    )
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -124,6 +127,63 @@ def effective_config(cfg: Config, run: LoopRun) -> Config:
     return with_loop_overrides(cfg, run.overrides)
 
 
+# --- wall-clock limit of one run ---
+
+DEADLINE_KEYS = ("max_minutes", "until")
+MAX_MINUTES = 10080  # one week
+
+
+def _split_deadline_words(words: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Take `max_minutes=` and `until=` out of the words of `loop start`: they are not `[loop]` keys."""
+    rest: list[str] = []
+    found: dict[str, str] = {}
+    for word in words:
+        key, sep, text = word.partition("=")
+        key = key.strip()
+        if not sep or key not in DEADLINE_KEYS:
+            rest.append(word)
+            continue
+        if key in found:
+            raise SoloError(f"{key} is given twice")
+        found[key] = text.strip()
+    return rest, found
+
+
+def _deadline(
+    given: dict[str, str], now: datetime.datetime
+) -> datetime.datetime | None:
+    """The earliest time that `given` asks for (`now` is local time), or None without a limit."""
+    times: list[float] = []
+    if "max_minutes" in given:
+        text = given["max_minutes"]
+        if not re.fullmatch(r"[0-9]+", text):
+            raise SoloError(f"max_minutes must be an integer (got {text!r})")
+        # the length is checked first: int() refuses a very long string
+        digits = text.lstrip("0")
+        if not digits or len(digits) > 5 or int(digits) > MAX_MINUTES:
+            raise SoloError(f"max_minutes must be between 1 and {MAX_MINUTES}")
+        times.append(now.timestamp() + int(digits) * 60)
+    if "until" in given:
+        text = given["until"]
+        match = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", text)
+        if not match:
+            raise SoloError(f"until must be a local time as HH:MM (got {text!r})")
+        target = now.replace(
+            hour=int(match[1]), minute=int(match[2]), second=0, microsecond=0
+        )
+        if target <= now:  # already past (or now): that time tomorrow
+            target += datetime.timedelta(days=1)
+        times.append(target.timestamp())
+    if not times:
+        return None
+    return datetime.datetime.fromtimestamp(min(times)).astimezone()
+
+
+def format_deadline(deadline: str) -> str:
+    """A stored deadline with its date, for people."""
+    return datetime.datetime.fromisoformat(deadline).strftime("%Y-%m-%d %H:%M:%S %z")
+
+
 def start_run(
     cfg: Config,
     now: datetime.datetime,
@@ -132,9 +192,12 @@ def start_run(
 ) -> LoopRun:
     """Create a run record, or refuse to start when the working tree has uncommitted changes.
 
-    `overrides` are `key=value` words that replace numeric `[loop]` values for this run only.
+    `overrides` are `key=value` words that replace numeric `[loop]` values for this run only;
+    `max_minutes=N` and `until=HH:MM` among them set the deadline of the run instead.
     """
-    given = parse_loop_overrides(overrides or [])
+    words, limits = _split_deadline_words(overrides or [])
+    given = parse_loop_overrides(words)
+    deadline = _deadline(limits, now)
     if category is not None and category not in cfg.categories:
         raise SoloError(
             f"unknown category: {category} (declared: {', '.join(cfg.categories)})"
@@ -173,6 +236,7 @@ def start_run(
         start_cost_usd=read_cost(now.timestamp())[0],
         category=category,
         merge_mode="handoff" if cfg.loop.get("merge") == "never" else "merge",
+        deadline=deadline.isoformat(timespec="seconds") if deadline else None,
     )
     save_run(cfg, run)
     return run
@@ -243,6 +307,8 @@ def report(cfg: Config, run: LoopRun) -> str:
         lines.append(
             "overrides: " + ", ".join(f"{k}={v}" for k, v in run.overrides.items())
         )
+    if run.deadline:
+        lines.append(f"deadline: {format_deadline(run.deadline)}")
     lines.append("merged: " + (", ".join(run.merged) if run.merged else "none"))
     if run.merge_mode == "handoff" or run.handed_over:
         lines.append("handed over (pull requests left open for a person to merge):")
@@ -426,6 +492,11 @@ def next_item(
         return stop("failures", f"{run.consecutive_failures} failures in a row")
     if run.processed >= int(loop["max_items"]):
         return stop("max-items", f"{run.processed} item(s) processed")
+    if (
+        run.deadline
+        and now >= datetime.datetime.fromisoformat(run.deadline).timestamp()
+    ):
+        return stop("deadline", f"{format_deadline(run.deadline)} has passed")
     remaining = read_remaining(now)
     if remaining.warning:
         warn(f"solo: warning: {remaining.warning}")

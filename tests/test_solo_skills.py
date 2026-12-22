@@ -1735,3 +1735,11 @@ def test_loop_review_step_names_both_subagent_tools():
 def test_loop_skill_md_names_the_opencode_agent():
     skill = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
     assert "In opencode" in skill and "`solo-loop`" in skill
+
+
+def test_loop_skill_explains_the_wall_clock_limit():
+    text = (SKILLS_DIR / "loop" / "SKILL.md").read_text(encoding="utf-8")
+    for word in ("max_minutes=60", "until=17:00", "1時間後", "17:00 過ぎたら"):
+        assert word in text, word
+    flow = (SKILLS_DIR / "loop" / "flow.toml").read_text(encoding="utf-8")
+    assert "deadline:" in flow

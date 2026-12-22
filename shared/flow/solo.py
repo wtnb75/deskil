@@ -801,6 +801,8 @@ def cmd_loop(args: argparse.Namespace) -> int:
             cfg, datetime.datetime.now(), args.overrides, args.category
         )
         print(f"run: {run.id}")
+        if run.deadline:
+            print(f"deadline: {solo_loop.format_deadline(run.deadline)}")
         return 0
     if args.loop_command == "next":
         run = solo_loop.load_run(cfg, args.run)
@@ -1164,7 +1166,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "overrides",
         nargs="*",
         metavar="key=value",
-        help=f"numeric [loop] values for this run only ({', '.join(LOOP_INT_RANGES)})",
+        help=(
+            f"numeric [loop] values for this run only ({', '.join(LOOP_INT_RANGES)}), "
+            "and max_minutes=N or until=HH:MM (local time) to start no item after that"
+        ),
     )
     q = lsub.add_parser("next", help="print `next <ID>` or `stop <code>: <message>`")
     q.add_argument("--run", metavar="ID", help="default: the latest run")
