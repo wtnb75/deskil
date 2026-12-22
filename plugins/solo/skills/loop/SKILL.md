@@ -1,6 +1,6 @@
 ---
 name: loop
-description: Implement and merge the ready backlog items one after another without asking anyone, until a stop condition holds (nothing ready, item limit, open pull requests, repeated failures, low usage limit)
+description: Implement and merge the ready backlog items one after another without asking anyone, until a stop condition holds (nothing ready, item limit, open pull requests, repeated failures, low usage limit, deadline)
 allowed-tools: Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)
 ---
 
@@ -18,7 +18,14 @@ The arguments of the call can replace numeric `[loop]` values of `.solo/config.t
 
 The keys that can be overridden are `max_items` (1 to 100), `max_open_prs` (1 to 100), `max_consecutive_failures` (1 to 100), `min_remaining_5h` (0 to 100), `min_remaining_weekly` (0 to 100), `ci_appear_timeout` and `ci_timeout` (seconds, 0 to 604800), `local_check_timeout` (seconds, 1 to 604800), `git_timeout` (seconds, 1 to 3600), `review_min_lines` (0 to 1000000). Keys that matter for safety (`require_ci`, `allow_workflow_changes`, `merge_method`, ...) can only be set in the config file. `deskil solo loop start` rejects an unknown key, a key that cannot be overridden, and a value that is out of range or not an integer.
 
-The arguments may also be natural language (for example `/solo:loop 今回は 3 件まで`, which means `max_items=3`). Turn the sentence into `key=value` words, and show the result to the user before the run starts (for example: `overrides: max_items=3`). If the sentence is ambiguous (it does not say which value, or which number), do not pick a number: ask the user, and start only when the answer is clear. This is the only moment the skill asks anything: once the run has started, nobody is asked.
+Two more words limit the wall-clock time of the run. They are arguments only, not keys of `[loop]`:
+
+- `max_minutes=N` (1 to 10080): N minutes from the start of the run.
+- `until=HH:MM` (two digits each, local time): that time of day. A time that has already passed (or is the current minute) means tomorrow.
+
+With both, the earlier one is the deadline. After the deadline no new item is started (`loop next` returns `stop deadline: ...`). The item in progress is not cut off: its CI wait, its merge and the wiki update still happen, so the run can end after the deadline. `loop start` prints the deadline with its date: show it to the user before the first item starts.
+
+The arguments may also be natural language (for example `/solo:loop 今回は 3 件まで`, which means `max_items=3`). Turn the sentence into `key=value` words (for example, 「1時間後」 means `max_minutes=60`, and 「17:00 過ぎたら」 means `until=17:00`; a time such as 「5時」 that can be morning or evening is ambiguous), and show the result to the user before the run starts (for example: `overrides: max_items=3`). If the sentence is ambiguous (it does not say which value, or which number), do not pick a number: ask the user, and start only when the answer is clear. This is the only moment the skill asks anything: once the run has started, nobody is asked.
 
 With no arguments, the skill works as before, with the values of the config file. The overrides of a run are kept in its record: `deskil solo loop next` and `deskil solo merge` of the same run use them, and `deskil solo loop report` prints them.
 

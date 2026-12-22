@@ -17,6 +17,8 @@ merge_only = "Merge only with `deskil solo merge <ID>`, which checks every merge
 [states.start]
 prompt = """Overrides of the loop settings for this run (key=value words, empty means none): `{{arg.overrides}}`.
 Run `deskil solo loop start` followed by those words (nothing when empty). It creates the record of this run and prints `run: <record id>`; remember the record id.
+The words may include a wall-clock limit on the run (minutes from now, or a time of day). It then prints a second line `deadline: <date and time>`:
+show that line to the user before you go on.
 It rejects an unknown key, a key that cannot be overridden and a bad value: then choose `refused`.
 It refuses (and prints why) when the working tree has uncommitted changes: then choose `refused`."""
 

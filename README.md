@@ -510,6 +510,7 @@ Nobody is asked anything. The loop stops, and reports what it merged and what fa
 
 - no ready item can be implemented (an item with an open `solo/<ID>` pull request, or one already tried in this run, is skipped);
 - `loop.max_items` items were processed (at most 100);
+- the deadline given to `loop start` (`max_minutes=N` or `until=HH:MM`) has passed;
 - `loop.max_open_prs` implementation pull requests are open (earlier leftovers count);
 - `loop.max_consecutive_failures` items failed in a row;
 - the usage limit is low: less than `loop.min_remaining_5h` or `loop.min_remaining_weekly` percent is left, or `gh` or `git` fails;
@@ -579,7 +580,13 @@ reviews and merges that pull request, or closes it and sets the item to `todo` o
 the working tree has uncommitted changes. `loop start max_items=3 min_remaining_5h=10` overrides the numeric `[loop]` values
 (`max_items`, `max_open_prs`, `max_consecutive_failures`, `min_remaining_5h`, `min_remaining_weekly`, `ci_appear_timeout`,
 `ci_timeout`, `local_check_timeout`, `git_timeout`, `review_min_lines`) for that run only; they are kept in the run record, used by `loop next` and `merge`, and shown by `loop report`.
-Other keys are rejected. The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
+Other keys are rejected.
+`loop start max_minutes=60` (1 to 10080 minutes from the start) and `loop start until=17:00` (local time, `HH:MM`; a time that
+has already passed or is now means tomorrow) limit the wall-clock time of the run; with both, the earlier one wins. They are
+arguments only, not `[loop]` keys. `loop start` prints the deadline with its date. From that time on `loop next` returns
+`stop deadline: ...`; the item in progress is still finished (CI, merge and the wiki update), so the run can end later.
+In `/solo:loop` you can also say it in words ("stop after an hour", "stop at 17:00").
+The run record is kept outside the worktree (`$SOLO_STATE_DIR`, `[loop] state_dir`, or
 `<git common dir>/solo/`). At its end the loop runs `deskil solo loop finish`: with a clean tree on an item branch (`solo/<ID>`),
 it detaches at `origin/<default branch>` (this also works in a worktree, where another checkout holds the default branch), so that
 the next `publish` starts from the current state. The merged item branches are kept.

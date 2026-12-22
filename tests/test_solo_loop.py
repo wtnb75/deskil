@@ -996,3 +996,125 @@ def test_cli_start_help_lists_every_overridable_key(monkeypatch, capsys):
     assert solo.main(["loop", "start", "--help"]) == 0
     words = set(re.findall(r"\w+", capsys.readouterr().out))
     assert not set(sc.LOOP_INT_RANGES) - words
+
+
+# --- wall-clock limit of one run (max_minutes / until) ---
+
+
+def at(hour, minute=0, day=13, second=0):
+    """A local time of the test month, as the record stores it (with its UTC offset)."""
+    naive = datetime.datetime(2026, 12, day, hour, minute, second)
+    return naive.astimezone().isoformat(timespec="seconds")
+
+
+@pytest.mark.parametrize(
+    "words, deadline",
+    [
+        (["max_minutes=60"], at(10)),
+        (["until=17:00"], at(17)),
+        (["until=08:59"], at(8, 59, day=14)),  # already past: tomorrow
+        (["until=09:00"], at(9, day=14)),  # equal to the start: tomorrow
+        (["until=17:00", "max_minutes=60"], at(10)),  # the earlier one wins
+        (["until=09:30", "max_minutes=60"], at(9, 30)),
+    ],
+)
+def test_start_records_the_deadline(repo, words, deadline):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW, words)
+    assert run.deadline == deadline
+    assert sl.load_run(cfg, run.id).deadline == deadline
+    assert run.overrides == {}  # not a [loop] value
+    assert f"deadline: {sl.format_deadline(run.deadline)}" in sl.report(cfg, run)
+
+
+def test_format_deadline_has_the_date():
+    assert sl.format_deadline(at(17)).startswith("2026-12-13 17:00:00 ")
+
+
+def test_start_takes_a_deadline_with_overrides(repo):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW, ["max_items=3", "max_minutes=5"])
+    assert run.overrides == {"max_items": 3}
+    assert run.deadline == at(9, 5)
+
+
+@pytest.mark.parametrize(
+    "words, match",
+    [
+        (["max_minutes=0"], "between 1 and 10080"),
+        (["max_minutes=10081"], "between 1 and 10080"),
+        (["max_minutes=" + "9" * 5000], "between 1 and 10080"),
+        (["max_minutes=1.5"], "must be an integer"),
+        (["max_minutes=-1"], "must be an integer"),
+        (["max_minutes=soon"], "must be an integer"),
+        (["max_minutes"], "key=value"),
+        (["until=25:00"], "HH:MM"),
+        (["until=17:60"], "HH:MM"),
+        (["until=9:00"], "HH:MM"),
+        (["until=1700"], "HH:MM"),
+        (["until=17:00:00"], "HH:MM"),
+        (["until="], "HH:MM"),
+        (["max_minutes=1", "max_minutes=2"], "twice"),
+        (["until=10:00", "until=11:00"], "twice"),
+    ],
+)
+def test_start_rejects_a_bad_deadline(repo, words, match):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    with pytest.raises(sc.SoloError, match=match):
+        sl.start_run(cfg, NOW, words)
+    runs = sl.state_dir(cfg) / "loop"
+    assert not runs.exists() or not list(runs.glob("*.json"))
+
+
+@pytest.mark.parametrize("key", ["max_minutes", "until"])
+def test_a_deadline_key_in_the_config_is_unknown(repo, key):
+    (repo.work / ".solo/config.toml").write_text(
+        f"[loop]\n{key} = 1\n", encoding="utf-8"
+    )
+    assert any(key in p and "unknown" in p for p in sc.config_problems(repo.work))
+
+
+@pytest.mark.parametrize("late", [0, 1])
+def test_next_stops_at_the_deadline(repo, fake_gh, late):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})
+    run.deadline = at(10)
+    now = datetime.datetime(2026, 12, 13, 10, 0, late).timestamp()
+    (item, msg), _ = run_next(cfg, run, now)
+    assert item is None and msg.startswith("deadline: ")
+    assert "2026-12-13 10:00:00" in msg
+    assert f"stopped: {msg}" in sl.report(cfg, sl.load_run(cfg, run.id))
+
+
+@pytest.mark.parametrize("deadline", [at(10), None])
+def test_next_goes_on_before_the_deadline_and_without_one(repo, fake_gh, deadline):
+    cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})
+    run.deadline = deadline
+    now = datetime.datetime(2026, 12, 13, 9, 59, 59).timestamp()
+    (item, _), _ = run_next(cfg, run, now)
+    assert item == "B-010"
+
+
+def test_a_record_without_a_deadline_still_loads(repo):
+    cfg = cfg_with(repo.work)
+    d = sl.state_dir(cfg) / "loop"
+    d.mkdir(parents=True)
+    (d / "r1.json").write_text('{"id": "r1", "started": "x"}', encoding="utf-8")
+    run = sl.load_run(cfg, "r1")
+    assert run.deadline is None
+    assert "deadline" not in sl.report(cfg, run)
+
+
+def test_cli_start_prints_the_deadline(repo, monkeypatch, capsys):
+    cfg = cfg_with(repo.work)
+    settle(repo.work)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "start", "max_minutes=60"]) == 0
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.startswith("run: ")
+    run = sl.load_run(cfg, first.split()[1])
+    assert second == f"deadline: {sl.format_deadline(run.deadline)}"
+    assert solo.main(["loop", "start", "until=25:00"]) == 1
+    assert "HH:MM" in capsys.readouterr().err
