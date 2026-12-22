@@ -122,7 +122,8 @@ shared/scripts/                   scripts shared by plugins (single source of tr
 shared/flow/flow.py               the flow engine
 shared/flow/deskil.py             the `deskil` entry point (`deskil flow ...` runs the engine)
 shared/flow/*.py                  the other modules of the command (`deskil solo ...` and its helpers)
-pyproject.toml                    packages every module in shared/flow/ (`py-modules`) as the `deskil` command
+pyproject.toml                    packages every module in shared/flow/ (`py-modules`) as the `deskil` command,
+                                  with the solo flow definitions of plugins/solo
 shared/backlog/backlog.py         the backlog tool
 plugins/<name>/
   .claude-plugin/plugin.json
@@ -419,9 +420,10 @@ prompt_base_sha256 = "<SHA-256 of the plugin's prompt you replaced>"
   state already has (it cannot be removed or added, and `on_exceed` stays); the `[security]` checks cannot be changed from here;
   states that come from an `include` cannot be overridden.
 - `deskil solo lint` reports unknown skills, states and keys and out-of-range values. `deskil flow lint` and `dry-run` check the
-  definition with the overrides applied. Unknown skills, unknown states and a stale `prompt_base_sha256` are checked only when
-  the solo plugin can be found (the project's `plugins/solo`, `$CLAUDE_PLUGIN_ROOT` or the plugin cache); otherwise `lint`
-  checks only the shape and the problem shows when the flow starts. Overrides that cannot be used stop the flow with an error. The flow engine (`flow.py`)
+  definition with the overrides applied. Unknown skills, unknown states and a stale `prompt_base_sha256` are checked against
+  the solo plugin's definitions: `$CLAUDE_PLUGIN_ROOT`, the project's `plugins/solo`, the checkout `deskil` runs from or the
+  Claude plugin cache, and, when none of these has it, the copy bundled with `deskil` (its version can differ from the plugin
+  your agent runs, for example in opencode). Overrides that cannot be used stop the flow with an error. The flow engine (`flow.py`)
   does not know about solo: `deskil.py` applies the overrides when it reads a solo skill's definition.
 
 Skills (each runs as a flow; install `solo@deskil` and start with `init`):

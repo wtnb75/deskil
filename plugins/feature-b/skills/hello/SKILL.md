@@ -1,11 +1,11 @@
 ---
 name: hello
 description: Run the shared common.sh script and show its output (feature-b sample)
-allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/common.sh:*)
 ---
 
-Run exactly this command and show its output as-is:
+Run exactly this command and show its output as-is. `<base directory>` is the path after
+`Base directory for this skill:`; write it as a real path.
 
 ```
-bash ${CLAUDE_PLUGIN_ROOT}/scripts/common.sh feature-b
+bash "<base directory>/../../scripts/common.sh" feature-b
 ```
