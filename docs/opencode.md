@@ -6,7 +6,7 @@
 
 「調査の方法」から「`CLAUDE_CODE_SESSION_ID` がないときの影響」までは対応前の調査の記録で、「スキルごとの判定」と「手で確かめること」は対応後の状態である。次の点は B-185 で直した。
 
-- `SKILL.md` は、`Base directory for this skill:` の後のパスを `<base directory>` として `flow.toml` などを指す。`${CLAUDE_PLUGIN_ROOT}` を使うのは `hello` のサンプルだけである（solo の `loop` は B-194 で直した）。
+- `SKILL.md` は、`Base directory for this skill:` の後のパスを `<base directory>` として `flow.toml` などを指す。`hello` のサンプルも B-192 で同じ指定にした（solo の `loop` は B-194 で直した）。
 - `gate` の手順文は `AskUserQuestion` と `question` の両方を挙げ、質問を表示できないときは先へ進まないと指示する。
 - `delegate` の手順文は、Agent ツールの `subagent_type` と `subagent` ツールの `agent` の両方を示す。
 - 導入の手順、権限、エージェント定義の置き場所は `README.md` の「opencode」にある。導入方法は `opencode.json` の `skills` の指定である。

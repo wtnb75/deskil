@@ -24,6 +24,12 @@ OVERRIDE_KEYS = ("prompt_append", "prompt", "prompt_base_sha256", "max_visits")
 MAX_VISITS_RANGE = (1, 100)
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 SOLO_PLUGIN = "solo"
+# `plugins/solo` of the checkout this module comes from
+CHECKOUT_PLUGIN = (
+    Path(__file__).resolve().parent.parent.parent / "plugins" / SOLO_PLUGIN
+)
+# the definitions the wheel installs next to this module (see pyproject.toml)
+BUNDLED_PLUGIN = Path(__file__).resolve().parent / "deskil_solo_plugin"
 
 
 def prompt_sha256(text: str) -> str:
@@ -224,19 +230,21 @@ def find_skills_dir(root: Path) -> Path | None:
 
     In order: $CLAUDE_PLUGIN_ROOT, `plugins/solo` of the project, `plugins/solo` of the
     checkout this module comes from, then the newest solo plugin in the Claude plugin cache.
+    Last, the definitions bundled with deskil (their version can differ from an installed plugin).
     """
     candidates: list[Path] = []
     env = os.environ.get("CLAUDE_PLUGIN_ROOT")
     if env:
         candidates.append(Path(env))
     candidates.append(root / "plugins" / SOLO_PLUGIN)
-    candidates.append(Path(__file__).resolve().parents[2] / "plugins" / SOLO_PLUGIN)
+    candidates.append(CHECKOUT_PLUGIN)
     cache = Path.home() / ".claude" / "plugins" / "cache"
     try:
         found = sorted(cache.glob(f"*/{SOLO_PLUGIN}/*"), key=_version_key)
     except OSError:
         found = []
     candidates.extend(reversed(found))
+    candidates.append(BUNDLED_PLUGIN)
     for plugin in candidates:
         if (plugin / "skills").is_dir() and _plugin_name(plugin) == SOLO_PLUGIN:
             return plugin / "skills"
@@ -264,4 +272,9 @@ def lint_problems(skills: dict, skills_dir: Path | None) -> list[str]:
         applied = apply_overrides(raw, states, str(skill), flow_path.parent)
         out.extend(applied.problems)
         out.extend(applied.stale)
+    if skills_dir == BUNDLED_PLUGIN / "skills":
+        # the version your agent runs may differ, so say what was compared
+        out = [
+            f"{m} (checked against the definitions bundled with deskil)" for m in out
+        ]
     return out
