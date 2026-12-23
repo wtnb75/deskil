@@ -1,5 +1,7 @@
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,7 +19,14 @@ def run_plugin():
 import plugin from './server/index.mjs';
 const added = [];
 const agents = {};
+const rpcs = [];
 const ctx = {
+  rpc: {
+    register(definition, handlers) {
+      rpcs.push({ id: definition.id, methods: Object.keys(handlers), definition });
+      return { dispose() {} };
+    }
+  },
   agent: {
     transform(fn) {
       const draft = {
@@ -37,7 +46,7 @@ const ctx = {
   }
 };
 await plugin.setup(ctx);
-console.log(JSON.stringify({ skills: added, agents }));
+console.log(JSON.stringify({ skills: added, agents, rpcs }));
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -45,6 +54,18 @@ console.log(JSON.stringify({ skills: added, agents }));
         capture_output=True,
         text=True,
         check=True,
+    )
+    return json.loads(proc.stdout)
+
+
+def run_node(script: str, env: dict[str, str] | None = None) -> dict:
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, **(env or {})},
     )
     return json.loads(proc.stdout)
 
@@ -131,3 +152,191 @@ def test_loop_agents_deny_gh_and_git_push():
 def test_package_ships_the_agent_definitions():
     pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     assert "plugins/solo/agents" in pkg["files"]
+
+
+def test_package_exports_tui_and_rpc():
+    pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    exports = pkg["exports"]
+    assert exports["./server"] == "./server/index.mjs"
+    assert exports["./tui"] == "./tui/index.mjs"
+    assert exports["./rpc"] == "./rpc/index.mjs"
+    assert (ROOT / exports["./tui"]).is_file()
+    assert (ROOT / exports["./rpc"]).is_file()
+    assert {"tui", "rpc"} <= set(pkg["files"])
+    peers = pkg["peerDependencies"]
+    assert {"@opentui/core", "@opentui/solid", "solid-js"} <= set(peers)
+
+
+def _fake_deskil(tmp_path: Path) -> Path:
+    bindir = tmp_path / "fake-deskil-bin"
+    bindir.mkdir()
+    script = bindir / "deskil"
+    script.write_text(
+        f"""#!{sys.executable}
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_DESKIL_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(args) + "\\n")
+session = args[args.index("--session") + 1] if "--session" in args else None
+if session == "ses-fail":
+    sys.stderr.write("boom\\n")
+    sys.exit(1)
+run1 = {{"run_id": "r1", "name": "impl", "current": "plan", "status": "running"}}
+run2 = {{"run_id": "r2", "name": "idea", "current": "work", "status": "ended"}}
+runs = {{"ses-parent": [run1], "ses-child": [run1, run2]}}.get(session, [])
+print(json.dumps({{"schema": 1, "runs": runs}}))
+""",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return bindir
+
+
+def test_server_registers_progress_rpc_and_merges_sessions(tmp_path):
+    bindir = _fake_deskil(tmp_path)
+    log = tmp_path / "calls.jsonl"
+    script = r"""
+import plugin from './server/index.mjs';
+const regs = [];
+const ctx = {
+  location: { directory: process.env.FAKE_PLUGIN_CWD },
+  rpc: {
+    register(definition, handlers) {
+      regs.push({ definition, handlers });
+      return { dispose() {} };
+    },
+  },
+  agent: { transform(fn) { fn({ update() {} }); } },
+  skill: { transform(fn) { fn({ add() {} }); } },
+};
+await plugin.setup(ctx);
+const reg = regs.find((r) => r.definition.id === 'deskil.progress');
+if (!reg) throw new Error('deskil.progress was not registered');
+const input = reg.definition.methods.progress.input;
+const result = await reg.handlers.progress(
+  { sessionIDs: ['ses-parent', 'ses-child', 'bad/id'] },
+  { signal: undefined },
+);
+let failed = null;
+try {
+  await reg.handlers.progress({ sessionIDs: ['ses-fail'] }, {});
+} catch (error) {
+  failed = error instanceof Error ? error.message : String(error);
+}
+console.log(JSON.stringify({
+  ids: regs.map((r) => r.definition.id),
+  methods: Object.keys(reg.handlers),
+  inputRequired: input.required,
+  result,
+  failed,
+}));
+"""
+    got = run_node(
+        script,
+        env={
+            "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_DESKIL_LOG": str(log),
+            "FAKE_PLUGIN_CWD": str(tmp_path),
+        },
+    )
+    assert got["ids"] == ["deskil.progress"]
+    assert got["methods"] == ["progress"]
+    assert got["inputRequired"] == ["sessionIDs"]
+    assert got["result"] == {
+        "schema": 1,
+        "runs": [
+            {"run_id": "r1", "name": "impl", "current": "plan", "status": "running"},
+            {"run_id": "r2", "name": "idea", "current": "work", "status": "ended"},
+        ],
+    }
+    assert "ses-fail" in got["failed"]
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert calls == [
+        ["flow", "progress", "--session", "ses-parent", "--json"],
+        ["flow", "progress", "--session", "ses-child", "--json"],
+        ["flow", "progress", "--session", "ses-fail", "--json"],
+    ]
+
+
+def test_tui_registers_sidebar_panel_and_slash_command():
+    script = r"""
+import plugin from './tui/index.mjs';
+const slots = [];
+const layers = [];
+const opened = [];
+const calls = [];
+const ctx = {
+  location: { directory: process.env.FAKE_PLUGIN_CWD },
+  app: { version: 'test', channel: 'test' },
+  client: {
+    rpc(definition) {
+      return {
+        async progress(input) {
+          calls.push({ id: definition.id, input });
+          const all = [
+            { run_id: 'r1', name: 'impl', current: 'review', status: 'running' },
+            { run_id: 'r2', name: 'idea', current: 'plan', status: 'ended' },
+          ];
+          return { schema: 1, runs: input.sessionIDs.includes('ses-child') ? all : all.slice(0, 1) };
+        },
+      };
+    },
+  },
+  data: {
+    session: {
+      family(id) { return id === 'ses-parent' ? ['ses-child'] : []; },
+    },
+  },
+  ui: {
+    slot(claim) { slots.push(claim); return () => {}; },
+    panel: { open(name) { opened.push(name); return true; } },
+  },
+  keymap: { layer(factory) { layers.push(factory()); } },
+  storage: {
+    memory(key, { initial }) {
+      const state = { ...initial };
+      return [state, (mutate) => { mutate(state); }];
+    },
+  },
+};
+const cleanup = await plugin.setup(ctx);
+const sidebar = slots.find((s) => s.append === 'sidebar.content');
+const panel = slots.find((s) => s.append === 'session.panel');
+if (!sidebar || !panel) throw new Error('slots were not registered');
+const first = String(await sidebar.render({ sessionID: 'ses-parent' }));
+await new Promise((resolve) => setTimeout(resolve, 20));
+const second = String(await sidebar.render({ sessionID: 'ses-parent' }));
+const panelText = String(await panel.render({
+  name: 'deskil.panel',
+  sessionID: 'ses-parent',
+  width: 80,
+  presentation: 'panel',
+  focused: true,
+}));
+const other = panel.render({ name: 'other.panel', sessionID: 'ses-parent' });
+const cmd = layers.flatMap((layer) => layer.commands ?? []).find((c) => c.slash?.name === 'deskil-panel');
+if (!cmd) throw new Error('slash command was not registered');
+await cmd.run();
+if (typeof cleanup === 'function') await cleanup();
+console.log(JSON.stringify({
+  sides: slots.map((s) => s.append),
+  slash: cmd.slash.name,
+  opened,
+  calls,
+  first,
+  second,
+  panelText,
+  other: other ?? null,
+}));
+"""
+    got = run_node(script, env={"FAKE_PLUGIN_CWD": str(ROOT)})
+    assert got["sides"] == ["sidebar.content", "session.panel"]
+    assert got["slash"] == "deskil-panel"
+    assert got["opened"] == ["deskil.panel"]
+    assert got["calls"][0] == {
+        "id": "deskil.progress",
+        "input": {"sessionIDs": ["ses-parent", "ses-child"]},
+    }
+    assert "impl" in got["second"] and "review" in got["second"]
+    assert "idea" in got["panelText"] and "plan" in got["panelText"]
+    assert got["other"] is None

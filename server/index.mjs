@@ -1,6 +1,13 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { FlowProgress } from '../rpc/index.mjs';
+
+const execFileAsync = promisify(execFile);
+const SESSION_ID = /^[A-Za-z0-9_-]+$/;
+const PROGRESS_TIMEOUT = 30_000;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXCLUDED = new Set(['flow-optimize']);
@@ -76,9 +83,49 @@ function collectAgents() {
   return agents;
 }
 
+async function readProgress(sessionID, cwd, signal) {
+  try {
+    const { stdout } = await execFileAsync(
+      'deskil',
+      ['flow', 'progress', '--session', sessionID, '--json'],
+      { cwd, signal, timeout: PROGRESS_TIMEOUT, maxBuffer: 8 * 1024 * 1024 },
+    );
+    const data = JSON.parse(stdout);
+    return Array.isArray(data?.runs) ? data.runs : [];
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`deskil flow progress --session ${sessionID} failed: ${detail}`);
+  }
+}
+
+function progressHandler(cwd) {
+  return async (input, context = {}) => {
+    const sessionIDs = Array.isArray(input?.sessionIDs) ? input.sessionIDs : [];
+    const runs = [];
+    const seen = new Set();
+    for (const sessionID of sessionIDs) {
+      if (typeof sessionID !== 'string' || !SESSION_ID.test(sessionID)) continue;
+      const found = await readProgress(sessionID, cwd, context.signal);
+      for (const run of found) {
+        if (!run || typeof run !== 'object') continue;
+        if (typeof run.run_id === 'string') {
+          if (seen.has(run.run_id)) continue;
+          seen.add(run.run_id);
+        }
+        runs.push(run);
+      }
+    }
+    return { schema: 1, runs };
+  };
+}
+
 const plugin = {
   id: 'deskil',
   async setup(ctx) {
+    const cwd = ctx.location?.directory ?? process.cwd();
+    if (ctx.rpc?.register) {
+      await ctx.rpc.register(FlowProgress, { progress: progressHandler(cwd) });
+    }
     ctx.skill.transform((draft) => {
       for (const skill of collectSkills()) {
         draft.add(skill);
