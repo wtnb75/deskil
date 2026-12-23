@@ -93,27 +93,44 @@ def test_package_exports_server():
     assert pkg.get("main") in {"./server/index.mjs", "server/index.mjs"}
 
 
+def expected_skill_id(skill_md: Path) -> str:
+    name = skill_md.parent.name
+    rel = skill_md.relative_to(ROOT).as_posix()
+    return f"solo-{name}" if rel.startswith("plugins/solo/skills/") else name
+
+
 def test_plugin_registers_expected_skills():
     added = run_plugin()["skills"]
-    by_name = {item["name"]: item for item in added}
+    by_id = {item["id"]: item for item in added}
 
     expected = expected_skill_files()
     assert len(added) == len(expected)
-    assert set(by_name) == {p.parent.name for p in expected}
-    assert "flow-optimize" not in by_name
-    assert "loop" in by_name
+    assert set(by_id) == {expected_skill_id(p) for p in expected}
+    assert "flow-optimize" not in by_id
+    assert "solo-loop" in by_id
 
     for skill_md in expected:
-        name = skill_md.parent.name
-        item = by_name[name]
+        item = by_id[expected_skill_id(skill_md)]
         fm = frontmatter(skill_md.read_text(encoding="utf-8"))
-        assert item["id"] == name
         assert item["name"] == fm["name"]
         assert item["description"] == fm["description"]
         assert Path(item["path"]) == skill_md.resolve()
         assert Path(item["path"]).is_file()
         # content should be the SKILL.md body/content as registered
         assert fm["name"] in item["content"]
+
+
+def test_only_solo_skills_get_the_solo_prefix():
+    by_id = {item["id"]: item for item in run_plugin()["skills"]}
+    for skill_md in expected_skill_files():
+        name = skill_md.parent.name
+        rel = skill_md.relative_to(ROOT).as_posix()
+        if rel.startswith("plugins/solo/skills/"):
+            assert f"solo-{name}" in by_id
+            assert by_id[f"solo-{name}"]["name"] == name
+        else:
+            assert name in by_id
+            assert f"solo-{name}" not in by_id
 
 
 WORKERS = {"solo:impl-worker": "impl-worker", "solo:wiki-worker": "wiki-worker"}

@@ -12,6 +12,7 @@ const PROGRESS_TIMEOUT = 30_000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXCLUDED = new Set(['flow-optimize']);
 const BASES = ['plugins/deskil/skills', 'plugins/solo/skills'];
+const SOLO_BASE = 'plugins/solo/skills';
 
 // The loop merges unattended and opencode ignores `allowed-tools`, so its agents
 // deny these commands. `deskil solo` runs git and gh itself, not through the shell tool.
@@ -43,6 +44,7 @@ function collectSkills() {
   const skills = [];
   for (const base of BASES) {
     const dir = path.join(ROOT, base);
+    const prefix = base === SOLO_BASE ? 'solo-' : '';
     for (const name of fs.readdirSync(dir).sort()) {
       if (EXCLUDED.has(name)) continue;
       const skillMd = path.join(dir, name, 'SKILL.md');
@@ -50,7 +52,7 @@ function collectSkills() {
       const content = fs.readFileSync(skillMd, 'utf8');
       const fm = parseFrontmatter(content);
       skills.push({
-        id: name,
+        id: `${prefix}${name}`,
         name: fm.name || name,
         description: fm.description || '',
         path: skillMd,
