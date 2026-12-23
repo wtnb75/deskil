@@ -314,7 +314,7 @@ empty list. Skills and agents are entry points of execution (a flow's `run` comm
 their `.md` files counts as a documentation change and gets no security review. A glob that matches no tracked file (`git ls-files`; untracked files do not count) is reported by
 `deskil solo lint` as a warning and by `deskil solo security-signals` as a line starting with `note:` before the final
 `run:`/`skip:` line, so that a typo does not silently disable it. A `note:` is only a warning: it never changes the verdict
-or stops anything. The attack surface of this repository is described in `docs/security.md`.
+or stops anything. The attack surface of this repository is described in `docs/attack-surface.md`.
 
 Warning patterns: the security signals look at the added lines of a change with patterns chosen by the file extension. Built-in
 languages: Python (`.py`, `.pyi`), TypeScript/JavaScript (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`), Go (`.go`)
@@ -436,7 +436,7 @@ Skills (each runs as a flow; install `solo@deskil` and start with `init`):
 | `refine` | Fast-forward the checkout (`deskil solo sync`), then compare approaches for the todo items of origin's default branch and make them `ready` with `## Acceptance` criteria (or drop or defer them). Items with an open implementation pull request are left out; for a named one it asks whether to close the pull request. |
 | `impl` | Implement a ready item on `solo/<ID>`, check its criteria, open a pull request. It never merges. |
 | `triage` | Turn the findings rejected during `impl` (`rejected/<ID>.md`) into new items. |
-| `full-review` | Review the whole repository (or given paths) area by area (code, CI and build files, skills and flows, docs, config), then cross-check the areas for mismatches between guidance and implementation and for duplicated procedures, keep `docs/security.md` up to date, report what was and was not read, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
+| `full-review` | Review the whole repository (or given paths) area by area (code, CI and build files, skills and flows, docs, config), then cross-check the areas for mismatches between guidance and implementation and for duplicated procedures, keep `docs/attack-surface.md` up to date, report what was and was not read, and turn the problems found into `todo` items after you approve the list (at most 15 per run). |
 | `design-review` | Find design problems that a code review passes: write a throwaway design document (`.solo/cache/design-review.md`) from the source, have a reviewer that reads only that document look for contradictions, unnatural flow and complexity against the principles, verify the findings against the source and the decisions of the items, and turn them into `todo` items after you approve the list (at most 15 per run). |
 | `loop` | Implement and merge ready items one after another without asking anyone (see [The loop](#the-loop)). |
 | `wiki` | Keep the README short and put the detailed documentation in the project's GitHub wiki (see [The wiki](#the-wiki)). |
@@ -496,7 +496,7 @@ deskil solo wiki sync | changed | pages | adopt <Page> | commit --message-file F
 worktree of `origin/<default branch>` under `.solo/cache/`, pushes `solo/backlog-<time>`, opens a pull request
 and merges it with `loop.merge_method` (`squash` by default), then deletes the work branch. On success it prints
 `merged: <url>`; if the merge fails it prints an error with the pull request URL, never `merged`. It carries only the backlog directory,
-`.solo/config.toml` (the config is always carried on purpose; the loop's merge check leaves it to the owner only for pull requests made by others) and `docs/security.md` (the memo that `full-review` writes); name other files with `--include`.
+`.solo/config.toml` (the config is always carried on purpose; the loop's merge check leaves it to the owner only for pull requests made by others) and `docs/attack-surface.md` (the memo that `full-review` writes); name other files with `--include`.
 `--include` refuses `.github/workflows/`, `.github/actions/` and `.claude/`, and any path that contains them, such as `.` or `.github`: change those with a pull request made by hand. These protected paths are matched case-insensitively (`.Claude/` counts as `.claude/`), by the same rule in `--include`, in the refusal of `deskil solo merge` (which also covers `.solo/config.toml`) and in the security check, where a change of `.solo/config.toml` or `.claude/` is always a sensitive path. It then undoes the published changes in your tree and
 fast-forwards it to `origin/<default branch>`, on any branch whose commits are all on `origin/<default branch>`
 (a worktree's own branch, a branch after its merge, a detached HEAD). A branch with commits that are not there

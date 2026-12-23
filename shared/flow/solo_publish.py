@@ -20,7 +20,7 @@ from solo_items import Item, parse_item
 
 CACHE_DIR = Path(".solo") / "cache"
 # The attack-surface memo that the `full-review` skill writes.
-SECURITY_MEMO_PATH = "docs/security.md"
+SECURITY_MEMO_PATH = "docs/attack-surface.md"
 WORKTREE_PREFIX = "publish-"
 DEFAULT_TITLE = "solo: update backlog"
 MAX_SUMMARY_ITEMS = 20
@@ -107,7 +107,7 @@ def _normalize_include(cfg: Config, raw: str) -> str:
 
 def allowed_paths(cfg: Config, include: list[str]) -> list[str]:
     """The paths `publish` may carry: the backlog directory, the config,
-    `docs/security.md`, and `--include`."""
+    `docs/attack-surface.md`, and `--include`."""
     paths = [
         cfg.backlog_dir.relative_to(cfg.root).as_posix(),
         CONFIG_PATH.as_posix(),

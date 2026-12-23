@@ -1,7 +1,7 @@
 What to look at, by the kind of an area. The kind of a file comes from its path (`deskil solo areas build` decides it with a table of path patterns; the model never decides it). A file of kind `unclassified` matches no pattern: read it, judge what it is, and name it in the report of the confirm step.
 
 - code (programs and tests):
-  1. correctness, 2. safety (with `docs/security.md` as the premise), 3. missing tests, 4. duplication or needless complexity,
+  1. correctness, 2. safety (with `docs/attack-surface.md` as the premise), 3. missing tests, 4. duplication or needless complexity,
   5. refactoring room (mixed responsibilities, files or functions that are too large, too much or too little abstraction),
   6. performance and usability as a whole (needless work, token use, error messages, `--help` matching the behavior, inconsistent command names or output),
   7. consistency with the documents (README, design documents and skill descriptions that disagree with the code).

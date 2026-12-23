@@ -178,7 +178,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 | `doctor` | `gh`（2.50 以上）と `git`（2.23 以上）の有無とバージョン、対応 OS を確かめる。足りなければ終了コード 1 と更新方法を出す（`init` が最初に呼ぶ） |
 | `run <build\|test\|lint>` | 設定に従ってコマンドを実行する |
 | `sync` | origin を fetch し、手元を origin のデフォルトブランチに fast-forward する。できなければ何も変えずに非 0 で終了する（stash、reset、rebase はしない） |
-| `publish` | バックログ、設定、`docs/security.md`（と `--include` の指定）の変更を、PR を作ってマージする（利用者の指示か `loop` の失敗記録で使う。後述） |
+| `publish` | バックログ、設定、`docs/attack-surface.md`（と `--include` の指定）の変更を、PR を作ってマージする（利用者の指示か `loop` の失敗記録で使う。後述） |
 | `loop start` / `loop next` | 実行の記録を作る／停止条件を調べ、「停止（理由）」か次の項目の ID を返す |
 | `merge <ID>` | マージ条件を検査し、満たせばマージする |
 | `statusline [-- <cmd…>]` | status line の入力から利用枠の値を保存する |
@@ -191,7 +191,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 `init` / `idea` / `prio` / `refine` / `triage` / `full-review` / `design-review` は、人が考えながら決めていく作業なので、**自動でマージしない**。変更は未 commit のまま作業ツリーに残し、利用者が指示したときに `publish` で反映する。
 
-`loop` は `origin/<デフォルトブランチ>` の項目を読むので、反映するまで対象にならない。各スキルは終了時にそのことを伝える。`publish` が常に運ぶのは、`backlog_dir` の中、`.solo/config.toml`、`full-review` が書く `docs/security.md` の 3 つで、ほかのファイル（`init` が移行で触るファイルなど）は `--include` で指定する。これらの変更だけを、ブランチ → PR → マージする。main への直接 push はしない。
+`loop` は `origin/<デフォルトブランチ>` の項目を読むので、反映するまで対象にならない。各スキルは終了時にそのことを伝える。`publish` が常に運ぶのは、`backlog_dir` の中、`.solo/config.toml`、`full-review` が書く `docs/attack-surface.md` の 3 つで、ほかのファイル（`init` が移行で触るファイルなど）は `--include` で指定する。これらの変更だけを、ブランチ → PR → マージする。main への直接 push はしない。
 
 例外は `loop` の失敗記録で、無人の実行中なので `publish` まで行う（**私の判断**）。
 

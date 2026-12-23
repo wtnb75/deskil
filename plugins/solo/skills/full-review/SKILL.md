@@ -1,6 +1,6 @@
 ---
 name: full-review
-description: Review the whole repository (or the paths given), keep docs/security.md up to date, and turn the problems found into backlog items (todo) after the user approves the list
+description: Review the whole repository (or the paths given), keep docs/attack-surface.md up to date, and turn the problems found into backlog items (todo) after the user approves the list
 allowed-tools: Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)
 ---
 

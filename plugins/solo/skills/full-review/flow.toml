@@ -8,7 +8,7 @@ default = ""
 always = [
   "Paths given by the user: `{{arg.paths}}` (empty means the whole repository).",
   "Items are created like idea does: with `deskil solo new --title \"<title>\"` (one call for each item; it prints the id and creates the file with `status = \"todo\"`, `priority = \"P2\"`, `created` today and a body template in the language of the config's `docs.language`; add `--priority P1|P3` for another priority). Never guess an id and never write the front matter by hand. Then the body is written with Edit.",
-  "Review only: do not change source code, tests or other documents. The only files this skill writes are `docs/security.md`, the new backlog items and its own work files under `.solo/cache/`.",
+  "Review only: do not change source code, tests or other documents. The only files this skill writes are `docs/attack-surface.md`, the new backlog items and its own work files under `.solo/cache/`.",
   "Never create an item before the user has approved the list of candidates.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
   "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch (never run it yourself unless the user asks).",
@@ -30,7 +30,7 @@ notes = ["points"]
 goto = "security_memo"
 
 [states.security_memo]
-prompt = """Take care of the attack-surface memo `docs/security.md` before the area reviews, because the reviews and the `impl` skill's
+prompt = """Take care of the attack-surface memo `docs/attack-surface.md` before the area reviews, because the reviews and the `impl` skill's
 security review read it as their premise. Write it in the language of the config's `docs.language`.
 Its headings are: Entry points (where outside values come in), Trust boundaries, Existing defenses, What to protect, Out of scope
 (in the project's language, for example the Japanese headings of an existing memo; keep the headings of an existing memo).
@@ -44,7 +44,7 @@ goto = "review"
 prompt = """Review ONE area in this visit, in this session (do not hand it to subagents).
 1. Run `deskil solo areas next`. It opens the next area and lists its path, its kind and its files (it shows the open one again if you have not closed it).
 2. Read every file of the list with `Read`, from the first line to the last (a file longer than one read: read it in parts). A grep or a summary is not reading.
-3. Look at the points of the area's kind (see the notes below; `docs/security.md` is the premise for the safety views).
+3. Look at the points of the area's kind (see the notes below; `docs/attack-surface.md` is the premise for the safety views).
    If the `code-review` or `security-review` skill is available, use it for the code; otherwise read with those views yourself.
 4. For each problem keep: the area, the file and line, what is wrong and why it matters (a concrete failure), and a severity (high, medium, low).
    Report only real problems, not matters of taste.
@@ -116,7 +116,7 @@ prompt = """First run `deskil solo areas report` and show its result as it is: t
 and the files of kind `unclassified` (say what each one is). Say this even when every area was read.
 Then show the candidates as a table (number, proposed title, priority, area, one-line reason) with at most 15 rows, the problems that were
 dropped as duplicates (with the item that covers them), and the ones left out because of the limit.
-Say what happened to `docs/security.md` (created, fixed or unchanged). Ask the user to approve or correct the list, and wait for the answer.
+Say what happened to `docs/attack-surface.md` (created, fixed or unchanged). Ask the user to approve or correct the list, and wait for the answer.
 Do not create any item yet."""
 
 [[states.confirm.choices]]
@@ -162,22 +162,22 @@ max_visits = 2
 on_exceed = "report_fail"
 
 [states.report]
-prompt = """Report the items that were created (ID, title, priority) and whether `docs/security.md` was created or fixed.
+prompt = """Report the items that were created (ID, title, priority) and whether `docs/attack-surface.md` was created or fixed.
 Say that the changes are uncommitted in the working tree: they reach the default branch only when the user runs
 `deskil solo publish`, which opens a pull request, merges it and deletes the work branch."""
 end = true
 
 [states.report_none]
-prompt = """Tell the user that no item was created. Say whether `docs/security.md` was created or fixed: that change is uncommitted in the working tree,
+prompt = """Tell the user that no item was created. Say whether `docs/attack-surface.md` was created or fixed: that change is uncommitted in the working tree,
 and it reaches the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch."""
 end = true
 
 [states.report_incomplete]
 prompt = """Tell the user that the review stopped before every area was read (too many visits). Run `deskil solo areas report` and show what it prints:
-the areas that were read and the ones that were not. Any `docs/security.md` change is uncommitted in the working tree. No item was created."""
+the areas that were read and the ones that were not. Any `docs/attack-surface.md` change is uncommitted in the working tree. No item was created."""
 end = true
 
 [states.report_fail]
 prompt = """Tell the user that the backlog still fails lint after two fix attempts, and list the remaining problems.
-The changes made so far (items and `docs/security.md`) are uncommitted in the working tree."""
+The changes made so far (items and `docs/attack-surface.md`) are uncommitted in the working tree."""
 end = true

@@ -860,7 +860,7 @@ def test_full_review_memo_precedes_review_and_dedupe_follows():
     text = flow_path("full-review").read_text(encoding="utf-8")
     assert text.index("[states.security_memo]") < text.index("[states.review]")
     assert text.index("[states.review]") < text.index("[states.dedupe]")
-    assert "docs/security.md" in text
+    assert "docs/attack-surface.md" in text
 
 
 def test_full_review_creates_items_only_after_approval_with_a_limit():
