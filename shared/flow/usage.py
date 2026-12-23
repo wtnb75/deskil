@@ -6,6 +6,7 @@ Standard library only; independent of flow.py.
 import json
 import os
 import re
+import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -716,6 +717,214 @@ def timeline_from_history(
     ]
 
 
+def opencode_db_path() -> Path:
+    """Where opencode keeps its sessions (`$XDG_DATA_HOME`, else `~/.local/share`)."""
+    data = os.environ.get("XDG_DATA_HOME")
+    base = Path(data) if data else Path.home() / ".local" / "share"
+    return base / "opencode" / "opencode.db"
+
+
+@dataclass
+class _OpencodeScan:
+    """What one pass over an opencode session found."""
+
+    sid: str
+    parent_id: str | None
+    agent: str
+    turns: list[Turn] = field(default_factory=list)
+    waits: list[tuple[datetime, datetime]] = field(default_factory=list)
+    pending: list[datetime] = field(default_factory=list)
+    mentions: int = 0
+    stamps: list[datetime] = field(default_factory=list)
+
+
+@dataclass
+class _OpencodeUsage:
+    driver_turns: list[Turn]
+    agents: dict[str, list[Turn]]
+    spans: dict[str, tuple[datetime, datetime]]
+    names: dict[str, str]
+    waits: list[tuple[datetime, datetime]]
+    pending: list[datetime]
+
+
+def _opencode_time(value: object) -> datetime | None:
+    """Milliseconds since the epoch to an aware datetime; None if unreadable."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return datetime.fromtimestamp(float(value) / 1000.0).astimezone()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _opencode_json(text: object) -> dict | None:
+    if not isinstance(text, str):
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _read_opencode_session(
+    con: sqlite3.Connection, sid: str, run_id: str
+) -> _OpencodeScan | None:
+    """Read one opencode session into turns, tool calls, waits and run_id mentions."""
+    row = con.execute(
+        "SELECT id, parent_id, agent, time_created, time_updated"
+        " FROM session_v2 WHERE id = ?",
+        (sid,),
+    ).fetchone()
+    if row is None:
+        return None
+    scan = _OpencodeScan(sid=row[0], parent_id=row[1], agent=row[2] or "")
+    for value in (row[3], row[4]):
+        if (ts := _opencode_time(value)) is not None:
+            scan.stamps.append(ts)
+    turns: dict[str, Turn] = {}
+    messages = con.execute(
+        "SELECT id, time_created, data FROM session_message"
+        " WHERE session_id = ? AND type = 'assistant' ORDER BY seq, time_created",
+        (sid,),
+    )
+    for mid, row_created, text in messages:
+        data = _opencode_json(text)
+        if data is None:
+            continue
+        tokens = data.get("tokens")
+        if not isinstance(tokens, dict):
+            continue
+        timing = data.get("time") if isinstance(data.get("time"), dict) else {}
+        ts = _opencode_time(timing.get("created")) or _opencode_time(row_created)
+        if ts is None:
+            continue
+        cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+        usage_dict = {
+            "input_tokens": _count(tokens, "input"),
+            "cache_creation_input_tokens": _count(cache, "write"),
+            "cache_read_input_tokens": _count(cache, "read"),
+            "output_tokens": _count(tokens, "output") + _count(tokens, "reasoning"),
+        }
+        turn = Turn(ts=ts, usage=usage_dict, tool_calls=0, sub=False)
+        turns[mid] = turn
+        scan.turns.append(turn)
+        scan.stamps.append(ts)
+    parts = con.execute(
+        "SELECT message_id, time_created, data FROM session_part"
+        " WHERE session_id = ? AND type = 'tool' ORDER BY time_created, ordinal",
+        (sid,),
+    )
+    for message_id, row_created, text in parts:
+        data = _opencode_json(text)
+        if data is None:
+            continue
+        name = data.get("name")
+        turn = turns.get(message_id)
+        if turn is not None:
+            turn.tool_calls += 1
+            if isinstance(name, str) and name:
+                clipped = _clip(name)
+                turn.tools[clipped] = turn.tools.get(clipped, 0) + 1
+        if run_id and run_id in (text or ""):
+            scan.mentions += 1
+        timing = data.get("time") if isinstance(data.get("time"), dict) else {}
+        start = _opencode_time(timing.get("created")) or _opencode_time(row_created)
+        end = _opencode_time(timing.get("completed"))
+        for ts in (start, end):
+            if ts is not None:
+                scan.stamps.append(ts)
+        if name == "question" and start is not None:
+            if end is not None and end > start:
+                scan.waits.append((start, end))
+            elif end is None:
+                scan.pending.append(start)
+    return scan
+
+
+def _descendant_ids(root: str, parents: dict[str, str | None]) -> set[str]:
+    children: dict[str, list[str]] = {}
+    for sid, parent in parents.items():
+        if parent:
+            children.setdefault(parent, []).append(sid)
+    out: set[str] = set()
+    stack = list(children.get(root, []))
+    while stack:
+        sid = stack.pop()
+        if sid in out:
+            continue
+        out.add(sid)
+        stack.extend(children.get(sid, []))
+    return out
+
+
+def _read_opencode_usage(
+    root_sid: str, run_id: str, db: Path | None
+) -> _OpencodeUsage | None:
+    """Read an opencode session and its descendants (`parent_id`) from `opencode.db`."""
+    path = db if db is not None else opencode_db_path()
+    if not path.is_file():
+        return None
+    try:
+        con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        rows = con.execute(
+            """
+            WITH RECURSIVE tree(id) AS (
+                SELECT id FROM session_v2 WHERE id = ?
+                UNION
+                SELECT s.id FROM session_v2 s JOIN tree t ON s.parent_id = t.id
+            )
+            SELECT s.id, s.parent_id, s.agent FROM tree t
+            JOIN session_v2 s ON s.id = t.id
+            """,
+            (root_sid,),
+        ).fetchall()
+        if not rows:
+            return None
+        parents = {sid: parent for sid, parent, _agent in rows}
+        scans: dict[str, _OpencodeScan] = {}
+        for sid, _parent, _agent in rows:
+            scan = _read_opencode_session(con, sid, run_id)
+            if scan is not None:
+                scans[sid] = scan
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+    if root_sid not in scans:
+        return None
+    driver = root_sid
+    best = scans[driver].mentions
+    for sid in sorted(scans):
+        scan = scans[sid]
+        if scan.mentions > best:
+            driver, best = sid, scan.mentions
+    agents: dict[str, list[Turn]] = {}
+    spans: dict[str, tuple[datetime, datetime]] = {}
+    names: dict[str, str] = {}
+    for sid in sorted(_descendant_ids(driver, parents)):
+        scan = scans.get(sid)
+        if scan is None or not scan.turns:
+            continue
+        agents[sid] = scan.turns
+        names[sid] = _clip(scan.agent) if scan.agent else sid
+        if scan.stamps:
+            spans[sid] = (min(scan.stamps), max(scan.stamps))
+    driver_scan = scans[driver]
+    return _OpencodeUsage(
+        driver_turns=driver_scan.turns,
+        agents=agents,
+        spans=spans,
+        names=names,
+        waits=driver_scan.waits,
+        pending=driver_scan.pending,
+    )
+
+
 def compute_usage(
     *,
     run_id: str,
@@ -727,18 +936,30 @@ def compute_usage(
     visits: dict[str, int],
     status: str,
     current: str,
+    session_kind: str = "",
     projects_dir: Path | None = None,
+    opencode_db: Path | None = None,
     now: datetime | None = None,
 ) -> dict | None:
     """Per-state token usage of a run in the shape of usage.json.
 
     Also holds a per-visit `timeline`. A run continued in other sessions reads
     the log of each session for the windows it worked in (history entries
-    record their session). None when no session log can be found.
+    record their session). A session recorded by opencode (`session_kind` or
+    the history entry's `session_kind` is "opencode") is read from `opencode.db`
+    (`opencode_db` or `$XDG_DATA_HOME/opencode/opencode.db`). None when no
+    session log or database row can be found.
     """
     windows = session_windows(history, started_at, status, session_id)
     if not windows and session_id:  # unreadable times: still read the run's own log
         windows = {session_id: []}
+    kinds: dict[str, str] = {}
+    if session_id:
+        kinds[session_id] = session_kind or "claude"
+    for h in history:
+        sid = h.get("session_id")
+        if isinstance(sid, str) and sid and sid not in kinds:
+            kinds[sid] = h.get("session_kind") or session_kind or "claude"
     multi = len(windows) > 1
     now = now or datetime.now().astimezone()
     main_turns: list[Turn] = []
@@ -749,6 +970,28 @@ def compute_usage(
     waits: list[tuple[datetime, datetime]] = []
     found = False
     for sid, session_win in windows.items():
+        if kinds.get(sid, "claude") == "opencode":
+            oc = _read_opencode_usage(sid, run_id, opencode_db)
+            if oc is None:
+                continue
+            found = True
+            mine = oc.driver_turns
+            subs = {p: _as_sub(t) for p, t in oc.agents.items()}
+            if multi:  # count each session only for the time the run was in it
+                mine = _in_windows(mine, session_win)
+                subs = {p: _in_windows(t, session_win) for p, t in subs.items()}
+            main_turns += mine
+            turns += mine
+            for p, t in subs.items():
+                turns += t
+                agents[p] = oc.agents[p]
+                if p in oc.spans:
+                    spans[p] = oc.spans[p]
+                names[p] = oc.names[p]
+            waits += oc.waits
+            if status == "running":
+                waits += [(start, now) for start in oc.pending if now > start]
+            continue
         log = find_session_log(sid, projects_dir)
         if log is None:
             continue

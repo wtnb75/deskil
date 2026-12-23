@@ -111,10 +111,8 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 | `progress --session "" --json` | `{"schema": 1, "runs": []}` |
 | `usage <run id>` | `error: no usage data for run <run id>: no session log and no saved usage.json` |
 
-- run の特定は run id で行うので、再開と並行実行は変わらない。run のファイルには `"session_id": ""` が記録される。
-- 影響があるのは、セッションで絞る `progress`（画面表示）、セッションのログを読む `usage` と `timeline` である。
-  loop の費用と利用枠の上限は `OPENCODE_SESSION_ID` から読むようにした（B-197、「solo の loop」）。
-  `usage` と `timeline` は B-198、画面表示は B-199 で扱う。
+- run の特定は run id で行うので、再開と並行実行は変わらない。どちらの環境変数もないとき、run のファイルには `"session_id": ""` が記録される。
+- 影響があるのは、セッションで絞る `progress`（画面表示）である。loop の費用と利用枠の上限（B-197）、`usage` と `timeline`（B-198）は `OPENCODE_SESSION_ID` から読むようにした（「solo の loop」「usage と timeline（opencode）」）。画面表示は B-199 で扱う。
 - どの run が今のセッションのものかは、記録からは分からない。会話をまたいで再開するときは、`deskil flow runs` の定義と更新時刻で選ぶ。
 
 ## スキルごとの判定
@@ -132,7 +130,7 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 | deskil: `flow-convert` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
 | deskil: `flow-export` | あり | 対応済み | `<base directory>` を基準にした指定にした |
 | deskil: `flow-review` | なし | 対応済み | `<base directory>` を基準にした指定にした |
-| deskil: `flow-optimize` | なし | 動かない | Claude Code のセッションログから取る usage が前提。opencode の run には usage がない（対応は B-187 の usage による） |
+| deskil: `flow-optimize` | なし | 動かない | opencode のプラグインは登録しない（B-185）。usage 自体は B-198 で読めるようになった |
 | feature-a: `review-loop`（flow で動くサンプル） | あり | 対応済み | `<base directory>` を基準にした指定にした |
 | solo: `idea` | あり | 対応済み | `<base directory>` を基準にした指定にした |
 | solo: `refine` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
@@ -149,7 +147,7 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 
 ## solo の loop
 
-B-194 の実装後の状態である。B-197 で利用枠と費用の上限も対応した。B-187 に残るのは usage / timeline、画面表示である。
+B-194 の実装後の状態である。B-197 で利用枠と費用の上限も対応した。B-187 に残るのは画面表示である（usage と timeline は B-198 で対応）。
 
 - プラグインが `solo-loop`（primary）、`solo:impl-worker`、`solo:wiki-worker` を登録する。ワーカーの定義は `plugins/solo/agents/*.md` を読む。`skills` の指定だけではエージェントが登録されない。
 - 実行するときは `solo-loop` エージェントに切り替えて、`loop` スキルを呼ぶ。
@@ -168,6 +166,20 @@ B-194 の実装後の状態である。B-197 で利用枠と費用の上限も�
 - 費用は `opencode.db`（`$XDG_DATA_HOME`、なければ `~/.local/share` の `opencode/opencode.db`）の `session_v2.cost` を、自分のセッションと `parent_id` の子孫セッションまで合計して読む。読めない、行がない、cost が 0 のときは警告を出して上限を無視する（無料モデルは 0 なので止めようがない）。
 - 利用枠は `opencode api get /api/experimental/usage/limits --param location=<リポジトリのルート>` を呼び、`data.go.rolling.percent` を 5 時間、`data.go.weekly.percent` を週の使用率として、残りを `100 - percent` で計算する。`limited: true` の窓は残り 0 とする。
 - この API は experimental であり、サインインしていない、Go プランでない（`go` が null）、コマンドが失敗するときは警告を出し、その回は上限を無視して続行する。Go プラン以外では利用枠の上限は効かない。
+
+## usage と timeline（opencode）
+
+B-198 の実装後の状態である。`usage.py` が `opencode.db` を読み取り専用で直接読み、既存の usage / timeline の計算に渡す。Claude の経路（`CLAUDE_CODE_SESSION_ID` と `~/.claude/projects`）は変えていない。
+
+- `flow.py` は、`CLAUDE_CODE_SESSION_ID` がなければ `OPENCODE_SESSION_ID` をセッション ID として記録し、`session_kind = "opencode"` を残す（run と history の各エントリ）。
+- `opencode.db` の場所は `$XDG_DATA_HOME`（なければ `~/.local/share`）の `opencode/opencode.db`（opencode v2.5.1 で確認）。
+- 読むテーブルと列:
+  - `session_v2`: `id`、`parent_id`、`agent`、`time_created`、`time_updated`。サブエージェントは `parent_id` の子孫セッションとして辿り、名前は `agent` から取る。
+  - `session_message`: `session_id`、`type = 'assistant'`、`time_created`、`data`。`data` の `time.created` を turn の時刻、`tokens.input` → `input`、`tokens.cache.write` → `cache_create`、`tokens.cache.read` → `cache_read`、`tokens.output + tokens.reasoning` → `output` として数える。
+  - `session_part`: `session_id`、`message_id`、`type = 'tool'`、`data`。`data.name` をツール名として数え、`data` に `run_id` を含むツール呼び出しを driver の判定に使う（`run_id` を含む呼び出しが最も多いセッションが driver。同数ならメインセッション）。
+- driver のセッションの turn をメイン、driver の子孫セッションの turn を `sub = True` のサブエージェントとして扱う。サブエージェントの期間はセッション・メッセージ・ツールの時刻の最小から最大まで。
+- 待ち時間は `question` ツールの `data.time.created` から `data.time.completed` までとする。実行中の run で完了していない `question` は、その開始から `now` までを待ち時間に含める。
+- `opencode.db` のスキーマは opencode の内部形式であり、版で変わりうる（確認したのは v2.5.1）。変わったらこの節とアダプタを直す前提とする。
 
 ## レビュー系スキル（opencode-power-pack）
 
