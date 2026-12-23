@@ -724,11 +724,11 @@ def _find_branch(cfg: Config, item_id: str, default: str) -> tuple[str, bool] | 
     )
     for name in ranked:
         ref = name if found[name] else f"origin/{name}"
-        count = solo_publish.git(
-            cfg.root, "rev-list", "--count", f"origin/{default}..{ref}", check=False
-        )
-        if count.returncode == 0 and int(count.stdout.decode().strip() or 0) > 0:
-            return name, found[name]
+        try:
+            if solo_publish.unmerged_commits(cfg, f"origin/{default}", ref):
+                return name, found[name]
+        except SoloError:
+            continue
     return None
 
 

@@ -120,10 +120,53 @@ def sync_default(cfg: Config) -> str:
     if is_ancestor(base, "HEAD"):
         return "up to date"
     if not is_ancestor("HEAD", base):
-        raise SoloError(
-            f"cannot fast-forward: HEAD and {base} have diverged "
-            f"(switch to a branch without local commits, for example one cut from "
-            f"{base}, and run again)"
+        branch = current_branch(cfg)
+        if branch == default or solo_publish.unmerged_commits(cfg, base, "HEAD"):
+            raise SoloError(
+                f"cannot fast-forward: HEAD and {base} have diverged "
+                f"(switch to a branch without local commits, for example one cut from "
+                f"{base}, and run again)"
+            )
+        if dirty_entries(cfg):
+            raise SoloError(
+                f"cannot switch to {default}: the working tree has uncommitted changes"
+            )
+        local_default = f"refs/heads/{default}"
+        has_default = (
+            solo_publish.git(
+                cfg.root,
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                local_default,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if has_default and not is_ancestor(local_default, base):
+            raise SoloError(
+                f"cannot fast-forward {default} to {base}: "
+                f"the local {default} has commits not on {base}"
+            )
+        solo_publish.git(cfg.root, "switch", default)
+        res = solo_publish.git(
+            cfg.root,
+            "-c",
+            "merge.autoStash=false",
+            "merge",
+            "--ff-only",
+            "--no-overwrite-ignore",
+            base,
+            check=False,
+        )
+        if res.returncode != 0:
+            solo_publish.git(cfg.root, "switch", branch, check=False)
+            reason = " ".join(res.stderr.decode(errors="replace").split())
+            raise SoloError(f"cannot fast-forward {default} to {base}: {reason}")
+        head = solo_publish.git(cfg.root, "rev-parse", "--short", "HEAD")
+        return (
+            f"switched to {default} and fast-forwarded to "
+            f"{head.stdout.decode().strip()} ({base})"
         )
     # a user's merge.autoStash must not stash the uncommitted changes
     res = solo_publish.git(
@@ -260,12 +303,7 @@ def create_pr(cfg: Config, item_id: str, title_file: Path, body_file: Path) -> s
     body = read_cache_text(cfg, body_file, "body", 60000)
     branch, default = _require_item_branch(cfg, item_id)
     solo_publish.git(cfg.root, "fetch", "origin", check=False)
-    ahead = (
-        solo_publish.git(cfg.root, "rev-list", "--count", f"origin/{default}..HEAD")
-        .stdout.decode()
-        .strip()
-    )
-    if ahead == "0":
+    if not solo_publish.unmerged_commits(cfg, f"origin/{default}", "HEAD"):
         raise SoloError(f"{branch} has no commits beyond origin/{default}")
     push_current_branch(cfg)
     try:

@@ -14,6 +14,19 @@ def repo(tmp_path):
     return make_repo(tmp_path)
 
 
+def squash_branch(repo, name="solo/B-009"):
+    """Commit src/x.py on `name` and apply the same patch to origin/main."""
+    git(repo.work, "switch", "-qc", name)
+    (repo.work / "src/x.py").write_text("x = 2\n", encoding="utf-8")
+    git(repo.work, "add", "-A")
+    git(repo.work, "commit", "-qm", "work")
+    (repo.seed / "src/x.py").write_text("x = 2\n", encoding="utf-8")
+    git(repo.seed, "add", "-A")
+    git(repo.seed, "commit", "-qm", "squash")
+    git(repo.seed, "push", "-q", "origin", "main")
+    git(repo.work, "fetch", "-q", "origin")
+
+
 def test_allowed_paths_default_and_include(repo):
     always = ["docs/backlog", ".solo/config.toml", "docs/attack-surface.md"]
     assert sp.allowed_paths(repo.cfg, []) == always
@@ -609,3 +622,46 @@ def test_publish_merge_and_security_share_the_path_check(repo, monkeypatch):
     seen.clear()
     assert not solo_security.is_owner_path("src/x.py")
     assert seen == [sp.OWNER_PATHS]
+
+
+def test_unmerged_commits_ignores_a_squash_merged_single_commit(repo):
+    squash_branch(repo)
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == []
+
+
+def test_unmerged_commits_lists_commits_not_in_base(repo):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    (repo.work / "src/x.py").write_text("x = 2\n", encoding="utf-8")
+    git(repo.work, "commit", "-qam", "work")
+    sha = git(repo.work, "rev-parse", "HEAD").strip()
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == [sha]
+
+
+def test_publish_from_a_squash_merged_branch_syncs(repo, fake_gh, monkeypatch, capsys):
+    monkeypatch.chdir(repo.work)
+    squash_branch(repo)
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert "note: your working tree still shows" not in out
+    assert git(repo.work, "branch", "--show-current").strip() == "solo/B-009"
+    assert git(repo.work, "rev-parse", "HEAD") == git(
+        repo.work, "rev-parse", "origin/main"
+    )
+    assert git(repo.work, "status", "--porcelain") == ""
+    assert git(repo.work, "ls-files", "docs/backlog/B-002.md").strip()
+
+
+def test_publish_squash_sync_keeps_unrelated_uncommitted_changes(
+    repo, fake_gh, monkeypatch
+):
+    monkeypatch.chdir(repo.work)
+    squash_branch(repo)
+    (repo.work / "notes.txt").write_text("keep\n", encoding="utf-8")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert git(repo.work, "branch", "--show-current").strip() == "solo/B-009"
+    assert git(repo.work, "rev-parse", "HEAD") == git(
+        repo.work, "rev-parse", "origin/main"
+    )
+    assert (repo.work / "notes.txt").read_text(encoding="utf-8") == "keep\n"

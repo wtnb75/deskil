@@ -56,6 +56,20 @@ def _text(res: subprocess.CompletedProcess[bytes]) -> str:
     return res.stdout.decode(errors="replace")
 
 
+def unmerged_commits(cfg: Config, base: str, ref: str) -> list[str]:
+    """Commits reachable from `ref` whose patch is not in `base` (`git cherry` lines starting `+`).
+
+    An empty list means every commit of `ref` is already in `base` as an equivalent patch
+    (including a single commit squash-merged into `base`).
+    """
+    res = git(cfg.root, "cherry", base, ref)
+    return [
+        line[1:].strip()
+        for line in res.stdout.decode().splitlines()
+        if line.startswith("+")
+    ]
+
+
 # Everything under these can change what CI runs: the workflows and the local actions.
 CI_PATH_PREFIXES = (".github/workflows/", ".github/actions/")
 
@@ -383,8 +397,14 @@ def _sync_working_tree(
         ancestor = git(
             cfg.root, "merge-base", "--is-ancestor", "HEAD", base, check=False
         )
+        equivalent = False
         if ancestor.returncode != 0:
-            return False, f"the checked-out commit has commits that are not on {base}"
+            if unmerged_commits(cfg, base, "HEAD"):
+                return (
+                    False,
+                    f"the checked-out commit has commits that are not on {base}",
+                )
+            equivalent = True
         for c in changes:
             if c.kind == "add":
                 git(
@@ -400,7 +420,12 @@ def _sync_working_tree(
                 (cfg.root / c.path).unlink(missing_ok=True)
             else:
                 git(cfg.root, "checkout", "HEAD", "--", c.path)
-        git(cfg.root, "merge", "--ff-only", base)
+        if equivalent:
+            # The branch's commits are already on base as equivalent patches (squash merge):
+            # move the branch to base without losing unrelated working tree changes.
+            git(cfg.root, "reset", "--keep", base)
+        else:
+            git(cfg.root, "merge", "--ff-only", base)
     except SoloError as exc:
         return False, str(exc)
     return True, ""

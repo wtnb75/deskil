@@ -232,6 +232,15 @@ def test_pr_refuses_a_branch_without_commits(repo, fake_gh, tmp_path):
     assert fake_gh.calls() == []
 
 
+def test_pr_refuses_a_branch_already_squash_merged(repo, fake_gh, tmp_path):
+    work_branch(repo)
+    push_to_main(repo, {"src/new.py": "y = 1\n"})
+    path = write_message(repo.work)
+    with pytest.raises(sc.SoloError, match="no commits"):
+        sb.create_pr(repo.cfg, "B-012", path, path)
+    assert fake_gh.calls() == []
+
+
 def test_pr_reports_a_gh_failure(repo, fake_gh, tmp_path):
     work_branch(repo)
     fake_gh.on("pr create", stderr="HTTP 422", rc=1)
