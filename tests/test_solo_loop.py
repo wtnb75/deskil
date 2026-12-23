@@ -868,6 +868,28 @@ def test_failed_item_is_not_picked_again_in_the_same_run(repo, fake_gh):
     assert item is None  # B-012 is still `ready` on origin, but it was tried
 
 
+def test_find_branch_ignores_a_squash_merged_branch(repo, fake_gh):
+    push_to_main(repo, {"docs/backlog/B-012.md": ready()})
+    git(repo.work, "switch", "-qc", "solo/B-012")
+    (repo.work / "src/new.py").write_text("y = 1\n", encoding="utf-8")
+    git(repo.work, "add", "-A")
+    git(repo.work, "commit", "-qm", "implement")
+    push_to_main(repo, {"src/new.py": "y = 1\n"})
+    cfg = cfg_with(repo.work)
+    assert sl._find_branch(cfg, "B-012", "main") is None
+
+
+def test_find_branch_finds_a_branch_with_unmerged_commits(repo, fake_gh):
+    push_to_main(repo, {"docs/backlog/B-012.md": ready()})
+    git(repo.work, "switch", "-qc", "solo/B-012")
+    (repo.work / "src/new.py").write_text("y = 2\n", encoding="utf-8")
+    git(repo.work, "add", "-A")
+    git(repo.work, "commit", "-qm", "implement")
+    git(repo.work, "fetch", "-q", "origin")
+    cfg = cfg_with(repo.work)
+    assert sl._find_branch(cfg, "B-012", "main") == ("solo/B-012", True)
+
+
 def test_consecutive_failures_count_up(repo, fake_gh):
     cfg = fail_setup(repo, fake_gh, pr="nobranch")
     run = fresh_run(cfg)

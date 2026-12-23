@@ -152,3 +152,53 @@ def test_a_git_failure_is_not_reported_as_a_divergence(repo, capsys):
     assert code != 0
     assert "merge-base failed" in err
     assert "diverged" not in err
+
+
+def squash_branch(repo, name="solo/B-010"):
+    ready = item_text(status="ready")
+    git(repo.work, "switch", "-qc", name)
+    write(repo, ITEM_REL, ready)
+    git(repo.work, "commit", "-qam", "item work")
+    commit_on_origin(repo, {ITEM_REL: ready})
+
+
+def test_a_squash_merged_branch_switches_to_the_default_branch(repo, capsys):
+    squash_branch(repo)
+    code, out, err = sync(capsys)
+    assert code == 0, err
+    assert out.startswith("switched to main")
+    assert "fast-forwarded" in out
+    assert git(repo.work, "branch", "--show-current").strip() == "main"
+    assert git(repo.work, "rev-parse", "HEAD") == git(repo.seed, "rev-parse", "HEAD")
+    assert read(repo, ITEM_REL) == item_text(status="ready")
+
+
+def test_a_squash_merged_branch_with_uncommitted_changes_fails_and_changes_nothing(
+    repo, capsys
+):
+    squash_branch(repo)
+    write(repo, "docs/backlog/B-001.md", item_text(title="edited"))
+    before = snapshot(repo)
+    code, _, err = sync(capsys)
+    assert code != 0
+    assert "uncommitted changes" in err
+    assert snapshot(repo) == before
+    assert git(repo.work, "branch", "--show-current").strip() == "solo/B-010"
+
+
+def test_a_squash_merged_branch_fails_when_the_default_branch_is_in_a_worktree(
+    repo, capsys, tmp_path
+):
+    squash_branch(repo)
+    other = tmp_path / "other-main"
+    git(repo.work, "worktree", "add", "-q", str(other), "main")
+    try:
+        before = snapshot(repo)
+        code, _, err = sync(capsys)
+        assert code != 0
+        assert "worktree" in err.lower()
+        assert "diverged" not in err
+        assert snapshot(repo) == before
+        assert git(repo.work, "branch", "--show-current").strip() == "solo/B-010"
+    finally:
+        git(repo.work, "worktree", "remove", "--force", str(other))
