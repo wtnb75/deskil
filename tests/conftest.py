@@ -18,6 +18,7 @@ import flow as _flow
 def _no_ambient_session(monkeypatch):
     """Keep the real Claude Code session out of tests (runs would record its id)."""
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("OPENCODE_SESSION_ID", raising=False)
 
 
 @pytest.fixture(autouse=True)
