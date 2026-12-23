@@ -112,7 +112,7 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 | `usage <run id>` | `error: no usage data for run <run id>: no session log and no saved usage.json` |
 
 - run の特定は run id で行うので、再開と並行実行は変わらない。どちらの環境変数もないとき、run のファイルには `"session_id": ""` が記録される。
-- 影響があるのは、セッションで絞る `progress`（画面表示）である。loop の費用と利用枠の上限（B-197）、`usage` と `timeline`（B-198）は `OPENCODE_SESSION_ID` から読むようにした（「solo の loop」「usage と timeline（opencode）」）。画面表示は B-199 で扱う。
+- 影響があるのは、セッションで絞る `progress`（画面表示）である。loop の費用と利用枠の上限（B-197）、`usage` と `timeline`（B-198）は `OPENCODE_SESSION_ID` から読むようにした（「solo の loop」「usage と timeline（opencode）」）。画面表示も B-199 で対応した（「画面表示（opencode）」）。
 - どの run が今のセッションのものかは、記録からは分からない。会話をまたいで再開するときは、`deskil flow runs` の定義と更新時刻で選ぶ。
 
 ## スキルごとの判定
@@ -181,6 +181,18 @@ B-198 の実装後の状態である。`usage.py` が `opencode.db` を読み取
 - 待ち時間は `question` ツールの `data.time.created` から `data.time.completed` までとする。実行中の run で完了していない `question` は、その開始から `now` までを待ち時間に含める。
 - `opencode.db` のスキーマは opencode の内部形式であり、版で変わりうる（確認したのは v2.5.1）。変わったらこの節とアダプタを直す前提とする。
 
+## 画面表示（opencode）
+
+B-199 の実装後の状態である。RPC と TUI パートは公式ドキュメントをもとに実装し、TUI での動作は未確認である（「手で確かめること」）。
+
+- パッケージに TUI パート（`./tui`）と RPC（`./rpc`）を追加した。`./rpc` は `deskil.progress` の定義で、`progress({sessionIDs})` が `{schema: 1, runs}` を返す。
+- server パートが `ctx.rpc.register` で `deskil.progress` を登録し、受け取ったセッション ID ごとに `deskil flow progress --session <id> --json` を実行して、`run_id` で重複を除いてまとめる。セッション ID は `[A-Za-z0-9_-]+` だけを CLI に渡す。`deskil` の実行が失敗したときはエラーにする。
+- TUI パートは `context.client.rpc(FlowProgress)` で呼び、`context.data.session.family` から現在のセッションと子セッションの ID を集める。
+  - `sidebar.content` に、現在のセッションと子セッションの flow run を常時表示する（run の定義名・現在の状態・status、無ければ `no runs`）。loop は loop スキルの flow run なので同じ一覧に出る。loop の run レコード（`deskil solo loop`）は別に表示しない。
+  - `/deskil-panel` の slash コマンドで `session.panel` を開く（名前は `deskil.panel`）。パネルは同じ一覧を広い幅で、run_id も含めて表示する。他の名前のパネルには描画しない。
+- `package.json` の peer 依存は `@opentui/core`、`@opentui/solid`、`solid-js`。TUI パートは `@opentui/solid/jsx-runtime` を動的 import できれば `box`/`text` で描き、できなければ文字列を返す（Node のテストは文字列の経路）。
+- 利用枠の保存と表示は B-197 で扱い、この項目では扱わない。
+
 ## レビュー系スキル（opencode-power-pack）
 
 `impl` のレビューの手順は、`code-review` / `simplify` / `security-review` というスキルがあれば使い、なければモデル自身がレビューする。opencode では、この 3 つはスキルとして使えない見込みである（組み込みの `/review` コマンドを flow の途中でモデルが呼べるかは未確認）。
@@ -210,3 +222,6 @@ flow を使うスキル（例: `idea`）を opencode で起動し、次を確か
    - グローバル設定に `github:wtnb75/deskil`（main 版）があると、プロジェクトの `plugins` に書いたローカル版のエージェントは登録されなかった。同じプラグイン ID が原因とみているが、未確認である。
 6. 長いコマンド（`deskil solo run test`、`merge`）がタイムアウトしたとき、バックグラウンドに移って終了が通知され、同じコマンドが二重に起動されないこと。
 7. `HOME` と `XDG_*` を別のディレクトリに分けた環境の opencode v2.5.1 に、中身を確認してから opencode-power-pack を導入し、`impl` の `review` で `code-review` が呼ばれ、`security_review` で `security-review` が呼ばれて「未完了」にならずに終わること。結果はこの文書に書き、呼ばれない場合は README と `init` の案内もその結果に合わせる。
+8. opencode で `solo` の `refine` を 1 ステップ進め、サイドバーに flow の run と現在の状態が出ること。
+9. opencode で `/deskil-panel` を実行し、flow の run の一覧がパネルで開くこと。
+10. opencode の `solo-loop` で loop を開始し、サイドバーか `/deskil-panel` に loop の flow run の進み具合が出ること。

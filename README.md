@@ -97,6 +97,19 @@ and is not affected. Limits:
   pricing) or a database that cannot be read also warns and ignores the cost limit. The loop stops on the
   other conditions (number of items, consecutive failures, open pull requests) as usual.
 
+### Progress panel in opencode
+
+The same plugin adds a TUI part for the flow runs of the current session and its child sessions
+(`context.data.session.family`). It shows them in the sidebar (`sidebar.content`), with each run's current
+state and status. `/deskil-panel` opens the same list in a wider `session.panel` panel. A loop run is a
+flow run, so it appears in the same list; the loop's own run record is not shown separately.
+
+- The server part registers the `deskil.progress` RPC. It runs `deskil flow progress --session <id> --json`
+  for each session ID and merges the results, deduplicated by `run_id`.
+- Rendering uses OpenTUI, so the package lists `@opentui/core`, `@opentui/solid` and `solid-js` as peer
+  dependencies.
+- Saving and showing the usage limits is separate (B-197).
+
 ## The `deskil` command
 
 Skills that run on a flow definition call the `deskil` command, which you install once per machine
