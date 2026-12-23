@@ -112,7 +112,9 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 | `usage <run id>` | `error: no usage data for run <run id>: no session log and no saved usage.json` |
 
 - run の特定は run id で行うので、再開と並行実行は変わらない。run のファイルには `"session_id": ""` が記録される。
-- 影響があるのは、セッションで絞る `progress`（画面表示）、セッションのログを読む `usage` と `timeline`、loop の費用の上限（`shared/flow/solo_loop.py` の `read_cost` は、変数がないと上限を無視する）である。どれも B-187 の範囲。
+- 影響があるのは、セッションで絞る `progress`（画面表示）、セッションのログを読む `usage` と `timeline` である。
+  loop の費用と利用枠の上限は `OPENCODE_SESSION_ID` から読むようにした（B-197、「solo の loop」）。
+  `usage` と `timeline` は B-198、画面表示は B-199 で扱う。
 - どの run が今のセッションのものかは、記録からは分からない。会話をまたいで再開するときは、`deskil flow runs` の定義と更新時刻で選ぶ。
 
 ## スキルごとの判定
@@ -141,13 +143,13 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 | solo: `full-review` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
 | solo: `design-review` | あり | 対応済み（実機は未確認） | `<base directory>` を基準にした指定と `gate` の手順文は `full-review` と同じ。レビュー役は `general` のサブエージェント |
 | solo: `wiki` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
-| solo: `loop` | あり | 対応済み | B-194 で直した（「solo の loop」）。利用枠と費用の上限は効かない（B-187） |
+| solo: `loop` | あり | 対応済み | B-194 で直した（「solo の loop」）。利用枠と費用の上限も B-197 で対応した（`opencode.db` と usage API から読む） |
 
 `init`、`full-review`、`wiki` も B-185 で同じように直した。
 
 ## solo の loop
 
-B-194 の実装後の状態である。B-187 に残るのは利用枠と費用の上限、usage / timeline、画面表示である。
+B-194 の実装後の状態である。B-197 で利用枠と費用の上限も対応した。B-187 に残るのは usage / timeline、画面表示である。
 
 - プラグインが `solo-loop`（primary）、`solo:impl-worker`、`solo:wiki-worker` を登録する。ワーカーの定義は `plugins/solo/agents/*.md` を読む。`skills` の指定だけではエージェントが登録されない。
 - 実行するときは `solo-loop` エージェントに切り替えて、`loop` スキルを呼ぶ。
@@ -160,7 +162,12 @@ B-194 の実装後の状態である。B-187 に残るのは利用枠と費用�
 - ワーカー定義の `tools` は読まれない。上の deny 以外は、利用者の権限が許すツールをすべて使える。
 - `build` など別のエージェントで実行すると、マージするセッションは制限されない。
 - 独立レビューを行う組み込みの `general` エージェントには、この deny は付かない見込みである（サブエージェントは自分の定義の権限で動く）。
-- 利用枠と費用の上限は効かない。件数、連続失敗、開いている PR 数などの条件では止まる。
+
+利用枠と費用の上限は、`CLAUDE_CODE_SESSION_ID` がなく `OPENCODE_SESSION_ID` があるときに、次のように読む（B-197）。
+
+- 費用は `opencode.db`（`$XDG_DATA_HOME`、なければ `~/.local/share` の `opencode/opencode.db`）の `session_v2.cost` を、自分のセッションと `parent_id` の子孫セッションまで合計して読む。読めない、行がない、cost が 0 のときは警告を出して上限を無視する（無料モデルは 0 なので止めようがない）。
+- 利用枠は `opencode api get /api/experimental/usage/limits --param location=<リポジトリのルート>` を呼び、`data.go.rolling.percent` を 5 時間、`data.go.weekly.percent` を週の使用率として、残りを `100 - percent` で計算する。`limited: true` の窓は残り 0 とする。
+- この API は experimental であり、サインインしていない、Go プランでない（`go` が null）、コマンドが失敗するときは警告を出し、その回は上限を無視して続行する。Go プラン以外では利用枠の上限は効かない。
 
 ## レビュー系スキル（opencode-power-pack）
 

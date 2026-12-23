@@ -89,8 +89,13 @@ and is not affected. Limits:
   every tool your permissions allow.
 - Run the loop from another agent, such as `build`, and the session that merges is not restricted.
 - The independent review runs in the built-in `general` agent, which does not get these rules.
-- The limits on the usage windows and on the cost do not work in opencode. The loop still stops on the
-  other conditions (number of items, consecutive failures, open pull requests).
+- The limits on the usage windows and on the cost work in opencode when `CLAUDE_CODE_SESSION_ID` is not set
+  and `OPENCODE_SESSION_ID` is set: the cost is read from `opencode.db` (under `$XDG_DATA_HOME`, else
+  `~/.local/share`) and the usage from `opencode api get /api/experimental/usage/limits --param location=<repo root>`.
+  The usage API is experimental and only reports limits for a Go plan: on another plan, without sign-in or
+  when the command fails, the loop warns and ignores the usage limit. A cost of 0 (a free model or no
+  pricing) or a database that cannot be read also warns and ignores the cost limit. The loop stops on the
+  other conditions (number of items, consecutive failures, open pull requests) as usual.
 
 ## The `deskil` command
 
@@ -522,11 +527,13 @@ Nobody is asked anything. The loop stops, and reports what it merged and what fa
 The cost is the estimate that Claude Code keeps for the session (`cost.usd` of `session.measure`, priced at list prices), saved by the `solo` mod
 next to the usage limit. It is an estimate and not a bill: inside a subscription's allowance nothing is charged, but the estimate still grows.
 `loop start` records the session's total at that moment, and the limit is compared with the difference (the session total also holds the work done
-before the loop). The saved cost is used only when its `session_id` equals `CLAUDE_CODE_SESSION_ID` of the loop's session.
+before the loop). In Claude Code, the saved cost is used only when its `session_id` equals `CLAUDE_CODE_SESSION_ID` of the loop's session.
 Without a saved cost (no mod, or a session without a cost ledger), with one older than 30 minutes, with one of another session, or with
 no `CLAUDE_CODE_SESSION_ID` or no saved `session_id` (a file written before the mod update), the loop warns and runs on its other conditions.
 The file is shared: when two sessions run the mod at once, the one that wrote last owns it, so the cost limit can switch on and off
 between checks (it never reads another session's cost).
+In opencode (nobody sets `CLAUDE_CODE_SESSION_ID` and the shell sets `OPENCODE_SESSION_ID`) the loop reads the cost from `opencode.db`
+and the usage limit from `/api/experimental/usage/limits` instead (see [solo loop in opencode](#solo-loop-in-opencode)).
 
 Between the implementation and the merge, the loop can run an independent review by a subagent that did not write the change
 (the author's own review in `impl` stays). It runs when `deskil solo security-signals` says `run` for the change, or when the change

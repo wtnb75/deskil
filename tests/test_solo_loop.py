@@ -3,7 +3,10 @@
 import dataclasses
 import datetime
 import json
+import os
 import re
+import sqlite3
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,7 @@ def repo(tmp_path):
 @pytest.fixture(autouse=True)
 def _state_env(monkeypatch, tmp_path):
     monkeypatch.delenv("SOLO_STATE_DIR", raising=False)
+    monkeypatch.delenv("OPENCODE_SESSION_ID", raising=False)
     monkeypatch.setenv("SOLO_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S1")
 
@@ -515,6 +519,209 @@ def test_config_accepts_an_int_or_float_max_cost_usd(repo):
             f"[loop]\nmax_cost_usd = {value}\n"
         )
         assert sc.config_problems(repo.work) == []
+
+
+# --- opencode cost and usage limits ---
+
+
+def write_opencode_db(data_home, rows):
+    db = data_home / "opencode" / "opencode.db"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db)
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS session_v2"
+        " (id TEXT PRIMARY KEY, parent_id TEXT, cost REAL)"
+    )
+    con.executemany(
+        "INSERT OR REPLACE INTO session_v2 (id, parent_id, cost) VALUES (?, ?, ?)",
+        rows,
+    )
+    con.commit()
+    con.close()
+    return db
+
+
+@pytest.fixture
+def opencode_cost(tmp_path, monkeypatch):
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.setenv("OPENCODE_SESSION_ID", "ses-root")
+    data_home = tmp_path / "xdg-data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data_home))
+    return data_home
+
+
+@pytest.fixture
+def fake_opencode(tmp_path, monkeypatch):
+    bindir = tmp_path / "fake-opencode-bin"
+    bindir.mkdir()
+    args_file = tmp_path / "fake-opencode-args.json"
+    script = bindir / "opencode"
+    script.write_text(
+        f"""#!{sys.executable}
+import json, os, sys
+with open(os.environ["FAKE_OPENCODE_ARGS"], "w") as f:
+    json.dump(sys.argv[1:], f)
+sys.stdout.write(os.environ.get("FAKE_OPENCODE_STDOUT", ""))
+sys.stderr.write(os.environ.get("FAKE_OPENCODE_STDERR", ""))
+sys.exit(int(os.environ.get("FAKE_OPENCODE_RC", "0")))
+""",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_OPENCODE_ARGS", str(args_file))
+    monkeypatch.delenv("FAKE_OPENCODE_STDOUT", raising=False)
+    monkeypatch.delenv("FAKE_OPENCODE_STDERR", raising=False)
+    monkeypatch.delenv("FAKE_OPENCODE_RC", raising=False)
+    return args_file
+
+
+def usage_json(rolling, weekly, limited_rolling=False, limited_weekly=False):
+    return json.dumps(
+        {
+            "data": {
+                "go": {
+                    "rolling": {
+                        "percent": rolling,
+                        "limited": limited_rolling,
+                        "resetsAt": 1798048923000,
+                    },
+                    "weekly": {
+                        "percent": weekly,
+                        "limited": limited_weekly,
+                        "resetsAt": 1798416000000,
+                    },
+                }
+            }
+        }
+    )
+
+
+def test_read_cost_sums_the_opencode_session_and_its_descendants(opencode_cost):
+    write_opencode_db(
+        opencode_cost,
+        [
+            ("ses-root", None, 1.25),
+            ("ses-child", "ses-root", 0.5),
+            ("ses-grandchild", "ses-child", 0.25),
+            ("ses-other", None, 9.0),
+        ],
+    )
+    assert sl.read_cost(1000.0) == (2.0, None)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [None, [], [("ses-root", None, 0.0)], [("ses-other", None, 1.0)]],
+)
+def test_read_cost_opencode_warns_when_unavailable_or_zero(opencode_cost, rows):
+    if rows is not None:
+        write_opencode_db(opencode_cost, rows)
+    cost, warning = sl.read_cost(1000.0)
+    assert cost is None and warning is not None and "opencode" in warning
+
+
+def test_claude_session_id_keeps_the_existing_cost_path(
+    repo, fake_gh, opencode_cost, monkeypatch
+):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S1")
+    write_opencode_db(opencode_cost, [("ses-root", None, 99.0)])
+    write_cost(3.0, 1000.0, session="S1")
+    assert sl.read_cost(1001.0) == (3.0, None)
+
+
+def test_opencode_cost_limit_stops_the_loop(repo, fake_gh, opencode_cost):
+    push_to_main(repo, {"docs/backlog/B-010.md": ready()})
+    cfg = cfg_with(repo.work, "[loop]\nmax_cost_usd = 5\n")
+    settle(repo.work)
+    fake_gh.on("pr list", stdout="[]")
+    write_opencode_db(opencode_cost, [("ses-root", None, 1.5)])
+    run = sl.start_run(cfg, NOW)
+    assert run.start_cost_usd == 1.5
+    write_opencode_db(
+        opencode_cost,
+        [("ses-root", None, 6.0), ("ses-child", "ses-root", 0.5)],
+    )
+    (item, msg), _warnings = run_next(cfg, run)
+    assert item is None and msg.startswith("cost:")
+
+
+@pytest.mark.parametrize(
+    "window,rolling,weekly",
+    [("five_hour", 85, 0), ("seven_day", 0, 85)],
+)
+def test_opencode_usage_limits_stop_the_loop(
+    repo,
+    fake_gh,
+    fake_opencode,
+    opencode_cost,
+    monkeypatch,
+    window,
+    rolling,
+    weekly,
+):
+    monkeypatch.setenv("FAKE_OPENCODE_STDOUT", usage_json(rolling, weekly))
+    cfg, run = next_setup(
+        repo,
+        fake_gh,
+        {"docs/backlog/B-010.md": ready()},
+        "[loop]\nmin_remaining_5h = 20\nmin_remaining_weekly = 20\n",
+    )
+    (item, msg), _warnings = run_next(cfg, run)
+    assert item is None and msg.startswith("rate-limit:") and window in msg
+    assert json.loads(fake_opencode.read_text(encoding="utf-8")) == [
+        "api",
+        "get",
+        "/api/experimental/usage/limits",
+        "--param",
+        f"location={cfg.root}",
+    ]
+
+
+def test_opencode_limited_window_has_zero_left(
+    repo, fake_opencode, opencode_cost, monkeypatch
+):
+    monkeypatch.setenv("FAKE_OPENCODE_STDOUT", usage_json(10, 20, limited_rolling=True))
+    cfg = cfg_with(repo.work)
+    rem = sl.read_remaining(1000.0, cfg.root)
+    assert rem.five_hour == 0.0 and rem.seven_day == 80.0 and rem.warning is None
+
+
+def test_opencode_api_failure_warns_and_continues(
+    repo, fake_gh, fake_opencode, opencode_cost, monkeypatch
+):
+    monkeypatch.setenv("FAKE_OPENCODE_RC", "1")
+    monkeypatch.setenv("FAKE_OPENCODE_STDERR", "not signed in")
+    cfg, run = next_setup(
+        repo,
+        fake_gh,
+        {"docs/backlog/B-010.md": ready()},
+        "[loop]\nmin_remaining_5h = 50\n",
+    )
+    (item, _msg), warnings = run_next(cfg, run)
+    assert item == "B-010" and any("opencode" in w for w in warnings)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        json.dumps({"data": {"go": None}}),
+        json.dumps({"data": None}),
+        "null",
+    ],
+)
+def test_opencode_without_a_go_plan_warns_and_continues(
+    repo, fake_gh, fake_opencode, opencode_cost, monkeypatch, payload
+):
+    monkeypatch.setenv("FAKE_OPENCODE_STDOUT", payload)
+    cfg, run = next_setup(
+        repo,
+        fake_gh,
+        {"docs/backlog/B-010.md": ready()},
+        "[loop]\nmin_remaining_5h = 50\n",
+    )
+    (item, _msg), warnings = run_next(cfg, run)
+    assert item == "B-010" and any("opencode" in w for w in warnings)
 
 
 def test_gh_failure_stops_instead_of_continuing(repo, fake_gh):

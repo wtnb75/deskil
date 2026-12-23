@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
@@ -350,6 +351,7 @@ def report(cfg: Config, run: LoopRun) -> str:
 RATE_LIMIT_MAX_AGE = 1800  # seconds; an older reading is not trusted
 COST_KEYS = ("cost_usd", "cost_saved_at", "session_id")
 WINDOWS = ("five_hour", "seven_day")
+OPENCODE_API_TIMEOUT = 30  # seconds for `opencode api get`
 
 
 @dataclass
@@ -394,8 +396,76 @@ def save_rate_limits(stdin_text: str, now: float) -> bool:
     return True
 
 
-def read_remaining(now: float) -> Remaining:
-    """The percent left per window; None (with a warning) when unknown, missing or stale."""
+def _opencode_remaining(root: Path) -> Remaining:
+    """The percent left per window from opencode's usage API (`opencode api get`)."""
+    argv = [
+        "opencode",
+        "api",
+        "get",
+        "/api/experimental/usage/limits",
+        "--param",
+        f"location={root}",
+    ]
+    try:
+        res = solo_proc.run(argv, cwd=root, timeout=OPENCODE_API_TIMEOUT, text=True)
+    except solo_proc.ProcError as exc:
+        return Remaining(None, None, f"opencode usage limits are unavailable: {exc}")
+    if res.returncode != 0:
+        detail = res.stderr.strip() or f"exit code {res.returncode}"
+        return Remaining(None, None, f"opencode usage limits are unavailable: {detail}")
+    try:
+        payload = json.loads(res.stdout)
+    except ValueError:
+        return Remaining(None, None, "opencode usage limits returned unreadable JSON")
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return Remaining(
+            None,
+            None,
+            "opencode usage limits returned no data (not signed in?)",
+        )
+    go = data.get("go")
+    if not isinstance(go, dict):
+        return Remaining(
+            None,
+            None,
+            "opencode usage limits have no Go plan (the usage limits are ignored)",
+        )
+    limited_all = data.get("limited") is True or go.get("limited") is True
+    left: dict[str, float | None] = {}
+    missing: list[str] = []
+    for window, key in (("five_hour", "rolling"), ("seven_day", "weekly")):
+        entry = go.get(key)
+        if not isinstance(entry, dict):
+            left[window] = None
+            missing.append(window)
+            continue
+        percent = entry.get("percent")
+        if limited_all or entry.get("limited") is True:
+            left[window] = 0.0
+        elif isinstance(percent, (int, float)) and not isinstance(percent, bool):
+            left[window] = round(100.0 - float(percent), 1)
+        else:
+            left[window] = None
+            missing.append(window)
+    warning = (
+        f"opencode usage limits have no value for {', '.join(missing)}"
+        if missing
+        else None
+    )
+    return Remaining(left["five_hour"], left["seven_day"], warning)
+
+
+def read_remaining(now: float, root: Path | None = None) -> Remaining:
+    """The percent left per window; None (with a warning) when unknown, missing or stale.
+
+    With `OPENCODE_SESSION_ID` (and no `CLAUDE_CODE_SESSION_ID`) the limits come from opencode's
+    usage API for the project at `root` instead of the status line reading.
+    """
+    if not os.environ.get("CLAUDE_CODE_SESSION_ID") and os.environ.get(
+        "OPENCODE_SESSION_ID"
+    ):
+        return _opencode_remaining(root or Path.cwd())
     path = rate_limits_path()
     if not path.is_file():
         return Remaining(
@@ -432,10 +502,74 @@ def read_remaining(now: float) -> Remaining:
     return Remaining(left["five_hour"], left["seven_day"], warning)
 
 
+def opencode_db_path() -> Path:
+    """Where opencode keeps its sessions: `$XDG_DATA_HOME` (else `~/.local/share`)."""
+    data = os.environ.get("XDG_DATA_HOME")
+    base = Path(data) if data else Path.home() / ".local" / "share"
+    return base / "opencode" / "opencode.db"
+
+
+def _opencode_cost(session: str) -> tuple[float | None, str | None]:
+    """The session's cost in USD from opencode's database, with its descendant sessions."""
+    path = opencode_db_path()
+    if not path.is_file():
+        return None, f"opencode: no database at {path}: the cost limit is ignored"
+    try:
+        con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error as exc:
+        return (
+            None,
+            f"opencode: cannot read {path}: {exc}: the cost limit is ignored",
+        )
+    try:
+        row = con.execute(
+            """
+            WITH RECURSIVE tree(id) AS (
+                SELECT id FROM session_v2 WHERE id = ?
+                UNION
+                SELECT s.id FROM session_v2 s JOIN tree t ON s.parent_id = t.id
+            )
+            SELECT COUNT(*), COALESCE(SUM(s.cost), 0)
+            FROM tree t JOIN session_v2 s ON s.id = t.id
+            """,
+            (session,),
+        ).fetchone()
+    except sqlite3.Error as exc:
+        return (
+            None,
+            f"opencode: cannot read {path}: {exc}: the cost limit is ignored",
+        )
+    finally:
+        con.close()
+    count, total = row if row is not None else (0, 0)
+    if not count:
+        return (
+            None,
+            f"opencode: session {session} is not in {path}: the cost limit is ignored",
+        )
+    usd = float(total)
+    if not math.isfinite(usd) or usd <= 0:
+        return (
+            None,
+            (
+                f"opencode: the cost of session {session} is {usd:g} USD (a free model"
+                " or no pricing): the cost limit is ignored"
+            ),
+        )
+    return usd, None
+
+
 def read_cost(now: float) -> tuple[float | None, str | None]:
-    """`(estimated cost in USD, None)`, or `(None, warning)` when unknown, stale or of another session."""
+    """`(estimated cost in USD, None)`, or `(None, warning)` when unknown, stale or of another session.
+
+    With `OPENCODE_SESSION_ID` (and no `CLAUDE_CODE_SESSION_ID`) the cost is read from
+    `opencode.db` instead of the file the solo mod saves.
+    """
     mine = os.environ.get("CLAUDE_CODE_SESSION_ID")
     if not mine:
+        opencode_session = os.environ.get("OPENCODE_SESSION_ID")
+        if opencode_session:
+            return _opencode_cost(opencode_session)
         return None, "CLAUDE_CODE_SESSION_ID is not set: the cost limit is ignored"
     path = rate_limits_path()
     if not path.is_file():
@@ -497,7 +631,7 @@ def next_item(
         and now >= datetime.datetime.fromisoformat(run.deadline).timestamp()
     ):
         return stop("deadline", f"{format_deadline(run.deadline)} has passed")
-    remaining = read_remaining(now)
+    remaining = read_remaining(now, cfg.root)
     if remaining.warning:
         warn(f"solo: warning: {remaining.warning}")
     for window, key in (
