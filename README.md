@@ -21,7 +21,8 @@ opencode plugin add github:wtnb75/deskil
 ```
 
 The plugin registers the `deskil` and `solo` skills (except `flow-optimize`, which is not supported in
-opencode) and the agents of the [solo loop](#solo-loop-in-opencode). Install [the `deskil` command](#the-deskil-command) separately as well:
+opencode; solo skill IDs get a `solo-` prefix such as `solo-idea` and `solo-loop`) and the agents of the
+[solo loop](#solo-loop-in-opencode). Install [the `deskil` command](#the-deskil-command) separately as well:
 
 ```
 uv tool install git+https://github.com/wtnb75/deskil
@@ -41,14 +42,17 @@ As an alternative, point opencode at the skill directories of a clone of this re
 
 Differences from Claude Code:
 
-- Skill names have no plugin prefix (`idea`, not `solo:idea`). Of two skills with the same name, only one is kept.
+- Solo skill IDs get a `solo-` prefix when registered by the plugin (`solo-idea`, `solo-loop`), so they
+  do not collide with other skills; `deskil` skills keep their IDs (`flow-author`), and the front matter
+  `name` stays the display name. The `skills` alternative above registers the directory names without the
+  prefix (`idea`), and of two skills with the same ID only one is kept.
 - `allowed-tools` in `SKILL.md` is ignored: what a skill may run is decided by your opencode permissions
   (the default `build` agent allows everything).
 - Agent definitions for `delegate` states are read from `.opencode/agents/`, not from `.claude/agents/`
   or a plugin's `agents/` (the plugin above registers the two workers of the solo loop itself).
 - `init` is also a built-in opencode command (guided `AGENTS.md` setup), and skills are not listed among
-  the commands of the server API. To run the `solo` skill, write `@init` in your message (or ask for it
-  in words, "use the init skill") instead of `/init`.
+  the commands of the server API. To run the `solo` skill, write `@solo-init` in your message (or ask for
+  it in words, "use the init skill") instead of `/init`.
 - `flow-optimize` is not supported.
 
 ### Review skills in opencode

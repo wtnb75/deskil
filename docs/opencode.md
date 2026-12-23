@@ -10,7 +10,7 @@
 - `gate` の手順文は `AskUserQuestion` と `question` の両方を挙げ、質問を表示できないときは先へ進まないと指示する。
 - `delegate` の手順文は、Agent ツールの `subagent_type` と `subagent` ツールの `agent` の両方を示す。
 - 導入の手順、権限、エージェント定義の置き場所は `README.md` の「opencode」にある。導入方法は `opencode.json` の `skills` の指定である。
-- `init` は、`/api/command` の一覧では組み込みのコマンド（`AGENTS.md` の準備）だけで、スキルはコマンドの一覧に出ない。TUI で `@init` と書くと solo の `init` スキルが呼ばれる。`/init` と入力したときの動きは未確認である。
+- `init` は、`/api/command` の一覧では組み込みのコマンド（`AGENTS.md` の準備）だけで、スキルはコマンドの一覧に出ない。プラグイン経由では solo のスキル ID が `solo-init` なので、`@solo-init` と書くと solo の `init` スキルが呼ばれる（B-201 以前は `@init`）。`/init` と入力したときの動きは未確認である。
 
 LLM を呼んで手順を通す確認は、まだしていない（「手で確かめること」）。
 
@@ -41,13 +41,14 @@ LLM を呼んで手順を通す確認は、まだしていない（「手で確�
 - このリポジトリの `plugins/deskil/skills` と `plugins/solo/skills` を `skills` に指定すると、14 個すべてが一覧に出た。`SKILL.md` の形式は、そのまま読める。
 - 一覧の項目は `id`、`name`、`description`、`path`、`content` で、`allowed-tools` は持たない。`content` は本文そのままで、変数は置換されない。
 - `id` はディレクトリ名、`name` は front matter の `name`（`dir-name/SKILL.md` に `name: front-name` を書くと、`id=dir-name`、`name=front-name`）。
+- プラグイン経由で登録すると、`plugins/solo/skills` のスキルの `id` は `solo-<ディレクトリ名>` になる（B-201。例: `idea` → `solo-idea`、`init` → `solo-init`、`loop` → `solo-loop`）。`name` は front matter のまま。`plugins/deskil/skills` のスキルの `id` はディレクトリ名のまま（`flow-optimize` は登録されない）。
 - プラグイン名による名前空間（`solo:idea` の形）はない。同じ `id` が 2 つあると 1 つだけが残る（`skills` に並べた 2 つの `hello` は、後に書いたほうが残った）。`plugins/feature-a` と `plugins/feature-b` の `hello` はこれに当たる。
-- 組み込みのコマンドに `init` がある（`GET /api/command` の結果は `init`、`review`、`goal`、`automation`）。solo の `init` スキルは一覧に並んで出るが、`@init` と書くと solo のスキルが呼ばれる（手で確認）。`/init` の動きは未確認。
+- 組み込みのコマンドに `init` がある（`GET /api/command` の結果は `init`、`review`、`goal`、`automation`）。プラグイン経由の solo の `init` スキルは ID が `solo-init` になるので、`@solo-init` で呼ぶ（`/init` は組み込みコマンドのまま）。B-201 以前は `@init` で呼ばれていた。`/init` の動きは未確認。
 - バイナリの文字列には、`.claude` の読み込みを止める環境変数 `OPENCODE_DISABLE_CLAUDE_CODE` と `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` がある。
 
 ### 導入方法
 
-- プラグインとして導入できる。リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` は除く）。`ctx.agent.transform` で loop 用のエージェントも登録する（「solo の loop」）。導入コマンドは次のとおりで、グローバルの opencode 設定に追加される。
+- プラグインとして導入できる。リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` は除く。solo のスキルは ID に `solo-` prefix が付く）。`ctx.agent.transform` で loop 用のエージェントも登録する（「solo の loop」）。導入コマンドは次のとおりで、グローバルの opencode 設定に追加される。
 
   ```
   opencode plugin add git+https://github.com/wtnb75/deskil
@@ -145,12 +146,14 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 
 `init`、`full-review`、`wiki` も B-185 で同じように直した。
 
+opencode のプラグイン経由では、表の solo スキルの ID は `solo-` prefix 付き（`solo-idea`、`solo-loop` など）で、deskil スキルの ID はディレクトリ名のまま（`flow-author` など）。Claude Code では表の `solo:idea` などのままである。表示名（`name`）はどちらも front matter のまま。
+
 ## solo の loop
 
 B-194 の実装後の状態である。B-197 で利用枠と費用の上限も対応した。B-187 に残るのは画面表示である（usage と timeline は B-198 で対応）。
 
 - プラグインが `solo-loop`（primary）、`solo:impl-worker`、`solo:wiki-worker` を登録する。ワーカーの定義は `plugins/solo/agents/*.md` を読む。`skills` の指定だけではエージェントが登録されない。
-- 実行するときは `solo-loop` エージェントに切り替えて、`loop` スキルを呼ぶ。
+- 実行するときは `solo-loop` エージェントに切り替えて、`loop` スキルを呼ぶ。solo スキルの ID は `solo-loop`（B-201）になり、エージェント ID の `solo-loop` と同じ文字列になる。`@solo-loop` の呼び出しが衝突しないかは実機で未確認である。
 - 3 つのエージェントは shell の `gh *` と `git *push*` を deny にし、ワーカーは `question` と `subagent` も deny にする。`deskil solo` の中の git と gh は shell ツールを通らない。
 
 制限の限界:
