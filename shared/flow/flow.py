@@ -1641,7 +1641,7 @@ class Run:
     definition_hash: str  # sha256 of the definition file's bytes
     current: str
     visits: dict[str, int]
-    history: list[dict]  # {"state", "label", "at", optional "approval", "session_id"}
+    history: list[dict]  # state, label, at; optional approval/session_id/session_kind
     status: str  # "running" or "ended"
     ref: str = (
         DEFAULT_REF  # commands run only if the definition equals this git ref's copy
@@ -1658,6 +1658,8 @@ class Run:
     exceeded: dict[str, int] | None = None
     # Claude Code session that started the run, and when; both empty for older runs.
     session_id: str = ""
+    # "claude" or "opencode": where `session_id` and the session of each `next` come from.
+    session_kind: str = ""
     started_at: str = ""
     # Marks left with `note`: {"state", "text", "at"}. Read back by `status` and `stalls`.
     notes: list[dict] = field(default_factory=list)
@@ -1703,6 +1705,7 @@ def load_run(state_dir: Path, run_id: str) -> Run:
             args=dict(data.get("args", {})),
             exceeded=(None if data.get("exceeded") is None else dict(data["exceeded"])),
             session_id=data.get("session_id", ""),
+            session_kind=data.get("session_kind", ""),
             started_at=data.get("started_at", ""),
             notes=list(data.get("notes", [])),
         )
@@ -2080,6 +2083,17 @@ def _enter(defn: Definition, run: Run, state_dir: Path, cmd: str) -> str:
     return render_step(defn, run.current, run.run_id, cmd, result, run.args)
 
 
+def _current_session() -> tuple[str, str]:
+    """`(session id, kind)` of the agent running this command: Claude Code, else opencode."""
+    claude = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if claude:
+        return claude, "claude"
+    opencode = os.environ.get("OPENCODE_SESSION_ID", "")
+    if opencode:
+        return opencode, "opencode"
+    return "", ""
+
+
 def start_run(
     defn_path: Path,
     state_dir: Path,
@@ -2098,6 +2112,7 @@ def start_run(
     for warning in defn.warnings:
         print(f"warning: {warning}", file=sys.stderr)
     resolved = resolve_args(defn, args or {})
+    session_id, session_kind = _current_session()
     with contextlib.ExitStack() as stack:
         run = Run(
             run_id=_new_run_id(state_dir, stack),
@@ -2111,7 +2126,8 @@ def start_run(
             cwd=str(Path.cwd()),
             args=resolved,
             exceeded={},
-            session_id=os.environ.get("CLAUDE_CODE_SESSION_ID", ""),
+            session_id=session_id,
+            session_kind=session_kind,
             started_at=datetime.now().astimezone().isoformat(timespec="milliseconds"),
         )
         try:
@@ -2161,7 +2177,7 @@ def _next_step_locked(
     run = load_run(state_dir, run_id)
     if run.status == "ended":
         raise FlowError(f"run already ended: {run_id}")
-    current_session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    current_session, current_kind = _current_session()
     path = Path(run.definition)
     if not path.is_file():
         raise FlowError(f"definition not found: {path}")
@@ -2196,8 +2212,10 @@ def _next_step_locked(
     if gate:
         entry["approval"] = approval.strip()
     if current_session:
-        # The session that ran this `next`: `usage` reads the log of each session.
+        # The session that ran this `next` and the agent it belongs to: `usage` reads
+        # the log of each session from the right place.
         entry["session_id"] = current_session
+        entry["session_kind"] = current_kind
     run.history.append(entry)
     run.visits[target] = run.visits.get(target, 0) + 1
     if run.exceeded is not None:
@@ -2294,6 +2312,7 @@ def _compute_run_usage(run: Run) -> dict | None:
         definition=run.definition,
         definition_hash=run.definition_hash,
         session_id=run.session_id,
+        session_kind=run.session_kind,
         started_at=run.started_at,
         history=run.history,
         visits=run.visits,
