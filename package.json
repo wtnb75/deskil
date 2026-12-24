@@ -9,7 +9,7 @@
   "exports": {
     "./server": "./server/index.mjs",
     "./rpc": "./rpc/index.mjs",
-    "./tui": "./tui/index.mjs"
+    "./tui": "./tui/index.tsx"
   },
   "files": [
     "server",
