@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import fnmatch
 import re
+import shutil
+import tempfile
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 import solo_branch
 import solo_publish
@@ -501,8 +503,46 @@ def review_report(cfg: Config) -> list[str]:
 
 
 def change_diff(cfg: Config) -> str:
-    """The diff of the working tree against `origin/<default branch>` (the input of the independent review)."""
+    """The diff of the working tree against `origin/<default branch>` (the input of the independent review).
+
+    Untracked files are part of it: they are marked as intent-to-add in a copy of the index, so
+    that the real index stays as it is. Left out: ignored files, the state of the tools, untracked
+    nested repositories, and the backlog (its items hold the decision and the rejected findings,
+    which the reviewer must not see).
+    """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
-    return solo_publish.git(
-        cfg.root, "diff", "--no-color", "--no-renames", base
-    ).stdout.decode("utf-8", errors="replace")
+    index = cfg.root / solo_publish.git(
+        cfg.root, "rev-parse", "--git-path", "index"
+    ).stdout.decode(errors="surrogateescape").rstrip("\n")
+    untracked = [
+        path
+        for symbol, path in solo_branch.dirty_entries(cfg)  # no tool state
+        if symbol == "?" and not path.endswith("/")  # `dir/` is a nested repository
+    ]
+    backlog = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "index"
+        if index.exists():
+            shutil.copy2(index, copy)  # keeps the mtime that git compares with
+        env = {"GIT_INDEX_FILE": str(copy)}
+        for i in range(0, len(untracked), 200):  # keep the command line short
+            solo_publish.git(
+                cfg.root,
+                "add",
+                "--intent-to-add",
+                "--",
+                *untracked[i : i + 200],
+                env={**env, "GIT_LITERAL_PATHSPECS": "1"},
+            )
+        out = solo_publish.git(
+            cfg.root,
+            "diff",
+            "--no-color",
+            "--no-renames",
+            base,
+            "--",
+            ".",
+            f":(exclude,literal){backlog}",
+            env=env,
+        ).stdout
+    return out.decode("utf-8", errors="replace")
