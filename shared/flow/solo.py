@@ -1090,7 +1090,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p.add_argument("--run", metavar="ID", help="apply the overrides of this loop run")
     sub.add_parser(
         "diff",
-        help="the whole change of the checked-out branch against origin's default branch",
+        help="the whole change of the checked-out branch against origin's default branch (untracked files too; ignored files and the backlog not)",
     )
     p = sub.add_parser("branch", help="cut solo/<ID>[-N] from the default branch")
     p.add_argument("id")

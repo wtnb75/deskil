@@ -319,6 +319,53 @@ def test_review_commands_print_the_verdict_last_and_the_diff(repo, capsys, monke
     assert "+a = 1" in capsys.readouterr().out
 
 
+def test_diff_includes_untracked_files_without_touching_the_index(repo):
+    write(repo, ".gitignore", "*.log\n")
+    commit_all(repo)
+    write(repo, "src/new file.py", "fresh = 1\n")
+    write(repo, "debug.log", "ignored = 1\n")
+    write(repo, "src/staged.py", "staged = 1\n")
+    git(repo.work, "add", "src/staged.py")
+    index = repo.work / git(repo.work, "rev-parse", "--git-path", "index").strip()
+    before = (git(repo.work, "status", "--porcelain"), index.read_bytes())
+    out = ss.change_diff(repo.cfg)
+    assert "+fresh = 1" in out and "+staged = 1" in out
+    assert "ignored = 1" not in out
+    assert (git(repo.work, "status", "--porcelain"), index.read_bytes()) == before
+
+
+def test_diff_leaves_out_the_backlog(repo):
+    write(repo, "docs/backlog/B-001.md", "old decision\n")
+    commit_all(repo)
+    push_to_main(repo, {"docs/backlog/B-001.md": "old decision\n"})
+    write(repo, "docs/backlog/B-001.md", "tracked decision\n")
+    write(repo, "docs/backlog/B-002.md", "untracked decision\n")
+    write(repo, "docs/backlog/rejected/B-002.md", "why it was rejected\n")
+    write(repo, "src/a.py", "a = 1\n")
+    out = ss.change_diff(repo.cfg)
+    assert "+a = 1" in out
+    assert "docs/backlog" not in out
+
+
+def test_diff_leaves_out_tool_state_even_when_not_ignored(repo):
+    write(repo, ".solo/cache/pr-body.md", "cached\n")
+    write(repo, ".flow/run.json", "state\n")
+    write(repo, "src/a[1].py", "a = 1\n")
+    out = ss.change_diff(repo.cfg)
+    assert "+a = 1" in out
+    assert "cached" not in out and "state" not in out
+
+
+def test_diff_skips_an_untracked_nested_repository(repo):
+    nested = repo.work / "nested"
+    nested.mkdir()
+    git(nested, "init", "-q")
+    write(repo, "nested/x.txt", "inside\n")
+    write(repo, "src/a.py", "a = 1\n")
+    out = ss.change_diff(repo.cfg)
+    assert "+a = 1" in out and "nested" not in out
+
+
 @pytest.mark.parametrize(
     "path, line",
     [

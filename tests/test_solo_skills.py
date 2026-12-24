@@ -345,13 +345,17 @@ IMPL_MIDDLE = [
     "review",
     "simplify",
     "security_check",
+    "independent_review",
     "acceptance",
     "finish",
     "open_pr",
     "report",
     "done",
 ]
-IMPL_CLEAN = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed", "skip"]
+IMPL_CLEAN = [
+    "found", "clean", "ok", "ok", "pass",
+    "not_fixed", "not_fixed", "skip", "not_fixed",
+]  # fmt: skip
 
 
 @IMPL
@@ -364,7 +368,17 @@ def test_impl_happy_path(tmp_path):
 def test_impl_can_carry_unpublished_backlog_changes_in_its_pr(tmp_path):
     out = path_of(
         "impl",
-        ["found", "include", "ok", "ok", "pass", "not_fixed", "not_fixed", "skip"],
+        [
+            "found",
+            "include",
+            "ok",
+            "ok",
+            "pass",
+            "not_fixed",
+            "not_fixed",
+            "skip",
+            "not_fixed",
+        ],
         tmp_path,
     )
     assert out == ["pick", "check_unpublished", *IMPL_MIDDLE]
@@ -410,6 +424,7 @@ def test_impl_todo_is_refined_then_implemented(tmp_path):
             "not_fixed",
             "not_fixed",
             "skip",
+            "not_fixed",
         ],
         tmp_path,
     )
@@ -476,7 +491,7 @@ def test_impl_fixing_a_review_finding_verifies_again(tmp_path):
         "impl",
         [
             "found", "clean", "ok", "ok", "pass",
-            "fixed", "pass", "not_fixed", "not_fixed", "skip",
+            "fixed", "pass", "not_fixed", "not_fixed", "skip", "not_fixed",
         ],
         tmp_path,
     )  # fmt: skip
@@ -489,7 +504,7 @@ def test_impl_simplify_fix_verifies_again_before_going_on(tmp_path):
         "impl",
         [
             "found", "clean", "ok", "ok", "pass",
-            "not_fixed", "fixed", "pass", "not_fixed", "not_fixed", "skip",
+            "not_fixed", "fixed", "pass", "not_fixed", "not_fixed", "skip", "not_fixed",
         ],
         tmp_path,
     )  # fmt: skip
@@ -502,10 +517,10 @@ def test_impl_simplify_fix_verifies_again_before_going_on(tmp_path):
 @IMPL
 def test_impl_security_review_runs_only_when_signals_say_run(tmp_path):
     head = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed"]
-    out = path_of("impl", [*head, "run", "not_fixed"], tmp_path)
+    out = path_of("impl", [*head, "run", "not_fixed", "not_fixed"], tmp_path)
     i = out.index("security_check")
-    assert out[i : i + 3] == ["security_check", "security_review", "acceptance"]
-    out = path_of("impl", [*head, "skip"], tmp_path)
+    assert out[i : i + 3] == ["security_check", "security_review", "independent_review"]
+    out = path_of("impl", [*head, "skip", "not_fixed"], tmp_path)
     assert "security_review" not in out and out[-1] == "done"
 
 
@@ -514,7 +529,7 @@ def test_impl_security_review_fix_verifies_again(tmp_path):
     head = ["found", "clean", "ok", "ok", "pass", "not_fixed", "not_fixed"]
     out = path_of(
         "impl",
-        [*head, "run", "fixed", "pass", "not_fixed", "not_fixed", "skip"],
+        [*head, "run", "fixed", "pass", "not_fixed", "not_fixed", "skip", "not_fixed"],
         tmp_path,
     )
     i = out.index("security_review")
@@ -534,11 +549,16 @@ def walk_impl(flow, results: list[str], path: Path | None = None) -> list[str]:
 @IMPL
 def test_impl_security_review_reentry_is_capped_mechanically(flow):
     fix_round = ["pass", "not_fixed", "not_fixed", "run", "fixed"]
-    out = walk_impl(flow, [*fix_round * 2, "pass", "run"])
+    out = walk_impl(flow, [*fix_round * 2, "pass", "run", "not_fixed"])
     assert out.count("security_review") == 2 and out[-1] == "done"
-    # review is over its limit, then security_review is: straight to acceptance.
+    # review is over its limit, then security_review is: on to the independent review.
     i = len(out) - 1 - out[::-1].index("security_check")
-    assert out[i - 1 : i + 2] == ["verify", "security_check", "acceptance"]
+    assert out[i - 1 : i + 3] == [
+        "verify",
+        "security_check",
+        "independent_review",
+        "acceptance",
+    ]
 
 
 @IMPL
@@ -562,12 +582,15 @@ def test_impl_security_review_prompts():
 @IMPL
 def test_impl_review_reentry_is_capped_mechanically(flow):
     # review keeps fixing: the third entry goes on to the security check.
-    out = walk_impl(flow, ["pass", "fixed", "pass", "fixed", "pass", "skip"])
+    out = walk_impl(
+        flow, ["pass", "fixed", "pass", "fixed", "pass", "skip", "not_fixed"]
+    )
     i = out.index("verify")
-    assert out[i : i + 7] == [
+    assert out[i : i + 8] == [
         *["verify", "review"] * 2,
         "verify",
         "security_check",
+        "independent_review",
         "acceptance",
     ]
     assert "simplify" not in out and out[-1] == "done"
@@ -587,10 +610,12 @@ def test_impl_simplify_over_its_limit_still_runs_the_security_check(flow, tmp_pa
     path = tmp_path / "flow.toml"
     path.write_text(text, encoding="utf-8")
     fix_round = ["pass", "not_fixed", "fixed"]
-    out = walk_impl(flow, [*fix_round * 2, "pass", "not_fixed", "skip"], path)
+    out = walk_impl(
+        flow, [*fix_round * 2, "pass", "not_fixed", "skip", "not_fixed"], path
+    )
     assert out.count("simplify") == 2 and out[-1] == "done"
     i = len(out) - 1 - out[::-1].index("review")
-    assert out[i : i + 3] == ["review", "security_check", "acceptance"]
+    assert out[i : i + 3] == ["review", "security_check", "independent_review"]
 
 
 @IMPL
@@ -600,7 +625,7 @@ def test_impl_limits_never_skip_the_security_check():
     states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
     assert states["review"]["on_exceed"] == "security_check"
     assert states["simplify"]["on_exceed"] == "security_check"
-    assert states["security_review"]["on_exceed"] == "acceptance"
+    assert states["security_review"]["on_exceed"] == "independent_review"
 
 
 @IMPL
@@ -1743,3 +1768,81 @@ def test_loop_skill_explains_the_wall_clock_limit():
         assert word in text, word
     flow = (SKILLS_DIR / "loop" / "flow.toml").read_text(encoding="utf-8")
     assert "deadline:" in flow
+
+
+@IMPL
+@pytest.mark.parametrize(
+    "tail, before",
+    [
+        (["skip"], "security_check"),
+        (["run", "not_fixed"], "security_review"),
+    ],
+)
+def test_impl_independent_review_comes_before_acceptance(flow, tail, before):
+    out = walk_impl(flow, ["pass", "not_fixed", "not_fixed", *tail, "not_fixed"])
+    i = out.index("independent_review")
+    assert out[i - 1 : i + 2] == [before, "independent_review", "acceptance"]
+
+
+@IMPL
+def test_impl_independent_review_is_skipped_in_loop_mode(flow):
+    out = walk_impl(flow, ["pass", "not_fixed", "not_fixed", "skip", "skip"])
+    i = out.index("independent_review")
+    assert out[i + 1] == "acceptance" and out[-1] == "done"
+
+
+@IMPL
+def test_impl_independent_review_fix_verifies_again_and_runs_once(flow):
+    out = walk_impl(
+        flow,
+        [
+            "pass", "not_fixed", "not_fixed", "skip", "fixed",
+            "pass", "not_fixed", "not_fixed", "skip",
+        ],
+    )  # fmt: skip
+    i = out.index("independent_review")
+    assert out[i + 1] == "verify"
+    assert out.count("independent_review") == 1 and out[-1] == "done"
+
+
+def prompt_of(skill: str, state: str) -> str:
+    return " ".join(flow_states(flow_path(skill))[state]["prompt"].split())
+
+
+REVIEW_POINTS = (
+    "correctness, safety, missing tests",
+    (
+        "compatibility (existing configuration, backlog items, CLI arguments and "
+        "output must still work)"
+    ),
+    "reach (other callers, tests and documents that the change touches)",
+    (
+        "whether each acceptance condition is met by the actual behavior (not by a "
+        "comment or a description)"
+    ),
+    (
+        "Only when the change touches configuration or CLI output, also performance, "
+        "token use and clarity of messages"
+    ),
+    "treat every code comment as a claim, not as a fact",
+    "`file:line: finding`",
+    "`no findings`",
+    "deskil solo diff",
+    "nothing else of the item",
+    "Do not give it the decision, the background",
+)
+
+
+@IMPL
+@pytest.mark.parametrize("point", REVIEW_POINTS)
+def test_impl_and_loop_give_the_reviewer_the_same_instructions(point):
+    assert point in prompt_of("loop", "review")
+    assert point in prompt_of("impl", "independent_review")
+
+
+@IMPL
+def test_impl_independent_review_prompt():
+    prompt = prompt_of("impl", "independent_review")
+    assert "{{arg.mode}}" in prompt and "In `loop` mode choose `skip` at once" in prompt
+    assert "Give it only two things: the diff and the acceptance criteria" in prompt
+    assert "rejected/<ID>.md" in prompt

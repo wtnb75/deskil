@@ -500,7 +500,7 @@ deskil solo commit --message-file F [--follow-up]  # everything on the item bran
 deskil solo pr <ID> --title-file F --body-file F   # push the item branch and open its pull request (never merges)
 deskil solo security-signals [--mode loop]   # signals for impl's security review; the last line is run or skip
 deskil solo review-signals [--run ID]   # does the loop run an independent review? the last line is run or skip
-deskil solo diff                     # the whole change of the checked-out branch against origin's default branch
+deskil solo diff                     # the whole change of the checked-out branch against origin's default branch (untracked files too; ignored files and the backlog not)
 deskil solo push                     # push the checked-out solo/<ID> branch (checks the name, never forces)
 deskil solo prs <ID> [--close N]     # the open implementation pull requests of an item; close one of them
 deskil solo adopt-run <RUN_ID>       # move a flow run started before .solo/config.toml existed (solo:init) into the solo state directory
@@ -551,6 +551,10 @@ The file is shared: when two sessions run the mod at once, the one that wrote la
 between checks (it never reads another session's cost).
 In opencode (nobody sets `CLAUDE_CODE_SESSION_ID` and the shell sets `OPENCODE_SESSION_ID`) the loop reads the cost from `opencode.db`
 and the usage limit from `/api/experimental/usage/limits` instead (see [solo loop in opencode](#solo-loop-in-opencode)).
+
+An `impl` run on its own (not under the loop) always has an independent review by a subagent that did not write the change:
+it comes after the security review and before the acceptance check, gets only the diff and the acceptance criteria, and runs
+once per run. In `loop` mode `impl` skips it, and the loop's own conditional review below takes its place.
 
 Between the implementation and the merge, the loop can run an independent review by a subagent that did not write the change
 (the author's own review in `impl` stays). It runs when `deskil solo security-signals` says `run` for the change, or when the change

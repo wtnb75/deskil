@@ -254,7 +254,7 @@ goto = "security_review"
 [[states.security_check.choices]]
 label = "skip"
 when = "The last line is `skip: ...` (the reason is noted in one line)"
-goto = "acceptance"
+goto = "independent_review"
 
 [states.security_review]
 prompt = """Review the part you changed for security (if a `security-review` skill is available, use it): command and shell execution,
@@ -271,7 +271,7 @@ Fix the adopted ones once. Write each rejected finding in `rejected/<ID>.md` in 
 the review step (append to it if it exists; in the language of the config's `docs.language`). If you rejected nothing, do not create
 the file. Choose `fixed` if you changed anything (the tests must run again)."""
 max_visits = 2
-on_exceed = "acceptance"
+on_exceed = "independent_review"
 
 [[states.security_review.choices]]
 label = "fixed"
@@ -281,6 +281,41 @@ goto = "verify"
 [[states.security_review.choices]]
 label = "not_fixed"
 when = "Nothing was changed (no findings, or all were rejected)"
+goto = "independent_review"
+
+[states.independent_review]
+prompt = """Mode: {{arg.mode}}. In `loop` mode choose `skip` at once: the loop runs its own independent review after this flow.
+In `interactive` mode review the change with a reviewer that did not write it: start a new subagent with the `Agent` tool (in opencode, the `subagent` tool),
+using a general-purpose agent (`general` in opencode). Give it only two things: the diff and the acceptance criteria. The diff is the output of `deskil solo diff`
+(the subagent runs it itself; it is the whole change against origin's default branch, without the backlog). The acceptance criteria are the `## Acceptance`
+section of `deskil solo show <ID>`: paste that section into the prompt, and nothing else of the item. Do not give it the decision, the
+background, your own report or this conversation.
+Ask it to review the diff for: correctness, safety, missing tests, compatibility (existing configuration, backlog items, CLI arguments and
+output must still work), reach (other callers, tests and documents that the change touches), and whether each acceptance condition is met by
+the actual behavior (not by a comment or a description). Only when the change touches configuration or CLI output, also performance, token use
+and clarity of messages. It must treat every code comment as a claim, not as a fact. It reports findings as `file:line: finding`, one per line,
+or the single line `no findings`. It changes nothing.
+If the subagent cannot be started or gives no usable answer, say so in your reply and choose `not_fixed`.
+Decide on each finding: adopt it only if it is a real problem, inside the scope of this item, and you can state a concrete failure.
+Fix the adopted ones once (do not run this review again). Write each rejected finding in `rejected/<ID>.md` in the backlog directory, the same
+file and format as in the review step (append to it if it exists; in the language of the config's `docs.language`). If you rejected nothing,
+do not create the file. Choose `fixed` if you changed anything (the tests must run again)."""
+max_visits = 1
+on_exceed = "acceptance"
+
+[[states.independent_review.choices]]
+label = "fixed"
+when = "At least one change was made"
+goto = "verify"
+
+[[states.independent_review.choices]]
+label = "not_fixed"
+when = "Nothing was changed (no findings, all were rejected, or the review could not be done)"
+goto = "acceptance"
+
+[[states.independent_review.choices]]
+label = "skip"
+when = "The mode is `loop`"
 goto = "acceptance"
 
 [states.acceptance]
