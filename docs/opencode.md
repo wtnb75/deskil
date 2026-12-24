@@ -193,7 +193,9 @@ B-199 の実装後の状態である。RPC と TUI パートは公式ドキュ�
 - TUI パートは `context.client.rpc(FlowProgress)` で呼び、`context.data.session.family` から現在のセッションと子セッションの ID を集める。
   - `sidebar.content` に、現在のセッションと子セッションの flow run を常時表示する（run の定義名・現在の状態・status、無ければ `no runs`）。loop は loop スキルの flow run なので同じ一覧に出る。loop の run レコード（`deskil solo loop`）は別に表示しない。
   - `/deskil-panel` の slash コマンドで `session.panel` を開く（名前は `deskil.panel`）。パネルは同じ一覧を広い幅で、run_id も含めて表示する。他の名前のパネルには描画しない。
-- `package.json` の peer 依存は `@opentui/core`、`@opentui/solid`、`solid-js`。TUI パートは `@opentui/solid/jsx-runtime` を動的 import できれば `box`/`text` で描き、できなければ文字列を返す（Node のテストは文字列の経路）。
+- `package.json` の peer 依存は `@opentui/core`、`@opentui/solid`、`solid-js`。TUI パートは `tui/index.tsx` で、Solid の JSX として書く（opencode が変換して読み込む）。文字色は `context.theme` の色（本文は `text.base`、見出しと空の表示は `text.muted`、エラーは `text.feedback.error.base`）を使う。
+- RPC は、セッションのロケーション（`context.data.session.get(sessionID)?.location`、なければ `context.location`）を第 2 引数 `{ location }` で渡して呼ぶ。ロケーションを省くとサーバーの既定ロケーションで実行され、別のプロジェクトの cwd で `deskil flow progress` が動いて空の `runs` になる（B-203）。
+- スロットの表示は store を読む Solid のリアクティブな子要素で描き、`refresh` の結果がサイドバーとパネルに反映されるようにする（B-203）。
 - 利用枠の保存と表示は B-197 で扱い、この項目では扱わない。
 
 ## レビュー系スキル（opencode-power-pack）

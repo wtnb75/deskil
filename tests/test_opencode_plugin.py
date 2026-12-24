@@ -175,7 +175,7 @@ def test_package_exports_tui_and_rpc():
     pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     exports = pkg["exports"]
     assert exports["./server"] == "./server/index.mjs"
-    assert exports["./tui"] == "./tui/index.mjs"
+    assert exports["./tui"] == "./tui/index.tsx"
     assert exports["./rpc"] == "./rpc/index.mjs"
     assert (ROOT / exports["./tui"]).is_file()
     assert (ROOT / exports["./rpc"]).is_file()
@@ -275,21 +275,82 @@ console.log(JSON.stringify({
     ]
 
 
-def test_tui_registers_sidebar_panel_and_slash_command():
+def test_opencode_package_exposes_tui_tsx():
+    package = json.loads((ROOT / "package.json").read_text())
+    assert package["exports"]["./tui"] == "./tui/index.tsx"
+    assert "tui" in package["files"]
+    assert (ROOT / "tui" / "index.tsx").is_file()
+
+
+def test_tui_registers_sidebar_panel_and_slash_command(tmp_path):
+    package_dir = tmp_path / "node_modules" / "@opentui" / "solid"
+    package_dir.mkdir(parents=True)
+    (package_dir / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "@opentui/solid",
+                "type": "module",
+                "exports": {
+                    "./jsx-runtime": "./jsx-runtime.js",
+                    "./jsx-dev-runtime": "./jsx-dev-runtime.js",
+                },
+            }
+        )
+    )
+    (package_dir / "jsx-runtime.js").write_text(
+        "export const jsx = (type, props) => ({ type, props });\n"
+        "export const jsxs = jsx;\n"
+        "export const Fragment = 'Fragment';\n"
+    )
+    (package_dir / "jsx-dev-runtime.js").write_text(
+        "export const jsxDEV = (type, props) => ({ type, props });\n"
+        "export const Fragment = 'Fragment';\n"
+    )
+    built = tmp_path / "tui.mjs"
+    built_result = subprocess.run(
+        [
+            "bun",
+            "build",
+            str(ROOT / "tui" / "index.tsx"),
+            "--outfile",
+            str(built),
+            "--external",
+            "@opentui/solid/jsx-runtime",
+            "--external",
+            "@opentui/solid/jsx-dev-runtime",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert built_result.returncode == 0, built_result.stderr
+
     script = r"""
-import plugin from './tui/index.mjs';
-const slots = [];
+import plugin from './tui.mjs';
+
+const sidebarSlots = [];
+const panelSlots = [];
 const layers = [];
 const opened = [];
 const calls = [];
+const theme = {
+  text: { base: '#base', muted: '#muted', feedback: { error: { base: '#error' } } },
+};
+const sessions = {
+  'ses-parent': { location: { directory: '/workspace/project' } },
+};
+const families = { 'ses-parent': ['ses-child'] };
 const ctx = {
-  location: { directory: process.env.FAKE_PLUGIN_CWD },
+  location: { directory: '/fallback/project' },
   app: { version: 'test', channel: 'test' },
+  theme,
   client: {
     rpc(definition) {
       return {
-        async progress(input) {
-          calls.push({ id: definition.id, input });
+        async progress(input, options) {
+          calls.push({ id: definition.id, input, options: options ?? null });
+          if (input.sessionIDs.includes('ses-fail')) throw new Error('progress failed');
           const all = [
             { run_id: 'r1', name: 'impl', current: 'review', status: 'running' },
             { run_id: 'r2', name: 'idea', current: 'plan', status: 'ended' },
@@ -301,11 +362,15 @@ const ctx = {
   },
   data: {
     session: {
-      family(id) { return id === 'ses-parent' ? ['ses-child'] : []; },
+      get(id) { return sessions[id]; },
+      family(id) { return families[id] ?? []; },
     },
   },
   ui: {
-    slot(claim) { slots.push(claim); return () => {}; },
+    slot(claim) {
+      (claim.append === 'sidebar.content' ? sidebarSlots : panelSlots).push(claim);
+      return () => {};
+    },
     panel: { open(name) { opened.push(name); return true; } },
   },
   keymap: { layer(factory) { layers.push(factory()); } },
@@ -316,44 +381,117 @@ const ctx = {
     },
   },
 };
+
+function flatten(node) {
+  if (node == null || node === false || node === true) return [];
+  if (Array.isArray(node)) return node.flatMap(flatten);
+  if (typeof node === 'function') return flatten(node());
+  if (typeof node === 'string' || typeof node === 'number') return [{ text: String(node), fg: null }];
+  if (node.type === 'box') return flatten(node.props.children);
+  if (node.type === 'text') {
+    const children = node.props.children;
+    const value = typeof children === 'function' ? children() : children;
+    return [{ text: flatten(value).map((part) => part.text).join(''), fg: node.props.fg }];
+  }
+  return [];
+}
+
 const cleanup = await plugin.setup(ctx);
-const sidebar = slots.find((s) => s.append === 'sidebar.content');
-const panel = slots.find((s) => s.append === 'session.panel');
+const sidebar = sidebarSlots[0];
+const panel = panelSlots[0];
 if (!sidebar || !panel) throw new Error('slots were not registered');
-const first = String(await sidebar.render({ sessionID: 'ses-parent' }));
+
+const first = sidebar.render({ sessionID: 'ses-parent' });
+const beforeRefresh = flatten(first);
 await new Promise((resolve) => setTimeout(resolve, 20));
-const second = String(await sidebar.render({ sessionID: 'ses-parent' }));
-const panelText = String(await panel.render({
+const afterRefresh = flatten(first);
+
+const panelElement = panel.render({
   name: 'deskil.panel',
   sessionID: 'ses-parent',
   width: 80,
   presentation: 'panel',
   focused: true,
-}));
+});
+const panelText = flatten(panelElement);
 const other = panel.render({ name: 'other.panel', sessionID: 'ses-parent' });
+
+const fallbackElement = sidebar.render({ sessionID: 'ses-other' });
+await new Promise((resolve) => setTimeout(resolve, 20));
+const fallbackText = flatten(fallbackElement);
+
+const errorElement = sidebar.render({ sessionID: 'ses-fail' });
+await new Promise((resolve) => setTimeout(resolve, 20));
+const errorText = flatten(errorElement);
+
 const cmd = layers.flatMap((layer) => layer.commands ?? []).find((c) => c.slash?.name === 'deskil-panel');
 if (!cmd) throw new Error('slash command was not registered');
 await cmd.run();
 if (typeof cleanup === 'function') await cleanup();
 console.log(JSON.stringify({
-  sides: slots.map((s) => s.append),
+  sides: sidebarSlots.map((s) => s.append).concat(panelSlots.map((s) => s.append)),
   slash: cmd.slash.name,
   opened,
   calls,
-  first,
-  second,
+  beforeRefresh,
+  afterRefresh,
   panelText,
+  fallbackText,
+  errorText,
   other: other ?? null,
 }));
 """
-    got = run_node(script, env={"FAKE_PLUGIN_CWD": str(ROOT)})
+    harness = tmp_path / "harness.mjs"
+    harness.write_text(script)
+    result = subprocess.run(
+        ["bun", str(harness)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    got = json.loads(result.stdout)
+
     assert got["sides"] == ["sidebar.content", "session.panel"]
     assert got["slash"] == "deskil-panel"
     assert got["opened"] == ["deskil.panel"]
-    assert got["calls"][0] == {
-        "id": "deskil.progress",
-        "input": {"sessionIDs": ["ses-parent", "ses-child"]},
-    }
-    assert "impl" in got["second"] and "review" in got["second"]
-    assert "idea" in got["panelText"] and "plan" in got["panelText"]
     assert got["other"] is None
+
+    assert got["calls"] == [
+        {
+            "id": "deskil.progress",
+            "input": {"sessionIDs": ["ses-parent", "ses-child"]},
+            "options": {"location": {"directory": "/workspace/project"}},
+        },
+        {
+            "id": "deskil.progress",
+            "input": {"sessionIDs": ["ses-other"]},
+            "options": {"location": {"directory": "/fallback/project"}},
+        },
+        {
+            "id": "deskil.progress",
+            "input": {"sessionIDs": ["ses-fail"]},
+            "options": {"location": {"directory": "/fallback/project"}},
+        },
+    ]
+
+    assert got["beforeRefresh"] == [
+        {"text": "Flow runs", "fg": "#muted"},
+        {"text": "no runs", "fg": "#muted"},
+    ]
+    assert got["afterRefresh"] == [
+        {"text": "Flow runs", "fg": "#muted"},
+        {"text": "impl  review (running)", "fg": "#base"},
+        {"text": "idea  plan (ended)", "fg": "#base"},
+    ]
+    assert got["panelText"] == [
+        {"text": "Flow runs", "fg": "#muted"},
+        {"text": "impl  review (running)  r1", "fg": "#base"},
+        {"text": "idea  plan (ended)  r2", "fg": "#base"},
+    ]
+    assert got["fallbackText"][1] == {"text": "impl  review (running)", "fg": "#base"}
+    assert got["errorText"] == [
+        {"text": "Flow runs", "fg": "#muted"},
+        {"text": "error: progress failed", "fg": "#error"},
+    ]

@@ -111,7 +111,9 @@ flow run, so it appears in the same list; the loop's own run record is not shown
 - The server part registers the `deskil.progress` RPC. It runs `deskil flow progress --session <id> --json`
   for each session ID and merges the results, deduplicated by `run_id`.
 - Rendering uses OpenTUI, so the package lists `@opentui/core`, `@opentui/solid` and `solid-js` as peer
-  dependencies.
+  dependencies. The TUI part is `tui/index.tsx`, written as Solid JSX; it calls the RPC with the session's
+  location and colors the text with the active theme, so added runs and state changes appear without a
+  restart.
 - Saving and showing the usage limits is separate (B-197).
 
 ## The `deskil` command
