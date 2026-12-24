@@ -132,18 +132,13 @@ def test_readme_documents_publish_and_all_skills():
     assert "Only `init` exists so far" not in readme
 
 
-def test_readme_documents_loop():
+def test_readme_introduces_loop_and_links_to_wiki():
+    # The details of the loop live in the wiki; the README keeps the entrance.
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for needle in (
         "`loop`",
-        "deskil solo statusline",
-        "deskil solo merge",
-        "deskil solo loop",
-        "ci_timeout",
-        "ci_appear_timeout",
-        "allow_workflow_changes",
-        "self-reported",
         "branch protection",
+        "/wiki/Usage-Solo-Loop",
     ):
         assert needle in readme, needle
 
@@ -183,18 +178,9 @@ def test_init_ignores_flow_run_state_too():
     assert ".flow/" in text and ".solo/cache/" in text
 
 
-def test_readme_documents_wiki():
+def test_readme_introduces_wiki_skill():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for needle in (
-        "deskil solo wiki",
-        "solo:managed",
-        "update_wiki",
-        "[wiki]",
-        "Pro, Team or Enterprise",
-        "first page",
-        "wiki:Page-Name",
-        "`wiki`",
-    ):
+    for needle in ("`wiki`", "/wiki/Usage-Solo-Wiki"):
         assert needle in readme, needle
 
 
