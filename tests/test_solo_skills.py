@@ -23,6 +23,7 @@ SKILLS = [
     "wiki",
     "full-review",
     "design-review",
+    "verify",
 ]
 PRESENT = [s for s in SKILLS if (SKILLS_DIR / s).is_dir()]
 ALLOWED_TOOLS = "Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)"
@@ -113,7 +114,8 @@ def test_backlog_skills_leave_changes_uncommitted_and_point_to_publish(skill):
 
 
 @pytest.mark.parametrize(
-    "skill", [s for s in PRESENT if s in ("refine", "idea", "prio", "triage", "impl")]
+    "skill",
+    [s for s in PRESENT if s in ("refine", "idea", "prio", "triage", "impl", "verify")],
 )
 def test_skills_say_publish_merges(skill):
     text = " ".join(flow_path(skill).read_text(encoding="utf-8").split())
@@ -1683,6 +1685,7 @@ APPROVAL_GATES = {
     "solo:design-review": ["confirm_principles", "confirm"],
     "solo:prio": ["confirm"],
     "solo:triage": ["confirm"],
+    "solo:verify": ["confirm", "confirm_auto", "guide", "confirm_failed"],
     "solo:refine": ["options"],
     "solo:init": ["propose_config", "confirm_counts", "cleanup"],
     "solo:wiki": ["propose_first", "show_diff"],
@@ -1754,6 +1757,89 @@ def test_loop_review_step_names_both_subagent_tools():
     ]["prompt"]
     assert "`Agent` tool" in prompt and "`subagent` tool" in prompt
     assert "`general`" in prompt
+
+
+# --- verify --------------------------------------------------------------------
+
+VERIFY = pytest.mark.skipif("verify" not in PRESENT, reason="verify is not written yet")
+
+
+@VERIFY
+def test_verify_happy_path(tmp_path):
+    results = ["found", "approved", "some", "group"]
+    results += ["answered", "continue", "none", "ok"]
+    assert path_of("verify", results, tmp_path) == [
+        "load",
+        "triage",
+        "confirm",
+        "auto",
+        "confirm_auto",
+        "record_auto",
+        "next_group",
+        "guide",
+        "record",
+        "next_group",
+        "lint",
+        "report",
+    ]
+
+
+@VERIFY
+def test_verify_failure_files_after_approval_and_can_stop(tmp_path):
+    results = ["found", "approved", "nothing", "group", "failed", "stop", "ok"]
+    assert path_of("verify", results, tmp_path) == [
+        "load",
+        "triage",
+        "confirm",
+        "auto",
+        "next_group",
+        "guide",
+        "confirm_failed",
+        "record",
+        "lint",
+        "report",
+    ]
+
+
+@VERIFY
+def test_verify_ends_without_changes(tmp_path):
+    assert path_of("verify", ["none"], tmp_path) == ["load", "report_none"]
+    out = path_of("verify", ["found", "revise", "revise", "revise"], tmp_path)
+    assert out[-1] == "report_unchanged" and "auto" not in out
+
+
+@VERIFY
+def test_verify_lint_failures_end_in_report_fail(tmp_path):
+    results = ["found", "approved", "nothing", "none", "errors", "errors", "errors"]
+    assert path_of("verify", results, tmp_path)[-1] == "report_fail"
+
+
+@VERIFY
+def test_verify_prompts_cover_the_edge_cases():
+    text = " ".join(flow_path("verify").read_text(encoding="utf-8").split())
+    for needle in (
+        "`archive/`",
+        "never add a second section",
+        "waiting for a fix",
+        "not answered",
+        "the number that `deskil solo pending` printed",
+        "## Verification log",
+        "## 確認記録",
+        "fake",
+    ):
+        assert needle in text, needle
+
+
+def test_verification_log_does_not_change_the_criteria():
+    import solo_items
+
+    body = (
+        '+++\ntitle = "t"\nstatus = "done"\n+++\n## Acceptance\n- [ ] (manual) a\n'
+    )
+    log = "\n## 確認記録\n- 2026-01-01 #1 あとで: x → y\n"
+    for text in (body, body + log):
+        item = solo_items.parse_item(Path("B-001.md"), text)
+        assert [c.index for c in solo_items.criteria(item)] == [1]
 
 
 @LOOP
