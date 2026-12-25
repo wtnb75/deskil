@@ -20,8 +20,9 @@ const LOOP_DENY = [
   { action: 'shell', resource: 'gh *', effect: 'deny' },
   { action: 'shell', resource: 'git *push*', effect: 'deny' },
 ];
-// Workers can neither ask the user nor delegate.
+// Workers can neither ask the user nor delegate, and only the loop itself merges.
 const WORKER_DENY = [
+  { action: 'shell', resource: 'deskil solo merge*', effect: 'deny' },
   { action: 'question', resource: '*', effect: 'deny' },
   { action: 'subagent', resource: '*', effect: 'deny' },
 ];

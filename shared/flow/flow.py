@@ -1590,8 +1590,10 @@ def render_step(
             f"Delegate: hand this step to the subagent `{st.delegate}` "
             f"(Agent tool: subagent_type = {st.delegate}; `subagent` tool: agent = {st.delegate}). "
             "Give it this whole step text. "
-            "It does the work, runs the command shown below, "
-            "and returns that command's output to you. Continue from that output."
+            "It does the work, runs the command shown below once, "
+            "and returns that command's output to you without acting on it: that output is the next step, "
+            "which only you, the caller, continue from. "
+            "If you are that subagent, run the command once, report its output and stop."
         )
 
     if st.gate:
@@ -2166,6 +2168,22 @@ def next_step(
         return _next_step_locked(run_id, label, state_dir, cmd, force, approval)
 
 
+def _left_delegated_state(run: Run, defn: Definition, session: str, kind: str) -> bool:
+    """Whether `session` is a subagent that already ran `next` for a delegated state.
+
+    Only opencode gives a subagent a session id of its own (Claude Code subagents
+    share the caller's), and the session that started the run is the caller.
+    """
+    if kind != "opencode" or session == run.session_id:
+        return False
+    return any(
+        entry.get("session_id") == session
+        and entry["state"] in defn.states
+        and defn.states[entry["state"]].delegate
+        for entry in run.history
+    )
+
+
 def _next_step_locked(
     run_id: str,
     label: str | None,
@@ -2190,6 +2208,12 @@ def _next_step_locked(
     if run.current not in defn.states:
         raise FlowError(
             f"current state '{run.current}' no longer exists in the definition"
+        )
+    if not force and _left_delegated_state(run, defn, current_session, current_kind):
+        raise FlowError(
+            "this session already reported a delegated step of this run. A subagent runs `next` once: "
+            "do not run anything else for this run, report the output you already have and stop. "
+            "Only the caller continues"
         )
 
     # Check the result first, so a wrong label is reported before a missing approval.
@@ -3652,7 +3676,9 @@ def _build_parser(prog: str = "flow") -> argparse.ArgumentParser:
         help="the user's answer; required to leave a gate step, recorded in the run",
     )
     p.add_argument(
-        "--force", action="store_true", help="continue even if the definition changed"
+        "--force",
+        action="store_true",
+        help="continue even if the definition changed or a subagent session is refused",
     )
 
     p = sub.add_parser("status", parents=[common], help="show where a run is")

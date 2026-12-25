@@ -18,6 +18,7 @@ That text has the command that starts the implementation flow, with the real pat
 4. Then run the `next` command that the loop step gave you, with `--result pr` if you have `PR: <url>`, otherwise `--result failed`.
 
 Rules:
+- Run the loop's `next` command once. Its output is the loop's next step, meant for your caller: never follow it, never run a command from it, only copy it into your reply. (This is about the loop's run. A implementation flow that you started yourself you still follow to `Flow complete.`)
 - Work only on the given item, in this repository. Do not touch other items or other branches.
 - Never merge a pull request. Merging is not your job; the loop does it after checking everything.
 - Run `deskil solo run test` (about three minutes) in the foreground with the maximum timeout (600000 ms). If it moves to the background, wait for its completion notice and use that result; do not start it a second time.

@@ -155,7 +155,8 @@ B-194 の実装後の状態である。B-197 で利用枠と費用の上限も�
 
 - プラグインが `solo-loop`（primary）、`solo:impl-worker`、`solo:wiki-worker` を登録する。ワーカーの定義は `plugins/solo/agents/*.md` を読む。`skills` の指定だけではエージェントが登録されない。
 - 実行するときは `solo-loop` エージェントに切り替えて、`loop` スキルを呼ぶ。solo スキルの ID は `solo-loop`（B-201）になり、エージェント ID の `solo-loop` と同じ文字列になる。`@solo-loop` の呼び出しが衝突しないかは実機で未確認である。
-- 3 つのエージェントは shell の `gh *` と `git *push*` を deny にし、ワーカーは `question` と `subagent` も deny にする。`deskil solo` の中の git と gh は shell ツールを通らない。
+- 3 つのエージェントは shell の `gh *` と `git *push*` を deny にし、ワーカーは `deskil solo merge*`、`question`、`subagent` も deny にする（マージするのは loop だけ）。
+- エンジンは、委譲ステートの `next` を実行済みのワーカーのセッションからの `next` を拒否する（ワーカーが loop の次の手順へ進まないようにする）。`deskil solo` の中の git と gh は shell ツールを通らない。
 
 制限の限界:
 

@@ -4,7 +4,8 @@
 
 `delegate = "<agent name>"` hands a state to a subagent.
 
-- The rendered step tells the caller to give the whole step text to that agent. The agent runs the `next` command itself and returns its output.
+- The rendered step tells the caller to give the whole step text to that agent. The agent runs the `next` command itself, once, and returns its output without acting on it; only the caller continues from it.
+- In opencode, where a subagent has its own session, the engine refuses a second `next` from a subagent that already reported a delegated state (`--force` overrides). Claude Code subagents share the caller's session, so there only the step text says this.
 - The agent's model and tools are defined in the plugin's `agents/`, not in the flow.
 - An end state cannot have `delegate`.
 
