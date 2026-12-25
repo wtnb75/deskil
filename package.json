@@ -15,6 +15,9 @@
     "server",
     "rpc",
     "tui",
+    "shared/panel",
+    "plugins/deskil-panel/hooks/view.ts",
+    "plugins/deskil-panel/types/index.d.ts",
     "plugins/deskil/skills",
     "plugins/solo/skills",
     "plugins/solo/agents"

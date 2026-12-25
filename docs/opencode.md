@@ -192,8 +192,11 @@ B-199 の実装後の状態である。RPC と TUI パートは公式ドキュ�
 - server パートが `ctx.rpc.register` で `deskil.progress` を登録し、受け取ったセッション ID ごとに `deskil flow progress --session <id> --json` を実行して、`run_id` で重複を除いてまとめる。セッション ID は `[A-Za-z0-9_-]+` だけを CLI に渡す。`deskil` の実行が失敗したときはエラーにする。
 - TUI パートは `context.client.rpc(FlowProgress)` で呼び、`context.data.session.family` から現在のセッションと子セッションの ID を集める。
   - `sidebar.content` に、現在のセッションと子セッションの flow run を常時表示する（run の定義名・現在の状態・status、無ければ `no runs`）。loop は loop スキルの flow run なので同じ一覧に出る。loop の run レコード（`deskil solo loop`）は別に表示しない。
-  - `/deskil-panel` の slash コマンドで `session.panel` を開く（名前は `deskil.panel`）。パネルは同じ一覧を広い幅で、run_id も含めて表示する。他の名前のパネルには描画しない。
-- `package.json` の peer 依存は `@opentui/core`、`@opentui/solid`、`solid-js`。TUI パートは `tui/index.tsx` で、Solid の JSX として書く（opencode が変換して読み込む）。文字色は `context.theme` の色（本文は `text.base`、見出しと空の表示は `text.muted`、エラーは `text.feedback.error.base`）を使う。
+  - `/deskil-panel` の slash コマンドで `session.panel` を開く（名前は `deskil.panel`）。他の名前のパネルには描画しない。
+  - パネルの内容は Claude Code の `deskil-panel` のペインと同じで、`plugins/deskil-panel/hooks/view.ts` の純粋なビュー模型 `paneRows` を `shared/panel/model.ts` 経由で使う。ヘッダー（定義名・status・経過時間）、定義の状態の注記、状態一覧（`✓` / `·` / `▶`、訪問回数、滞在時間、gate の `waiting for approval`）、現在地の下の遷移、group の折りたたみ、`other ends`、実行中が複数なら `also running` を描く。描画入力に高さ（`bodyRows` か `height`）があれば `paneRows` が現在地を中心に省略し、なければ全行を出す。エラーは RPC のメッセージを折り返し 1 行で出す（Claude Code のインストール・更新の案内文への言い換えはしない）。
+  - パネルの文字色は `tone` を `context.theme` の色に対応させる（`current` は accent、`gate` は warning、`done` は success、`skipped` と `note` は muted、ほかは `text.base`。その色がなければ `text.base` に落とす）。
+- 共有ビュー模型の入口は `shared/panel/model.ts` で、中身は `plugins/deskil-panel/hooks/view.ts` の再 export。Claude Code のプラグインは自分のフォルダーの外を import できないため実体はプラグイン側に置き、ほかのエージェントのアダプタは `shared/panel/model.ts` を読めば同じ表示内容を組み立てられる。
+- `package.json` の peer 依存は `@opentui/core`、`@opentui/solid`、`solid-js`。TUI パートは `tui/index.tsx` で、Solid の JSX として書く（opencode が変換して読み込む）。サイドバーの文字色は `context.theme` の色（本文は `text.base`、見出しと空の表示は `text.muted`、エラーは `text.feedback.error.base`）を使う。
 - RPC は、セッションのロケーション（`context.data.session.get(sessionID)?.location`、なければ `context.location`）を第 2 引数 `{ location }` で渡して呼ぶ。ロケーションを省くとサーバーの既定ロケーションで実行され、別のプロジェクトの cwd で `deskil flow progress` が動いて空の `runs` になる（B-203）。
 - スロットの表示は store を読む Solid のリアクティブな子要素で描き、`refresh` の結果がサイドバーとパネルに反映されるようにする（B-203）。
 - 利用枠の保存と表示は B-197 で扱い、この項目では扱わない。
