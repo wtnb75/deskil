@@ -23,6 +23,7 @@ const LOOP_DENY = [
 // Workers can neither ask the user nor delegate, and only the loop itself merges.
 const WORKER_DENY = [
   { action: 'shell', resource: 'deskil solo merge*', effect: 'deny' },
+  { action: 'shell', resource: 'deskil solo publish*', effect: 'deny' },
   { action: 'question', resource: '*', effect: 'deny' },
   { action: 'subagent', resource: '*', effect: 'deny' },
 ];
