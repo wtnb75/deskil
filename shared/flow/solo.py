@@ -85,6 +85,11 @@ COMMANDS["next-id"] = cmd_next_id
 
 
 def cmd_new(args: argparse.Namespace) -> int:
+    if "'" in args.title or "\n" in args.title or "\r" in args.title:
+        raise SoloError(
+            "title must not contain a single quote or a newline: "
+            "rephrase it without them"
+        )
     cfg = _config()
     deps = (
         solo_items.parse_depends_arg(args.depends, cfg.id_prefix)
@@ -915,7 +920,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "overwriting a file, and print the id. The body is a template in the "
             "language of docs.language; write it afterwards with Edit. "
             "--depends is checked like `lint` (missing item, cycle); on an error "
-            "no file is created."
+            "no file is created. --title must not contain a single quote or a newline."
         ),
     )
     p.add_argument("--title", required=True)

@@ -4,7 +4,7 @@ start = "survey"
 [notes]
 always = [
   "The rejected findings are the files `<ID>.md` in the `rejected` directory inside the backlog directory (one file per implemented item). They are not items: `deskil solo list` does not show them.",
-  "Items are created like idea does: with `deskil solo new --title \"<title>\"` (one call for each item; it prints the id and creates the file with `status = \"todo\"`, `priority = \"P2\"`, `created` today and a body template in the language of the config's `docs.language`), then the body is written with Edit.",
+  "Items are created like idea does: with `deskil solo new --title '<title>'` (keep the title in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; one call for each item; it prints the id and creates the file with `status = \"todo\"`, `priority = \"P2\"`, `created` today and a body template in the language of the config's `docs.language`), then the body is written with Edit.",
   "Never change or delete anything before the user has approved the proposal.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
   "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch (never run it yourself unless the user asks).",
@@ -48,7 +48,7 @@ when = "The user wants a different proposal"
 goto = "propose"
 
 [states.apply]
-prompt = """Create each approved item with `deskil solo new --title \"<title>\" --category <name>` (once per item; the category is one of security, performance, feature, bugfix, refactor or docs, or of the category names declared in `.solo/config.toml` when it declares them) and write its body with Edit. Then remove every processed file of the
+prompt = """Create each approved item with `deskil solo new --title '<title>' --category <name>` (keep the title in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; once per item; the category is one of security, performance, feature, bugfix, refactor or docs, or of the category names declared in `.solo/config.toml` when it declares them) and write its body with Edit. Then remove every processed file of the
 `rejected` directory with `deskil solo rejected remove <ID>...` (its history stays in git; it removes only files of that directory).
 Process a file only if every finding in it was either filed or judged invalid."""
 goto = "lint"

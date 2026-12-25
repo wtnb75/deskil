@@ -7,7 +7,7 @@ default = ""
 [notes]
 always = [
   "Paths given by the user: `{{arg.paths}}` (empty means the whole repository).",
-  "Items are created like idea does: with `deskil solo new --title \"<title>\"` (one call for each item; it prints the id and creates the file with `status = \"todo\"`, `priority = \"P2\"`, `created` today and a body template in the language of the config's `docs.language`; add `--priority P1|P3` for another priority). Never guess an id and never write the front matter by hand. Then the body is written with Edit.",
+  "Items are created like idea does: with `deskil solo new --title '<title>'` (keep the title in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; one call for each item; it prints the id and creates the file with `status = \"todo\"`, `priority = \"P2\"`, `created` today and a body template in the language of the config's `docs.language`; add `--priority P1|P3` for another priority). Never guess an id and never write the front matter by hand. Then the body is written with Edit.",
   "Review only: do not change source code, tests or other documents. The only files this skill writes are `docs/attack-surface.md`, the new backlog items and its own work files under `.solo/cache/`.",
   "Never create an item before the user has approved the list of candidates.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
@@ -135,7 +135,7 @@ when = "The user does not want any item created"
 goto = "report_none"
 
 [states.create]
-prompt = """For each approved candidate (at most 15 in total) run `deskil solo new --title "<title>"` (add `--priority P1|P3` when it is not P2, and always `--category <name>`: the category that fits the review point the problem was
+prompt = """For each approved candidate (at most 15 in total) run `deskil solo new --title '<title>'` (keep the title in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; add `--priority P1|P3` when it is not P2, and always `--category <name>`: the category that fits the review point the problem was
 found in, such as security, performance or refactor; the category names declared in `.solo/config.toml` when it declares them) and write the
 body of that file with Edit: the background (what is wrong, where, and why it matters), what to do, and what is still undecided.
 Do not write acceptance criteria: `refine` does that."""
