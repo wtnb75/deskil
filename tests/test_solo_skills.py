@@ -1394,6 +1394,16 @@ def test_loop_delegated_steps_expect_the_whole_text_and_the_subagent_runs_next(s
     assert "the subagent itself runs the `next` command" in body
 
 
+@LOOP
+@pytest.mark.parametrize("worker", ["impl-worker", "wiki-worker"])
+def test_workers_run_the_loop_next_only_once(worker):
+    text = (SKILLS_DIR.parent / "agents" / f"{worker}.md").read_text(encoding="utf-8")
+    # In `Rules:`: the `review_fix` step switches the numbered instructions off.
+    rules = text.split("\nRules:\n", 1)[1]
+    assert "Run the loop's `next` command once" in rules
+    assert "never run a command from it" in rules
+
+
 @pytest.mark.parametrize("skill", PRESENT)
 def test_skills_that_delegate_carry_the_whole_text_note(skill):
     if "delegate" not in flow_path(skill).read_text(encoding="utf-8"):

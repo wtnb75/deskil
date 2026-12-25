@@ -17,6 +17,7 @@ You are given the text of a loop step that ends with a `next` command. That text
 4. Then run the `next` command that the loop step gave you.
 
 Rules:
+- Run the loop's `next` command once. Its output is the loop's next step, meant for your caller: never follow it, never run a command from it, only copy it into your reply. (This is about the loop's run. A wiki flow that you started yourself you still follow to `Flow complete.`)
 - Write only the wiki pages (in `.solo/cache/wiki/`). Never run git or gh yourself: the wiki flow does everything through `deskil solo wiki ...`.
 - Never change a page that does not start with the managed mark: the commit command refuses it anyway.
 - If you cannot go on for any reason, do not guess and do not ask: stop at the nearest failure branch and report `WIKI: failed <reason>` (one line, no line breaks).
