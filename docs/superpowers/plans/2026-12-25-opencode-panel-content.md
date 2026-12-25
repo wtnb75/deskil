@@ -28,7 +28,9 @@
 
 ---
 
-### Task 1: 共有ビュー模型を `shared/panel/model.ts` に切り出す
+### Task 1: 共有ビュー模型を切り出す
+
+**実装時の変更（プラグイン検証の制約）:** Claude Code のプラグイン検証は、フックのコードがプラグインのフォルダーの外を import することを拒否し、symlink にも対応しない。そのため、純粋なビュー模型の実体は `plugins/deskil-panel/hooks/view.ts` に置き、`plugins/deskil-panel/hooks/model.ts` は `./view` を re-export、`shared/panel/model.ts` は `../../plugins/deskil-panel/hooks/view` を re-export する入口にした。`plugins/deskil-panel/types/index.d.ts` は自己完結のまま `RowTone` を足した。以下の Step の配置はこの形に読み替える。
 
 **Files:**
 - Create: `shared/panel/model.ts`

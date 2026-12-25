@@ -279,6 +279,7 @@ def test_opencode_package_exposes_tui_tsx():
     package = json.loads((ROOT / "package.json").read_text())
     assert package["exports"]["./tui"] == "./tui/index.tsx"
     assert "tui" in package["files"]
+    assert "shared/panel" in package["files"]
     assert (ROOT / "tui" / "index.tsx").is_file()
 
 
@@ -335,7 +336,16 @@ const layers = [];
 const opened = [];
 const calls = [];
 const theme = {
-  text: { base: '#base', muted: '#muted', feedback: { error: { base: '#error' } } },
+  text: {
+    base: '#base',
+    muted: '#muted',
+    accent: { base: '#accent' },
+    feedback: {
+      error: { base: '#error' },
+      warning: { base: '#warning' },
+      success: { base: '#success' },
+    },
+  },
 };
 const sessions = {
   'ses-parent': { location: { directory: '/workspace/project' } },
@@ -351,9 +361,41 @@ const ctx = {
         async progress(input, options) {
           calls.push({ id: definition.id, input, options: options ?? null });
           if (input.sessionIDs.includes('ses-fail')) throw new Error('progress failed');
+          const states = [
+            { id: 'plan', group: null, visits: 1, spent: 60, max_visits: null, gate: false, end: false, next: [] },
+            {
+              id: 'review',
+              group: null,
+              visits: 1,
+              spent: null,
+              max_visits: null,
+              gate: true,
+              end: false,
+              next: [
+                { label: 'pass', goto: 'done' },
+                { label: 'fail', goto: 'plan' },
+              ],
+            },
+            { id: 'done', group: null, visits: 0, spent: null, max_visits: null, gate: false, end: true, next: [] },
+          ];
+          const run = (run_id, name, status, current, runStates) => ({
+            run_id,
+            definition: `/x/${name}/flow.toml`,
+            name,
+            status,
+            started_at: null,
+            updated_at: '2026-12-24T00:00:00.000Z',
+            current,
+            current_since: null,
+            definition_state: 'ok',
+            states: runStates,
+          });
           const all = [
-            { run_id: 'r1', name: 'impl', current: 'review', status: 'running' },
-            { run_id: 'r2', name: 'idea', current: 'plan', status: 'ended' },
+            run('r1', 'impl', 'running', 'review', states),
+            run('r2', 'idea', 'ended', 'plan', []),
+            run('r3', 'wiki', 'running', 'check', [
+              { id: 'check', group: null, visits: 0, spent: null, max_visits: null, gate: false, end: false, next: [] },
+            ]),
           ];
           return { schema: 1, runs: input.sessionIDs.includes('ses-child') ? all : all.slice(0, 1) };
         },
@@ -410,6 +452,7 @@ const panelElement = panel.render({
   name: 'deskil.panel',
   sessionID: 'ses-parent',
   width: 80,
+  bodyRows: 20,
   presentation: 'panel',
   focused: true,
 });
@@ -423,6 +466,13 @@ const fallbackText = flatten(fallbackElement);
 const errorElement = sidebar.render({ sessionID: 'ses-fail' });
 await new Promise((resolve) => setTimeout(resolve, 20));
 const errorText = flatten(errorElement);
+const errorPanelElement = panel.render({
+  name: 'deskil.panel',
+  sessionID: 'ses-fail',
+  bodyRows: 20,
+});
+await new Promise((resolve) => setTimeout(resolve, 20));
+const errorPanelText = flatten(errorPanelElement);
 
 const cmd = layers.flatMap((layer) => layer.commands ?? []).find((c) => c.slash?.name === 'deskil-panel');
 if (!cmd) throw new Error('slash command was not registered');
@@ -438,6 +488,7 @@ console.log(JSON.stringify({
   panelText,
   fallbackText,
   errorText,
+  errorPanelText,
   other: other ?? null,
 }));
 """
@@ -484,14 +535,22 @@ console.log(JSON.stringify({
         {"text": "Flow runs", "fg": "#muted"},
         {"text": "impl  review (running)", "fg": "#base"},
         {"text": "idea  plan (ended)", "fg": "#base"},
+        {"text": "wiki  check (running)", "fg": "#base"},
     ]
     assert got["panelText"] == [
-        {"text": "Flow runs", "fg": "#muted"},
-        {"text": "impl  review (running)  r1", "fg": "#base"},
-        {"text": "idea  plan (ended)  r2", "fg": "#base"},
+        {"text": "impl  running", "fg": "#base"},
+        {"text": "✓ plan  1m", "fg": "#success"},
+        {"text": "▶ review  waiting for approval", "fg": "#warning"},
+        {"text": "    pass → done", "fg": "#base"},
+        {"text": "    fail → plan", "fg": "#base"},
+        {"text": "  done", "fg": "#base"},
+        {"text": "also running: wiki — check", "fg": "#base"},
     ]
     assert got["fallbackText"][1] == {"text": "impl  review (running)", "fg": "#base"}
     assert got["errorText"] == [
         {"text": "Flow runs", "fg": "#muted"},
         {"text": "error: progress failed", "fg": "#error"},
+    ]
+    assert got["errorPanelText"] == [
+        {"text": "progress failed", "fg": "#muted"},
     ]

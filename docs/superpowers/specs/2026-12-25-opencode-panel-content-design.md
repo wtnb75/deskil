@@ -22,24 +22,25 @@
 
 1. opencode の TUI に表示ロジックを写す。
    - 変更は小さいが、Claude Code 側と二重管理になりずれていく。
-2. 表示モデルを `shared/panel/` に切り出し、両方から使う（採用）。
-   - Claude Code 側は共有モデルを re-export する薄い層と、Claude 固有の自動開閉の判定だけを残す。
-   - opencode 側は `paneRows` を呼んで tone をテーマ色に対応させるだけの薄い描画にする。
-   - ほかのエージェントも `shared/panel/model.ts` を読み込めば同じ表示内容を得られる。
+2. 表示モデルを共有し、両方から使う（採用）。
+   - 純粋な表示モデルを `plugins/deskil-panel/hooks/view.ts` に分ける。Claude Code のプラグイン検証はプラグインのフォルダーの外を import することを許さないため、実体はプラグイン側に置く。
+   - `plugins/deskil-panel/hooks/model.ts` は共有モデルを re-export する薄い層とし、Claude 固有の自動開閉の判定だけを残す。
+   - `shared/panel/model.ts` をほかのエージェント向けの入口として共有モデルを re-export する。opencode の TUI はここから `paneRows` を読み、tone をテーマ色に対応させるだけの薄い描画にする。
+   - ほかのエージェントも `shared/panel/model.ts` を読めば同じ表示内容を得られる。
 
 ## 設計
 
-### 共有ビュー模型: `shared/panel/model.ts`（新規）
+### 共有ビュー模型: `plugins/deskil-panel/hooks/view.ts`（新規）と `shared/panel/model.ts`（新規）
 
-`plugins/deskil-panel/hooks/model.ts` から、プラットフォームに依存しない表示の型・定数・関数を移す。
+`plugins/deskil-panel/hooks/model.ts` から、プラットフォームに依存しない表示の型・定数・関数を `plugins/deskil-panel/hooks/view.ts` に移す。
 
-- 型: `NextStep`、`StateInfo`、`RunInfo`、`Snapshot`、`Row`、`RowTone`
+- 型: `NextStep`、`StateInfo`、`RunInfo`、`Snapshot`、`Row`、`RowTone`（`plugins/deskil-panel/types/index.d.ts` に定義し、`view.ts` が re-export する）
 - 定数: `CANNOT_RUN`、`TOO_OLD`、`UNREADABLE`、`PANEL_OLD`
 - 関数: `readProgress`、`formatElapsed`、`paneRows`
 
-Claude Code 固有の `shouldAutoOpen` と `dismissedAfterClose` は `plugins/deskil-panel/hooks/model.ts` に残し、共有部分を re-export する。
+Claude Code 固有の `shouldAutoOpen` と `dismissedAfterClose` は `plugins/deskil-panel/hooks/model.ts` に残し、共有部分を `./view` から re-export する。
 
-`plugins/deskil-panel/types/index.d.ts` の `Snapshot` 参照も共有モデルの型を使う。
+`shared/panel/model.ts` は `../../plugins/deskil-panel/hooks/view` の関数と型を re-export するだけの入口とする。opencode や今後のエージェント向けのアダプタはここを import する。
 
 ### Claude Code のペイン
 
@@ -59,7 +60,7 @@ Claude Code 固有の `shouldAutoOpen` と `dismissedAfterClose` は `plugins/de
 
 ### パッケージ
 
-`package.json` の `files` に `shared/panel` を足し、npm パッケージにも共有モデルを含める。
+`package.json` の `files` に `shared/panel`、`plugins/deskil-panel/hooks/view.ts`、`plugins/deskil-panel/types/index.d.ts` を足し、npm パッケージにも共有モデル（とその型）を含める。
 
 ### テスト
 

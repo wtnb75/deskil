@@ -1,5 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { FlowProgress } from '../rpc/index.mjs';
+import { paneRows, UNREADABLE } from '../shared/panel/model';
+import type { Row, RowTone, Snapshot } from '../shared/panel/model';
 
 const PANEL_NAME = 'deskil.panel';
 
@@ -11,8 +13,9 @@ type Run = {
 };
 
 type State = {
-  runs: Run[];
+  runs: any[];
   error: string;
+  now: number;
 };
 
 function flowLabel(run: Run): string {
@@ -23,12 +26,7 @@ function flowLabel(run: Run): string {
   return status ? `${name}  ${current} (${status})` : `${name}  ${current}`;
 }
 
-function panelLine(run: Run): string {
-  const id = typeof run.run_id === 'string' ? run.run_id : '';
-  return id ? `${flowLabel(run)}  ${id}` : flowLabel(run);
-}
-
-function linesFor(state: State, detailed: boolean): string[] {
+function linesFor(state: State): string[] {
   const lines = ['Flow runs'];
   if (state.error) lines.push(`error: ${state.error}`);
   const runs = Array.isArray(state.runs) ? state.runs : [];
@@ -36,7 +34,7 @@ function linesFor(state: State, detailed: boolean): string[] {
     if (!state.error) lines.push('no runs');
   } else {
     for (const run of runs) {
-      lines.push(detailed ? panelLine(run) : flowLabel(run));
+      lines.push(flowLabel(run));
     }
   }
   return lines;
@@ -48,13 +46,40 @@ function colorFor(line: string, theme: any): string {
   return theme.text.base;
 }
 
+function themeColor(value: any): string | undefined {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && typeof value.base === 'string') {
+    return value.base;
+  }
+  return undefined;
+}
+
+function toneColor(tone: RowTone, theme: any): string {
+  const text = theme?.text ?? {};
+  const feedback = text.feedback ?? {};
+  const base = themeColor(text.base) ?? text.base;
+  switch (tone) {
+    case 'current':
+      return themeColor(text.accent) ?? themeColor(feedback.info) ?? base;
+    case 'gate':
+      return themeColor(feedback.warning) ?? themeColor(feedback.error) ?? base;
+    case 'done':
+      return themeColor(feedback.success) ?? base;
+    case 'skipped':
+    case 'note':
+      return themeColor(text.muted) ?? base;
+    default:
+      return base;
+  }
+}
+
 export default {
   id: 'deskil.tui',
   async setup(context: any) {
     const store = context.storage?.memory?.('deskil.runs', {
-      initial: { runs: [], error: '' },
+      initial: { runs: [], error: '', now: 0 },
     });
-    const state: State = store ? store[0] : { runs: [], error: '' };
+    const state: State = store ? store[0] : { runs: [], error: '', now: 0 };
     const update = store ? store[1] : (mutate: (draft: State) => void) => mutate(state);
     let current = '';
     let lastKey = '';
@@ -105,33 +130,50 @@ export default {
         update((draft) => {
           draft.runs = runs;
           draft.error = '';
+          draft.now = Date.now();
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         update((draft) => {
           draft.runs = [];
           draft.error = message;
+          draft.now = Date.now();
         });
       } finally {
         inFlight = false;
       }
     };
 
-    const view = (detailed: boolean) => (
-      <box flexDirection="column">
-        {() =>
-          linesFor(state, detailed).map((line) => (
-            <text fg={colorFor(line, context.theme)}>{line}</text>
-          ))
-        }
-      </box>
-    );
-
     const sidebarRender = (input: any) => {
       const sessionID = typeof input?.sessionID === 'string' ? input.sessionID : '';
       if (sessionID) current = sessionID;
       void refresh(sessionID);
-      return view(false);
+      return (
+        <box flexDirection="column">
+          {() =>
+            linesFor(state).map((line) => (
+              <text fg={colorFor(line, context.theme)}>{line}</text>
+            ))
+          }
+        </box>
+      );
+    };
+
+    const panelRows = (panel: any): Row[] => {
+      const height = [panel?.bodyRows, panel?.height].find(
+        (value) => typeof value === 'number' && value > 0,
+      );
+      const bodyRows =
+        typeof height === 'number' ? height : Number.POSITIVE_INFINITY;
+      const snapshot: Snapshot = {
+        runs: Array.isArray(state.runs) ? state.runs : [],
+        error: state.error || null,
+      };
+      try {
+        return paneRows(snapshot, state.now || Date.now(), bodyRows);
+      } catch {
+        return [{ text: UNREADABLE, tone: 'note', wrap: true }];
+      }
     };
 
     const panelRender = (panel: any) => {
@@ -139,7 +181,15 @@ export default {
       const sessionID = typeof panel.sessionID === 'string' ? panel.sessionID : '';
       if (sessionID) current = sessionID;
       void refresh(sessionID);
-      return view(true);
+      return (
+        <box flexDirection="column">
+          {() =>
+            panelRows(panel).map((row) => (
+              <text fg={toneColor(row.tone, context.theme)}>{row.text}</text>
+            ))
+          }
+        </box>
+      );
     };
 
     const disposers = [
