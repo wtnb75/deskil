@@ -76,10 +76,29 @@ VERIFY = pytest.mark.skipif("verify" not in PRESENT, reason="verify is not writt
 
 @VERIFY
 def test_verify_happy_path(tmp_path):
-    results = ["found", "approved", "some", "group", "answered", "continue", "none", "ok"]
+    results = [
+        "found",
+        "approved",
+        "some",
+        "group",
+        "answered",
+        "continue",
+        "none",
+        "ok",
+    ]
     assert path_of("verify", results, tmp_path) == [
-        "load", "triage", "confirm", "auto", "confirm_auto", "record_auto",
-        "next_group", "guide", "record", "next_group", "lint", "report",
+        "load",
+        "triage",
+        "confirm",
+        "auto",
+        "confirm_auto",
+        "record_auto",
+        "next_group",
+        "guide",
+        "record",
+        "next_group",
+        "lint",
+        "report",
     ]
 
 
@@ -87,8 +106,16 @@ def test_verify_happy_path(tmp_path):
 def test_verify_failure_files_after_approval_and_can_stop(tmp_path):
     results = ["found", "approved", "nothing", "group", "failed", "stop", "ok"]
     assert path_of("verify", results, tmp_path) == [
-        "load", "triage", "confirm", "auto", "next_group", "guide",
-        "confirm_failed", "record", "lint", "report",
+        "load",
+        "triage",
+        "confirm",
+        "auto",
+        "next_group",
+        "guide",
+        "confirm_failed",
+        "record",
+        "lint",
+        "report",
     ]
 
 
@@ -127,7 +154,7 @@ def test_verify_prompts_cover_the_edge_cases():
 def test_verification_log_does_not_change_the_criteria():
     import solo_items
 
-    body = "+++\ntitle = \"t\"\nstatus = \"done\"\n+++\n## Acceptance\n- [ ] (manual) a\n"
+    body = '+++\ntitle = "t"\nstatus = "done"\n+++\n## Acceptance\n- [ ] (manual) a\n'
     log = "\n## 確認記録\n- 2026-01-01 #1 あとで: x → y\n"
     for text in (body, body + log):
         item = solo_items.parse_item(Path("B-001.md"), text)

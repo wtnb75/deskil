@@ -79,6 +79,7 @@ file per item under `docs/backlog/`. Then:
 | `refine` | Compare approaches and make an item `ready` with acceptance criteria. |
 | `impl` | Implement a ready item on a branch and open a pull request (never merges). |
 | `triage` | File the rejected review findings that are valid. |
+| `verify` | Work through the unchecked `(manual)` criteria and record the results. |
 | `loop` | Implement and merge the ready items one after another without asking. |
 
 There are also `full-review`, `design-review` and `wiki`. The skills that only edit the backlog leave their

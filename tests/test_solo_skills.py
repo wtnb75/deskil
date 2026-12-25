@@ -1830,12 +1830,22 @@ def test_verify_prompts_cover_the_edge_cases():
         assert needle in text, needle
 
 
+@VERIFY
+def test_verify_titles_are_not_expanded_by_the_shell():
+    # titles come from observed output, so they must never sit in double quotes
+    states = flow_states(flow_path("verify"))
+    for sid in ("record_auto", "record"):
+        assert "--title '<title>'" in states[sid]["prompt"], sid
+    text = flow_path("verify").read_text(encoding="utf-8")
+    assert '--title \\"' not in text
+    assert "no single quote and no newline" in text
+
+
 def test_verification_log_does_not_change_the_criteria():
+    # the log sits after `## Acceptance`, so it must not renumber the criteria
     import solo_items
 
-    body = (
-        '+++\ntitle = "t"\nstatus = "done"\n+++\n## Acceptance\n- [ ] (manual) a\n'
-    )
+    body = '+++\ntitle = "t"\nstatus = "done"\n+++\n## Acceptance\n- [ ] (manual) a\n'
     log = "\n## 確認記録\n- 2026-01-01 #1 あとで: x → y\n"
     for text in (body, body + log):
         item = solo_items.parse_item(Path("B-001.md"), text)

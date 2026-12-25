@@ -77,7 +77,7 @@ Ask the user which of them to record, and wait for the answer. A "no" is a norma
 goto = "record_auto"
 
 [states.record_auto]
-prompt = """For each approved result, append the log line, and check the criterion when it is pass or not needed. For each approved failure, first create the item with `deskil solo new --title \"<title>\" --category <name>` (the category is one of security, performance, feature, bugfix, refactor or docs, or of the names declared in `.solo/config.toml`), write its body with Edit (what was done, what was expected, what happened), and put its ID in the log line."""
+prompt = """For each approved result, append the log line, and check the criterion when it is pass or not needed. For each approved failure, first create the item with `deskil solo new --title '<title>' --category <name>` (the title may come from observed output, so keep it in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; the category is one of security, performance, feature, bugfix, refactor or docs, or of the names declared in `.solo/config.toml`), write its body with Edit (what was done, what was expected, what happened), and put its ID in the log line."""
 goto = "next_group"
 
 [states.next_group]
@@ -123,7 +123,7 @@ goto = "record"
 
 [states.record]
 prompt = """Append the log lines of this group, and check the passed criteria. A criterion that the user has not answered is not passed: leave it unchecked and log it as later only when you learned something about it.
-For each approved failure, first create the item with `deskil solo new --title \"<title>\" --category <name>`, write its body with Edit (what was done, what was expected, what happened), and put its ID in the log line."""
+For each approved failure, first create the item with `deskil solo new --title '<title>' --category <name>` (title in single quotes, with no single quote and no newline inside it), write its body with Edit (what was done, what was expected, what happened), and put its ID in the log line."""
 
 [[states.record.choices]]
 label = "stop"

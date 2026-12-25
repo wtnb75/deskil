@@ -18,7 +18,7 @@ loop   : ready を 1 件選ぶ → impl → 条件を確認 → マージ → �
 
 ## ゴール
 
-1. プラグイン `solo`（`plugins/solo/`）に、10 個のスキル `init` / `idea` / `prio` / `refine` / `impl` / `triage` / `full-review` / `design-review` / `wiki` / `loop` を置く。
+1. プラグイン `solo`（`plugins/solo/`）に、11 個のスキル `init` / `idea` / `prio` / `refine` / `impl` / `triage` / `full-review` / `design-review` / `wiki` / `loop` / `verify` を置く。
 2. CLI を `deskil solo …` として `deskil` コマンドに載せる（B-066 で見送った件の再開）。
 3. バックログは 1 項目 1 ファイルで、メタデータは TOML front matter に置く。
 4. スキルの本文は、特定の言語・ビルドツール・コンテナを前提にしない。違いは `.solo/config.toml` に置く。
@@ -189,7 +189,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 ### バックログの変更を main に届ける
 
-`init` / `idea` / `prio` / `refine` / `triage` / `full-review` / `design-review` は、人が考えながら決めていく作業なので、**自動でマージしない**。変更は未 commit のまま作業ツリーに残し、利用者が指示したときに `publish` で反映する。
+`init` / `idea` / `prio` / `refine` / `triage` / `full-review` / `design-review` / `verify` は、人が考えながら決めていく作業なので、**自動でマージしない**。変更は未 commit のまま作業ツリーに残し、利用者が指示したときに `publish` で反映する。
 
 `loop` は `origin/<デフォルトブランチ>` の項目を読むので、反映するまで対象にならない。各スキルは終了時にそのことを伝える。`publish` が常に運ぶのは、`backlog_dir` の中、`.solo/config.toml`、`full-review` が書く `docs/attack-surface.md` の 3 つで、ほかのファイル（`init` が移行で触るファイルなど）は `--include` で指定する。これらの変更だけを、ブランチ → PR → マージする。main への直接 push はしない。
 
@@ -250,6 +250,10 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 ### triage
 
 `rejected/` の指摘を見直し、有効なものを起票する。確認を取ってから反映し、処理したファイルは削除する（履歴は git に残る）。
+
+### verify
+
+`done` の項目の未確認の `(manual)` 条件を、仕分けて（エージェントが確認できる／人の操作が必要／不要・重複）まとめて消化し、結果を項目の「確認記録」に残す。詳しくは `2026-12-25-solo-verify-design.md`。
 
 ### design-review
 
