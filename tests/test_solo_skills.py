@@ -122,6 +122,18 @@ def test_skills_say_publish_merges(skill):
     assert re.search(r"deskil solo publish`[^.]*\bmerge[sd]?\b", text), skill
 
 
+@pytest.mark.parametrize("skill", ["idea", "refine", "triage", "full-review"])
+def test_solo_new_titles_are_in_single_quotes(skill):
+    # a title may come from people or reviewed text: the shell must not expand it
+    data = tomllib.loads(flow_path(skill).read_text(encoding="utf-8"))
+    prompts = [st.get("prompt", "") for st in data["states"].values()]
+    prompts += data.get("notes", {}).get("always", [])
+    joined = "\n".join(prompts)
+    assert joined.count("--title") == joined.count("--title '<title>'") >= 1
+    assert '--title "' not in joined
+    assert "no single quote and no newline" in joined
+
+
 # --- idea ----------------------------------------------------------------------
 
 

@@ -93,6 +93,20 @@ def test_title_with_quotes_stays_valid(tmp_path, monkeypatch, capsys):
     assert item.problems == [] and item.meta["title"] == 'say "hi" \\ there'
 
 
+@pytest.mark.parametrize(
+    "title", ["it's broken", "line one\nline two", "line one\rline two"]
+)
+def test_title_with_single_quote_or_newline_is_rejected(
+    tmp_path, monkeypatch, capsys, title
+):
+    d = project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert solo.main(["new", "--title", title]) == 1
+    err = capsys.readouterr().err
+    assert "title" in err and "single quote" in err and "newline" in err
+    assert list(d.iterdir()) == []
+
+
 @pytest.mark.parametrize("deps", ["B-009", "B-002", "B-001,B-009"])
 def test_bad_depends_creates_no_file(tmp_path, monkeypatch, capsys, deps):
     d = project(tmp_path)

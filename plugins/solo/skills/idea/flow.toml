@@ -37,7 +37,7 @@ Do not change its status or priority here: prio and refine do that."""
 goto = "lint"
 
 [states.write]
-prompt = """For each new item, run `deskil solo new --title "<title>"` (it prints the new id and creates `<ID>.md` in the backlog directory
+prompt = """For each new item, run `deskil solo new --title '<title>'` (keep the title in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; it prints the new id and creates `<ID>.md` in the backlog directory
 with `status = "todo"`, `priority = "P2"`, `created` today and a body template; add `--priority` for another priority, and
 `--depends <ID>,<ID>` only when the item cannot start before another item is done). Always give the item one category with
 `--category <name>` (security, performance, feature, bugfix, refactor or docs by default; the category names declared in

@@ -108,7 +108,7 @@ prompt = """Ask why the item has to wait (when several items are refined, ask fo
 - the reason is another item: add that item to `depends` (`deskil solo set <ID> depends ...`);
 - the reason is an external factor that is not an item yet (for example a check on a real device): create a new item for it the way
   `solo:idea` does. Never guess an id and never write the front matter by hand: run
-  `deskil solo new --title "<title>" --category <name>` (it prints the new id and creates the file; the category is one of
+  `deskil solo new --title '<title>' --category <name>` (keep the title in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; it prints the new id and creates the file; the category is one of
   security, performance, feature, bugfix, refactor or docs, or of the names declared in `.solo/config.toml`), then write its body
   with Edit (the background, what to do, what is undecided). Then add the new id to `depends` of this item
   (`deskil solo set <ID> depends ...`);
