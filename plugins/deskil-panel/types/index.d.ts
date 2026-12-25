@@ -28,9 +28,18 @@ export type RunInfo = {
 
 export type Snapshot = { runs: RunInfo[]; error: string | null }
 
+export type RowTone =
+  | 'header'
+  | 'current'
+  | 'gate'
+  | 'done'
+  | 'skipped'
+  | 'plain'
+  | 'note'
+
 export type Row = {
   text: string
-  tone: 'header' | 'current' | 'gate' | 'done' | 'skipped' | 'plain' | 'note'
+  tone: RowTone
   // Wraps instead of being cut at the pane's edge.
   wrap?: boolean
 }
