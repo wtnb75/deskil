@@ -209,7 +209,7 @@ B-199 の実装後の状態である。RPC と TUI パートは公式ドキュ�
 
 - `SKILL.md` 形式で `code-review`、`security-review` を含み、OpenCode 1.18.7 以降と 2.x に対応と書かれている。`simplify` に当たるスキルはないようなので、`simplify` の手順は自前の文で進める。
 - 導入方法は 2 つある。
-  - プラグインで全部入れる: `opencode plugin add "opencode-power-pack@github:waybarrios/opencode-power-pack"`
+  - プラグインで全部入れる: `opencode plugin add "github:waybarrios/opencode-power-pack"`
   - 選んで `~/.agents/skills` にコピーする: `npx @waybarrios/opencode-power-pack@latest install code-review security-review`
 - 更新が入るように、版は固定しない。プラグインは `opencode plugin update` で更新し、`npx` でコピーした場合は同じコマンドをもう一度実行する。`--profile recommended` には `security-review` が含まれないので、スキル名を指定する（2026-12-21 に `v0.6.0` の `skillsets.json` で確認）。
 - 第三者のコードであり、opencode の既定の `build` エージェントは権限がほぼすべて許可なので、導入前と更新前に中身を確認する。
