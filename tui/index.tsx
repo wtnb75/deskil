@@ -5,46 +5,11 @@ import type { Row, RowTone, Snapshot } from '../shared/panel/model';
 
 const PANEL_NAME = 'deskil.panel';
 
-type Run = {
-  run_id?: string;
-  name?: string;
-  current?: string;
-  status?: string;
-};
-
 type State = {
   runs: any[];
   error: string;
   now: number;
 };
-
-function flowLabel(run: Run): string {
-  const name =
-    typeof run.name === 'string' && run.name ? run.name : run.run_id ?? 'flow';
-  const current = typeof run.current === 'string' ? run.current : '?';
-  const status = typeof run.status === 'string' ? run.status : '';
-  return status ? `${name}  ${current} (${status})` : `${name}  ${current}`;
-}
-
-function linesFor(state: State): string[] {
-  const lines = ['Flow runs'];
-  if (state.error) lines.push(`error: ${state.error}`);
-  const runs = Array.isArray(state.runs) ? state.runs : [];
-  if (runs.length === 0) {
-    if (!state.error) lines.push('no runs');
-  } else {
-    for (const run of runs) {
-      lines.push(flowLabel(run));
-    }
-  }
-  return lines;
-}
-
-function colorFor(line: string, theme: any): string {
-  if (line.startsWith('error:')) return theme.text.feedback.error.base;
-  if (line === 'Flow runs' || line === 'no runs') return theme.text.muted;
-  return theme.text.base;
-}
 
 function themeColor(value: any): string | undefined {
   if (typeof value === 'string') return value;
@@ -144,23 +109,8 @@ export default {
       }
     };
 
-    const sidebarRender = (input: any) => {
-      const sessionID = typeof input?.sessionID === 'string' ? input.sessionID : '';
-      if (sessionID) current = sessionID;
-      void refresh(sessionID);
-      return (
-        <box flexDirection="column">
-          {() =>
-            linesFor(state).map((line) => (
-              <text fg={colorFor(line, context.theme)}>{line}</text>
-            ))
-          }
-        </box>
-      );
-    };
-
-    const panelRows = (panel: any): Row[] => {
-      const height = [panel?.bodyRows, panel?.height].find(
+    const rowsFor = (input: any): Row[] => {
+      const height = [input?.bodyRows, input?.height].find(
         (value) => typeof value === 'number' && value > 0,
       );
       const bodyRows =
@@ -176,20 +126,29 @@ export default {
       }
     };
 
+    const renderRows = (input: any) => (
+      <box flexDirection="column">
+        {() =>
+          rowsFor(input).map((row) => (
+            <text fg={toneColor(row.tone, context.theme)}>{row.text}</text>
+          ))
+        }
+      </box>
+    );
+
+    const sidebarRender = (input: any) => {
+      const sessionID = typeof input?.sessionID === 'string' ? input.sessionID : '';
+      if (sessionID) current = sessionID;
+      void refresh(sessionID);
+      return renderRows(input);
+    };
+
     const panelRender = (panel: any) => {
       if (!panel || panel.name !== PANEL_NAME) return null;
       const sessionID = typeof panel.sessionID === 'string' ? panel.sessionID : '';
       if (sessionID) current = sessionID;
       void refresh(sessionID);
-      return (
-        <box flexDirection="column">
-          {() =>
-            panelRows(panel).map((row) => (
-              <text fg={toneColor(row.tone, context.theme)}>{row.text}</text>
-            ))
-          }
-        </box>
-      );
+      return renderRows(panel);
     };
 
     const disposers = [

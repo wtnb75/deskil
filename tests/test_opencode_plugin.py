@@ -530,15 +530,18 @@ console.log(JSON.stringify({
     ]
 
     assert got["beforeRefresh"] == [
-        {"text": "Flow runs", "fg": "#muted"},
-        {"text": "no runs", "fg": "#muted"},
+        {"text": "No flow runs in this session.", "fg": "#muted"},
     ]
     assert got["afterRefresh"] == [
-        {"text": "Flow runs", "fg": "#muted"},
-        {"text": "impl  review (running)", "fg": "#base"},
-        {"text": "idea  plan (ended)", "fg": "#base"},
-        {"text": "wiki  check (running)", "fg": "#base"},
+        {"text": "impl  running", "fg": "#base"},
+        {"text": "✓ plan  1m", "fg": "#success"},
+        {"text": "▶ review  waiting for approval", "fg": "#warning"},
+        {"text": "    pass → done", "fg": "#base"},
+        {"text": "    fail → plan", "fg": "#base"},
+        {"text": "  done", "fg": "#base"},
+        {"text": "also running: wiki — check", "fg": "#base"},
     ]
+    assert got["afterRefresh"] == got["panelText"]
     assert got["panelText"] == [
         {"text": "impl  running", "fg": "#base"},
         {"text": "✓ plan  1m", "fg": "#success"},
@@ -548,11 +551,11 @@ console.log(JSON.stringify({
         {"text": "  done", "fg": "#base"},
         {"text": "also running: wiki — check", "fg": "#base"},
     ]
-    assert got["fallbackText"][1] == {"text": "impl  review (running)", "fg": "#base"}
+    assert got["fallbackText"][2] == {
+        "text": "▶ review  waiting for approval",
+        "fg": "#warning",
+    }
     assert got["errorText"] == [
-        {"text": "Flow runs", "fg": "#muted"},
-        {"text": "error: progress failed", "fg": "#error"},
-    ]
-    assert got["errorPanelText"] == [
         {"text": "progress failed", "fg": "#muted"},
     ]
+    assert got["errorText"] == got["errorPanelText"]
