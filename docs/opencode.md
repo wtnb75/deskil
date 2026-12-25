@@ -138,6 +138,7 @@ opencode は `CLAUDE_CODE_SESSION_ID` を設定しない。`CLAUDE` で始まる
 | solo: `impl` | あり | 対応済み | `<base directory>` を基準にした指定にした |
 | solo: `prio` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
 | solo: `triage` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
+| solo: `verify` | あり | 対応済み（実機は未確認） | `<base directory>` と `gate` の手順文は `triage` と同じ |
 | solo: `init` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した。組み込みの `init` コマンドと同名 |
 | solo: `full-review` | あり | 対応済み | `<base directory>` を基準にした指定にした。`gate` の手順文も直した |
 | solo: `design-review` | あり | 対応済み（実機は未確認） | `<base directory>` を基準にした指定と `gate` の手順文は `full-review` と同じ。レビュー役は `general` のサブエージェント |

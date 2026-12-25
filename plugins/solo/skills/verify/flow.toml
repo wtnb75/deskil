@@ -1,0 +1,177 @@
+schema = 1
+start = "load"
+
+[args.ids]
+default = ""
+
+[notes]
+always = [
+  "Items given by the user: `{{arg.ids}}` (empty means every item that `deskil solo pending` lists).",
+  "Check a criterion with `deskil solo check <ID> <n>`, where `<n>` is the number that `deskil solo pending` printed (it counts every checkbox of the item, not only the unchecked ones).",
+  "The verification log is a section at the end of the item's file: `## 確認記録`, or `## Verification log` when the config's `docs.language` is `en`. The file is in the backlog directory, or in its `archive/`. Append one line for each criterion: `- <date> #<n> <result>: <how, with the environment and version> → <what was observed>`. The result is one of pass, fail → <new item ID> (only fail, without an ID, when no item was filed), not needed, later (in Japanese: 合格, 不合格 → <ID>, 不要, あとで). If the section already exists, append to it and never add a second section. Write no checkbox there, and change nothing else in the body.",
+  "Only pass and not needed are checked with `deskil solo check`. Pass means that you or the user actually observed the behavior on the merged version. A passing test, especially one that uses a fake, is not evidence.",
+  "Build the steps of each check from the log and from the current code every time: the item text and an old log line may be out of date.",
+  "Ask for approval before anything that costs money, or that creates pull requests or merges in a real repository. To try settings, use a temporary directory or a separate `HOME`.",
+  "Never record, check or create anything before the user has approved it or reported the result.",
+  "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "This skill leaves its changes uncommitted in the working tree. They reach the default branch only when the user runs `deskil solo publish`, which opens a pull request, merges it and deletes the work branch (never run it yourself unless the user asks).",
+]
+
+[states.load]
+prompt = """First run `git fetch`. If the working tree is behind the default branch of origin, or is on a branch with work that is not merged, you would read old or unmerged code and items: tell the user, ask them to update it or to say how to go on, and wait for the answer.
+Then run `deskil solo pending` and keep only the items given by the user, if any. Read each of those items with `deskil solo show <ID>`, including its verification log.
+For each criterion only the last log line for its number counts. If that line says it failed, it is waiting for a fix: leave it out only while the item filed for it is `todo` or `ready`. Include it again when that item is `done`, and also when no item was filed or it is `dropped` (show the earlier result then)."""
+
+[[states.load.choices]]
+label = "found"
+when = "At least one criterion is left to check"
+goto = "triage"
+
+[[states.load.choices]]
+label = "none"
+when = "No criterion is left (say which ones are waiting for a fix)"
+goto = "report_none"
+
+[states.triage]
+prompt = """Read the code and documents that you need for each criterion, then sort every criterion into one of three kinds:
+- A: you can verify it yourself by observing a real result (run a command, read a file or a log).
+- B: it needs the user (how a screen looks, an interactive operation, an environment you cannot set up). Put the criteria that one environment and one operation can show into one group.
+- C: not needed any more (the feature is gone) or a duplicate (another criterion checks the same thing)."""
+goto = "confirm"
+max_visits = 3
+on_exceed = "report_unchanged"
+
+[states.confirm]
+gate = true
+prompt = """Show the sorting as a table (item, number, criterion, kind, group or reason). Ask the user to approve or correct it; they may also narrow down what to do this time.
+Wait for the answer. Do not run or change anything yet."""
+
+[[states.confirm.choices]]
+label = "approved"
+when = "The user approved the sorting (any corrections they made are already folded in)"
+goto = "auto"
+
+[[states.confirm.choices]]
+label = "revise"
+when = "The user wants it sorted differently"
+goto = "triage"
+
+[states.auto]
+prompt = """Verify the A criteria and keep the evidence (the command and its output, or the file and the lines). Write down why each C criterion is not needed.
+Before you count a result, confirm that the code or the installed tool you ran is the merged one (which commit), not an older install or unmerged work.
+A criterion that you could not verify moves to a B group: never count it as passed."""
+
+[[states.auto.choices]]
+label = "some"
+when = "There is evidence, a failure or a C criterion to show"
+goto = "confirm_auto"
+
+[[states.auto.choices]]
+label = "nothing"
+when = "There is nothing to record from the A and C criteria"
+goto = "next_group"
+
+[states.confirm_auto]
+gate = true
+prompt = """Show the evidence of each A criterion, the reason of each C criterion, and, for each failure, the title of the item you propose to file.
+Ask the user which of them to record, and wait for the answer. A "no" is a normal answer: still run `next`, and record only what was approved."""
+goto = "record_auto"
+
+[states.record_auto]
+prompt = """For each approved result, append the log line, and check the criterion when it is pass or not needed. For each approved failure, first create the item with `deskil solo new --title '<title>' --category <name>` (the title may come from observed output, so keep it in single quotes as shown, with no single quote and no newline inside it: rephrase it if needed; the category is one of security, performance, feature, bugfix, refactor or docs, or of the names declared in `.solo/config.toml`), write its body with Edit (what was done, what was expected, what happened), and put its ID in the log line."""
+goto = "next_group"
+
+[states.next_group]
+prompt = """Take the next B group that has not been handled yet. Prefer the order that reuses an environment already set up."""
+max_visits = 200
+on_exceed = "lint"
+
+[[states.next_group.choices]]
+label = "group"
+when = "There is a B group left"
+goto = "guide"
+
+[[states.next_group.choices]]
+label = "none"
+when = "No B group is left"
+goto = "lint"
+
+[states.guide]
+gate = true
+prompt = """Guide the user through this one group. Show, in this order:
+1. A check that the environment runs the merged change (the installed tool or plugin): an unchanged version number proves nothing, because it may not change with each merge. Compare the installed commit, or look for the change in the installed files; run that yourself when you can. If you cannot tell, have the user update or reinstall first. Log the commit, not only the version.
+2. The preparation, the operations, and where to look.
+3. For each criterion, what is expected.
+Then ask for the result of each criterion (pass, fail or later; the user may also stop here) and wait for the answer.
+Stopping is a normal answer: still run `next`, with `failed` or `answered` according to the results given so far, so that they are recorded."""
+max_visits = 200
+on_exceed = "lint"
+
+[[states.guide.choices]]
+label = "failed"
+when = "At least one criterion of the group failed"
+goto = "confirm_failed"
+
+[[states.guide.choices]]
+label = "answered"
+when = "Nothing failed: the user answered, or wants to stop"
+goto = "record"
+
+[states.confirm_failed]
+gate = true
+prompt = """For each failed criterion, show the title and a summary of the item you propose to file (merge the failures that have one cause).
+Ask the user to approve, and wait for the answer. A "no" is a normal answer: still run `next`; the failure is then logged without a new item."""
+goto = "record"
+
+[states.record]
+prompt = """Append the log lines of this group, and check the passed criteria. A criterion that the user has not answered is not passed: leave it unchecked and log it as later only when you learned something about it.
+For each approved failure, first create the item with `deskil solo new --title '<title>' --category <name>` (title in single quotes, with no single quote and no newline inside it), write its body with Edit (what was done, what was expected, what happened), and put its ID in the log line."""
+
+[[states.record.choices]]
+label = "stop"
+when = "The user wants to stop here"
+goto = "lint"
+
+[[states.record.choices]]
+label = "continue"
+when = "The user did not ask to stop"
+goto = "next_group"
+
+[states.lint]
+prompt = """Run `deskil solo lint`: exit code 0 and no output mean the backlog is clean."""
+
+[[states.lint.choices]]
+label = "ok"
+when = "lint exited 0 and printed nothing"
+goto = "report"
+
+[[states.lint.choices]]
+label = "errors"
+when = "lint printed one or more problems or exited non-zero"
+goto = "fix"
+
+[states.fix]
+prompt = """Read the problems that `deskil solo lint` printed (path:line: message) and fix their causes with Edit.
+Do not change anything else."""
+goto = "lint"
+max_visits = 2
+on_exceed = "report_fail"
+
+[states.report]
+prompt = """Report what passed, what failed (with the filed item IDs), what was not needed, and what is left (`deskil solo pending`).
+Say that the change is uncommitted in the working tree: it reaches the default branch only when the user runs
+`deskil solo publish`, which opens a pull request, merges it and deletes the work branch."""
+end = true
+
+[states.report_none]
+prompt = """Tell the user that there is no criterion to check now, and list the ones that are waiting for a fix, if any."""
+end = true
+
+[states.report_unchanged]
+prompt = """Report that nothing was changed: the user did not settle on a sorting."""
+end = true
+
+[states.report_fail]
+prompt = """Tell the user that the backlog still fails lint after two fix attempts, and list the remaining problems.
+The changes made so far are uncommitted in the working tree."""
+end = true
