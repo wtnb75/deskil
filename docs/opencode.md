@@ -51,7 +51,7 @@ LLM を呼んで手順を通す確認は、まだしていない（「手で確�
 - プラグインとして導入できる。リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` は除く。solo のスキルは ID に `solo-` prefix が付く）。`ctx.agent.transform` で loop 用のエージェントも登録する（「solo の loop」）。導入コマンドは次のとおりで、グローバルの opencode 設定に追加される。
 
   ```
-  opencode plugin add git+https://github.com/wtnb75/deskil
+  opencode plugin add github:wtnb75/deskil
   ```
 
 - `deskil` コマンドは別に導入する（`uv tool install git+https://github.com/wtnb75/deskil`）。
@@ -205,14 +205,14 @@ B-199 の実装後の状態である。RPC と TUI パートは公式ドキュ�
 
 `impl` のレビューの手順は、`code-review` / `simplify` / `security-review` というスキルがあれば使い、なければモデル自身がレビューする。opencode では、この 3 つはスキルとして使えない見込みである（組み込みの `/review` コマンドを flow の途中でモデルが呼べるかは未確認）。
 
-スキルがない場合の候補として [opencode-power-pack](https://github.com/waybarrios/opencode-power-pack) がある。以下は 2026-12-20 にリポジトリの説明を読んだ時点の情報で、導入も動作も未確認である。
+スキルがない場合の候補として [opencode-power-pack](https://github.com/waybarrios/opencode-power-pack) がある。以下は 2026-12-20 にリポジトリの説明を読んだ時点の情報である。プラグインとしての導入は 2026-12-25 に隔離した環境の opencode v2.5.1 で確かめた（`npx` での導入と、導入後のスキルの動作は未確認）。
 
 - `SKILL.md` 形式で `code-review`、`security-review` を含み、OpenCode 1.18.7 以降と 2.x に対応と書かれている。`simplify` に当たるスキルはないようなので、`simplify` の手順は自前の文で進める。
 - 導入方法は 2 つある。
-  - プラグインで全部入れる: `opencode plugin add "opencode-power-pack@git+https://github.com/waybarrios/opencode-power-pack.git#v0.6.0"`
-  - 選んで `~/.agents/skills` にコピーする: `npx @waybarrios/opencode-power-pack@0.6.0 install code-review security-review`
-- 上の 2 つのコマンドはリリース 0.6.0（タグ `v0.6.0`）に固定してある。`--profile recommended` には `security-review` が含まれないので、スキル名を指定する（2026-12-21 に `v0.6.0` の `skillsets.json` で確認）。
-- 第三者のコードであり、opencode の既定の `build` エージェントは権限がほぼすべて許可なので、導入前に同じタグの中身を確認する。
+  - プラグインで全部入れる: `opencode plugin add "github:waybarrios/opencode-power-pack"`
+  - 選んで `~/.agents/skills` にコピーする: `npx @waybarrios/opencode-power-pack@latest install code-review security-review`
+- 更新が入るように、版は固定しない。プラグインは `opencode plugin update` で更新し、`npx` でコピーした場合は同じコマンドをもう一度実行する。`--profile recommended` には `security-review` が含まれないので、スキル名を指定する（2026-12-21 に `v0.6.0` の `skillsets.json` で確認）。
+- 第三者のコードであり、opencode の既定の `build` エージェントは権限がほぼすべて許可なので、導入前と更新前に中身を確認する。
 - `v0.6.0` の `security-review` は、基準のコミットの指定も PR も upstream もないと「未完了」で終わると書かれている。`solo` の項目のブランチは push するまで upstream がないので、`impl` の `security_review` の手順文で、`origin/<デフォルトブランチ>` との merge base を基準として渡すように指示している（動作は未確認）。
 - `impl` の `review` で `code-review` が実際に呼ばれるかは、未確認である（「手で確かめること」の 7）。
 
