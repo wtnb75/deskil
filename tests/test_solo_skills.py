@@ -1841,6 +1841,42 @@ def test_verify_titles_are_not_expanded_by_the_shell():
     assert "no single quote and no newline" in text
 
 
+def verify_prompt(sid: str) -> str:
+    return " ".join(flow_states(flow_path("verify"))[sid]["prompt"].split())
+
+
+@VERIFY
+def test_verify_never_hides_a_failed_criterion_for_good():
+    load = verify_prompt("load")
+    assert "the last log line" in load
+    assert "only while the item filed for it is `todo` or `ready`" in load
+    assert "no item was filed or it is `dropped`" in load
+    assert "without an ID" in flow_path("verify").read_text(encoding="utf-8")
+
+
+@VERIFY
+def test_verify_does_not_trust_the_version_number():
+    guide = verify_prompt("guide")
+    assert "an unchanged version number proves nothing" in guide
+    assert "reinstall" in guide
+
+
+@VERIFY
+def test_verify_keeps_the_answers_when_the_user_stops_at_the_guide():
+    state = flow_states(flow_path("verify"))["guide"]
+    assert "Stopping is a normal answer: still run `next`" in verify_prompt("guide")
+    whens = {c["label"]: c["when"] for c in state["choices"]}
+    assert "stop" in whens["answered"]
+
+
+@VERIFY
+def test_verify_reads_the_backlog_after_the_tree_is_current():
+    load = verify_prompt("load")
+    assert load.index("git fetch") < load.index("deskil solo pending")
+    assert "wait for the answer" in load
+    assert "merged" in verify_prompt("auto")
+
+
 def test_verification_log_does_not_change_the_criteria():
     # the log sits after `## Acceptance`, so it must not renumber the criteria
     import solo_items

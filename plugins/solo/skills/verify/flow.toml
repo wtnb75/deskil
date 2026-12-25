@@ -8,7 +8,7 @@ default = ""
 always = [
   "Items given by the user: `{{arg.ids}}` (empty means every item that `deskil solo pending` lists).",
   "Check a criterion with `deskil solo check <ID> <n>`, where `<n>` is the number that `deskil solo pending` printed (it counts every checkbox of the item, not only the unchecked ones).",
-  "The verification log is a section at the end of the item's file: `## 確認記録`, or `## Verification log` when the config's `docs.language` is `en`. The file is in the backlog directory, or in its `archive/`. Append one line for each criterion: `- <date> #<n> <result>: <how, with the environment and version> → <what was observed>`. The result is one of pass, fail → <new item ID>, not needed, later (in Japanese: 合格, 不合格 → <ID>, 不要, あとで). If the section already exists, append to it and never add a second section. Write no checkbox there, and change nothing else in the body.",
+  "The verification log is a section at the end of the item's file: `## 確認記録`, or `## Verification log` when the config's `docs.language` is `en`. The file is in the backlog directory, or in its `archive/`. Append one line for each criterion: `- <date> #<n> <result>: <how, with the environment and version> → <what was observed>`. The result is one of pass, fail → <new item ID> (only fail, without an ID, when no item was filed), not needed, later (in Japanese: 合格, 不合格 → <ID>, 不要, あとで). If the section already exists, append to it and never add a second section. Write no checkbox there, and change nothing else in the body.",
   "Only pass and not needed are checked with `deskil solo check`. Pass means that you or the user actually observed the behavior on the merged version. A passing test, especially one that uses a fake, is not evidence.",
   "Build the steps of each check from the log and from the current code every time: the item text and an old log line may be out of date.",
   "Ask for approval before anything that costs money, or that creates pull requests or merges in a real repository. To try settings, use a temporary directory or a separate `HOME`.",
@@ -18,9 +18,9 @@ always = [
 ]
 
 [states.load]
-prompt = """Run `deskil solo pending` and keep only the items given by the user, if any. Read each of those items with `deskil solo show <ID>`, including its verification log.
-A criterion whose log says it failed is waiting for a fix: leave it out while the item filed for it is not `done`, and include it again once that item is `done`.
-Run `git fetch`; if the working tree is behind the default branch of origin, tell the user, because you would read old code and old items."""
+prompt = """First run `git fetch`. If the working tree is behind the default branch of origin, or is on a branch with work that is not merged, you would read old or unmerged code and items: tell the user, ask them to update it or to say how to go on, and wait for the answer.
+Then run `deskil solo pending` and keep only the items given by the user, if any. Read each of those items with `deskil solo show <ID>`, including its verification log.
+For each criterion only the last log line for its number counts. If that line says it failed, it is waiting for a fix: leave it out only while the item filed for it is `todo` or `ready`. Include it again when that item is `done`, and also when no item was filed or it is `dropped` (show the earlier result then)."""
 
 [[states.load.choices]]
 label = "found"
@@ -58,6 +58,7 @@ goto = "triage"
 
 [states.auto]
 prompt = """Verify the A criteria and keep the evidence (the command and its output, or the file and the lines). Write down why each C criterion is not needed.
+Before you count a result, confirm that the code or the installed tool you ran is the merged one (which commit), not an older install or unmerged work.
 A criterion that you could not verify moves to a B group: never count it as passed."""
 
 [[states.auto.choices]]
@@ -98,10 +99,11 @@ goto = "lint"
 [states.guide]
 gate = true
 prompt = """Guide the user through this one group. Show, in this order:
-1. A check that the environment runs the merged version (the installed tool or plugin): give the command that shows the version, run it yourself when you can, and give the update steps when it is old.
+1. A check that the environment runs the merged change (the installed tool or plugin): an unchanged version number proves nothing, because it may not change with each merge. Compare the installed commit, or look for the change in the installed files; run that yourself when you can. If you cannot tell, have the user update or reinstall first. Log the commit, not only the version.
 2. The preparation, the operations, and where to look.
 3. For each criterion, what is expected.
-Then ask for the result of each criterion (pass, fail or later; the user may also stop here) and wait for the answer."""
+Then ask for the result of each criterion (pass, fail or later; the user may also stop here) and wait for the answer.
+Stopping is a normal answer: still run `next`, with `failed` or `answered` according to the results given so far, so that they are recorded."""
 max_visits = 200
 on_exceed = "lint"
 
@@ -112,7 +114,7 @@ goto = "confirm_failed"
 
 [[states.guide.choices]]
 label = "answered"
-when = "The user answered and nothing failed"
+when = "Nothing failed: the user answered, or wants to stop"
 goto = "record"
 
 [states.confirm_failed]
