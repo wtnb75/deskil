@@ -10,7 +10,9 @@ This skill runs without anyone to answer: never ask the user anything while it r
 
 In opencode, run this skill with the `solo-loop` agent selected: it denies `gh` and `git push` in the shell, which `allowed-tools` cannot do there. If you know that another agent is running this skill in opencode, tell the user to switch and stop.
 
-In the steps, `<plugin root>` means `<base directory>/../..` (this plugin's directory), where `<base directory>` is the path after `Base directory for this skill:`; write it as a real path. When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file. Hand the subagent the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result.
+In the steps, `<plugin root>` means `<base directory>/../..` (this plugin's directory), where `<base directory>` is the path after `Base directory for this skill:`; write it as a real path. When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file. Hand the subagent the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result. Along with that text, give the subagent the item id and the worktree path of the item (printed by `deskil solo loop worktree add`).
+
+Each item is implemented and reviewed in its own git worktree, `.solo/cache/loop/<record id>/<ID>`, which is removed before the item's pull request is merged or handed over. This checkout is only touched at the end (`deskil solo loop finish`).
 
 ## Arguments: overriding `[loop]` for this run
 

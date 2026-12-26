@@ -105,21 +105,9 @@ def sync_default(cfg: Config) -> str:
     solo_publish.git(cfg.root, "fetch", "origin")
     base = f"origin/{default}"
 
-    def is_ancestor(old: str, new: str) -> bool:
-        res = solo_publish.git(
-            cfg.root, "merge-base", "--is-ancestor", old, new, check=False
-        )
-        # 1 means "no"; anything else is a failure of git itself
-        if res.returncode not in (0, 1):
-            first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
-            raise SoloError(
-                f"git merge-base failed: {first[0] if first else res.returncode}"
-            )
-        return res.returncode == 0
-
-    if is_ancestor(base, "HEAD"):
+    if is_ancestor(cfg, base, "HEAD"):
         return "up to date"
-    if not is_ancestor("HEAD", base):
+    if not is_ancestor(cfg, "HEAD", base):
         branch = current_branch(cfg)
         if branch == default or solo_publish.unmerged_commits(cfg, base, "HEAD"):
             raise SoloError(
@@ -143,7 +131,7 @@ def sync_default(cfg: Config) -> str:
             ).returncode
             == 0
         )
-        if has_default and not is_ancestor(local_default, base):
+        if has_default and not is_ancestor(cfg, local_default, base):
             raise SoloError(
                 f"cannot fast-forward {default} to {base}: "
                 f"the local {default} has commits not on {base}"
@@ -168,6 +156,24 @@ def sync_default(cfg: Config) -> str:
             f"switched to {default} and fast-forwarded to "
             f"{head.stdout.decode().strip()} ({base})"
         )
+    return fast_forward(cfg, base)
+
+
+def is_ancestor(cfg: Config, old: str, new: str) -> bool:
+    res = solo_publish.git(
+        cfg.root, "merge-base", "--is-ancestor", old, new, check=False
+    )
+    # 1 means "no"; anything else is a failure of git itself
+    if res.returncode not in (0, 1):
+        first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
+        raise SoloError(
+            f"git merge-base failed: {first[0] if first else res.returncode}"
+        )
+    return res.returncode == 0
+
+
+def fast_forward(cfg: Config, base: str) -> str:
+    """Merge `base` into HEAD, fast-forward only; raises and changes nothing otherwise."""
     # a user's merge.autoStash must not stash the uncommitted changes
     res = solo_publish.git(
         cfg.root,
@@ -186,6 +192,38 @@ def sync_default(cfg: Config) -> str:
         raise SoloError(f"cannot fast-forward to {base}: {reason}")
     head = solo_publish.git(cfg.root, "rev-parse", "--short", "HEAD")
     return f"fast-forwarded to {head.stdout.decode().strip()} ({base})"
+
+
+def wip_commit(cfg: Config, item_id: str) -> str:
+    """Commit everything on the item branch as it is (no hooks, not pushed); the branch name."""
+    branch, _default = _require_item_branch(cfg, item_id)
+    _stage_all(cfg)
+    # A commit records only the id of a nested repository: its files would be lost.
+    raw = solo_publish.git(cfg.root, "diff", "--cached", "--raw", "-z").stdout
+    for field in raw.split(b"\0"):
+        if field.startswith(b":") and field.split()[1] == b"160000":
+            raise SoloError("there is a new or changed nested repository")
+    solo_publish.git(
+        cfg.root,
+        "commit",
+        "--no-verify",
+        "-m",
+        f"WIP: {item_id} (saved before removing its worktree)",
+    )
+    return branch
+
+
+def _stage_all(cfg: Config) -> None:
+    solo_publish.git(cfg.root, "add", "-A")
+    # never the tools' own state: `.flow/` (deskil flow runs) and `.solo/cache/` (texts for the CLI)
+    solo_publish.git(
+        cfg.root,
+        "reset",
+        "-q",
+        "--",
+        *(d.rstrip("/") for d in TOOL_STATE_DIRS),
+        check=False,
+    )
 
 
 # --- item ids and branches ---
@@ -256,16 +294,7 @@ def squash_commit(cfg: Config, message_file: Path, follow_up: bool = False) -> s
         .stdout.decode()
         .strip()
     )
-    solo_publish.git(cfg.root, "add", "-A")
-    # never the tools' own state: `.flow/` (deskil flow runs) and `.solo/cache/` (texts for the CLI)
-    solo_publish.git(
-        cfg.root,
-        "reset",
-        "-q",
-        "--",
-        *(d.rstrip("/") for d in TOOL_STATE_DIRS),
-        check=False,
-    )
+    _stage_all(cfg)
     tree = solo_publish.git(cfg.root, "write-tree").stdout.decode().strip()
     base_tree = (
         solo_publish.git(cfg.root, "rev-parse", f"{base}^{{tree}}")

@@ -1103,7 +1103,7 @@ AGENT = ROOT / "plugins" / "solo" / "agents" / "impl-worker.md"
 def test_loop_merged_path(tmp_path):
     out = path_of(
         "loop",
-        ["started", "next", "pr", "skip", "merge", "merged", "stop", "no"],
+        ["started", "next", "pr", "skip", "removed", "merge", "merged", "stop", "no"],
         tmp_path,
     )
     assert out == [
@@ -1111,11 +1111,12 @@ def test_loop_merged_path(tmp_path):
         "next",
         "implement",
         "review_check",
+        "cleanup",
         "mode_check",
         "merge",
         "next",
-        "wiki_check",
         "finish",
+        "wiki_check",
         "report",
     ]
 
@@ -1129,13 +1130,13 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
         "implement",
         "fail",
         "next",
-        "wiki_check",
         "finish",
+        "wiki_check",
         "report",
     ]
     out = path_of(
         "loop",
-        ["started", "next", "pr", "skip", "merge", "refused", "stop", "no"],
+        ["started", "next", "pr", "skip", "removed", "merge", "refused", "stop", "no"],
         tmp_path,
     )
     assert out == [
@@ -1143,12 +1144,13 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
         "next",
         "implement",
         "review_check",
+        "cleanup",
         "mode_check",
         "merge",
         "fail",
         "next",
-        "wiki_check",
         "finish",
+        "wiki_check",
         "report",
     ]
 
@@ -1157,20 +1159,26 @@ def test_loop_failed_and_refused_items_are_recorded_then_the_loop_goes_on(tmp_pa
 def test_loop_review_sits_between_implement_and_merge(tmp_path):
     base = ["started", "next", "pr"]
     tail = ["merge", "merged", "stop", "no"]
-    assert path_of("loop", base + ["run", "clean"] + tail, tmp_path)[2:8] == [
+    assert path_of("loop", base + ["run", "clean", "removed"] + tail, tmp_path)[
+        2:9
+    ] == [
         "implement",
         "review_check",
         "review",
+        "cleanup",
         "mode_check",
         "merge",
         "next",
     ]
-    out = path_of("loop", base + ["run", "findings", "fixed"] + tail, tmp_path)
-    assert out[2:9] == [
+    out = path_of(
+        "loop", base + ["run", "findings", "fixed", "removed"] + tail, tmp_path
+    )
+    assert out[2:10] == [
         "implement",
         "review_check",
         "review",
         "review_fix",
+        "cleanup",
         "mode_check",
         "merge",
         "next",
@@ -1183,7 +1191,18 @@ def test_loop_review_sits_between_implement_and_merge(tmp_path):
 def test_loop_handoff_path_skips_merge_and_goes_on(tmp_path):
     out = path_of(
         "loop",
-        ["started", "next", "pr", "run", "clean", "handoff", "checked", "stop", "no"],
+        [
+            "started",
+            "next",
+            "pr",
+            "run",
+            "clean",
+            "removed",
+            "handoff",
+            "checked",
+            "stop",
+            "no",
+        ],
         tmp_path,
     )
     assert out == [
@@ -1192,11 +1211,12 @@ def test_loop_handoff_path_skips_merge_and_goes_on(tmp_path):
         "implement",
         "review_check",
         "review",
+        "cleanup",
         "mode_check",
         "handoff",
         "next",
-        "wiki_check",
         "finish",
+        "wiki_check",
         "report",
     ]
     assert "merge" not in out
@@ -1206,12 +1226,23 @@ def test_loop_handoff_path_skips_merge_and_goes_on(tmp_path):
 def test_loop_handoff_refusal_goes_to_fail(tmp_path):
     out = path_of(
         "loop",
-        ["started", "next", "pr", "skip", "handoff", "refused", "stop", "no"],
+        [
+            "started",
+            "next",
+            "pr",
+            "skip",
+            "removed",
+            "handoff",
+            "refused",
+            "stop",
+            "no",
+        ],
         tmp_path,
     )
-    assert out[2:8] == [
+    assert out[2:9] == [
         "implement",
         "review_check",
+        "cleanup",
         "mode_check",
         "handoff",
         "fail",
@@ -1236,28 +1267,30 @@ def test_loop_review_gives_the_reviewer_only_the_diff_and_the_acceptance_criteri
     states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
     review = " ".join(states["review"]["prompt"].split())
     assert "Give it only two things: the diff and the acceptance criteria" in review
-    assert "`deskil solo diff`" in review and "## Acceptance" in review
+    assert "`deskil solo -C '<worktree>' diff`" in review and "## Acceptance" in review
     assert "Do not give it the decision" in review
-    assert "deskil solo review-signals" in states["review_check"]["prompt"]
+    assert (
+        "deskil solo -C '<worktree>' review-signals" in states["review_check"]["prompt"]
+    )
     assert "review_min_lines" in states["review_check"]["prompt"]
     fix = " ".join(states["review_fix"]["prompt"].split())
     assert "rejected/<ID>.md" in fix and "Fix the adopted ones" in fix
-    assert "deskil solo commit --follow-up" in fix
+    assert "deskil solo -C '<worktree>' commit --follow-up" in fix
 
 
 @LOOP
 def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
     out = path_of("loop", ["started", "stop", "no"], tmp_path)
-    assert out == ["start", "next", "wiki_check", "finish", "report"]
+    assert out == ["start", "next", "finish", "wiki_check", "report"]
     assert path_of("loop", ["refused"], tmp_path) == ["start", "report_cannot_start"]
 
 
 @LOOP
 def test_loop_repetition_is_bounded_by_the_run_wide_visit_limit(tmp_path):
     # The failed path is the shortest per item (the dry-run stops after 1000 steps).
-    results = ["started", *["next", "failed"] * 201]
+    results = ["started", *["next", "failed"] * 200, "no"]
     out = path_of("loop", results, tmp_path)
-    assert out.count("next") == 200 and out[-2:] == ["finish", "report"]
+    assert out.count("next") == 200 and out[-3:] == ["finish", "wiki_check", "report"]
 
 
 @LOOP
@@ -1273,7 +1306,7 @@ def test_loop_visit_limits_are_above_the_max_items_upper_bound():
 @pytest.mark.parametrize(
     "item",
     [
-        pytest.param(["next", "pr", "skip", "merge", "merged"], id="merged"),
+        pytest.param(["next", "pr", "skip", "removed", "merge", "merged"], id="merged"),
         pytest.param(["next", "failed"], id="failed"),
     ],
 )
@@ -1283,7 +1316,7 @@ def test_loop_processes_max_items_and_still_reaches_the_stop(flow, item):
     # `next` is entered once per item, plus once to receive the `stop`.
     out = flow._walk_scenario(defn, ["started", *item * most, "stop", "no"])
     assert out.count("next") == most + 1
-    assert out[-4:] == ["next", "wiki_check", "finish", "report"]
+    assert out[-4:] == ["next", "finish", "wiki_check", "report"]
 
 
 @LOOP
@@ -1475,6 +1508,7 @@ def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_th
             "implement": ["run_id", "merge_only"],
             "review_check": ["run_id"],
             "mode_check": ["run_id"],
+            "cleanup": ["run_id"],
             "handoff": ["run_id", "merge_only"],
             "review": ["merge_only"],
             "review_fix": ["run_id", "merge_only"],
@@ -1513,17 +1547,17 @@ def test_loop_one_round_shows_fewer_note_characters_than_before_the_regrouping()
 @LOOP
 def test_loop_updates_the_wiki_before_reporting_when_the_settings_say_so(tmp_path):
     out = path_of("loop", ["started", "stop", "yes"], tmp_path)
-    assert out == ["start", "next", "wiki_check", "update_wiki", "finish", "report"]
+    assert out == ["start", "next", "finish", "wiki_check", "update_wiki", "report"]
 
 
 @LOOP
-def test_loop_leaves_the_item_branch_after_the_wiki_and_before_the_report():
+def test_loop_updates_the_checkout_before_the_wiki_and_the_report():
     import tomllib
 
     states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
-    assert states["finish"]["goto"] == "report"
+    assert states["finish"]["goto"] == "wiki_check"
     assert "deskil solo loop finish" in states["finish"]["prompt"]
-    assert states["update_wiki"]["goto"] == "finish"
+    assert states["update_wiki"]["goto"] == "report"
     assert "finish" in states["report"]["prompt"]
     # the run-wide limits end in finish too, never straight in the report
     for name in ("next", "implement", "merge", "fail"):
@@ -1537,10 +1571,58 @@ def test_loop_delegates_the_wiki_update_to_the_wiki_worker():
     states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
     assert states["update_wiki"]["delegate"] == "solo:wiki-worker"
     assert (
-        states["update_wiki"]["goto"] == "finish"
-    )  # a failed wiki update never stops the report: finish always goes on to it
-    assert states["finish"]["goto"] == "report"
+        states["update_wiki"]["goto"] == "report"
+    )  # a failed wiki update never stops the report
+    assert states["finish"]["goto"] == "wiki_check"
     assert "deskil solo wiki enabled" in states["wiki_check"]["prompt"]
+
+
+def prompts(skill: str) -> dict[str, str]:
+    states = tomllib.loads(flow_path(skill).read_text(encoding="utf-8"))["states"]
+    return {n: " ".join(s.get("prompt", "").split()) for n, s in states.items()}
+
+
+@LOOP
+def test_loop_makes_the_worktree_with_the_item_and_hands_it_to_the_workers():
+    states = prompts("loop")
+    assert "deskil solo loop worktree add <ID> --run <record id>" in states["next"]
+    assert "uv tool upgrade deskil" in states["next"]
+    assert "--arg 'dir=<worktree>'" in states["implement"]
+    for name in ("review_check", "review", "review_fix"):
+        assert "deskil solo -C '<worktree>'" in states[name], name
+    agent = AGENT.read_text(encoding="utf-8")
+    assert "dir=<worktree>" in agent and "deskil solo -C" in agent
+    assert "worktree path" in (SKILLS_DIR / "loop" / "SKILL.md").read_text("utf-8")
+
+
+@LOOP
+def test_loop_removes_the_worktree_before_merge_handoff_and_fail(tmp_path):
+    states = prompts("loop")
+    remove = "deskil solo loop worktree remove <ID> --run <record id>"
+    assert remove in states["cleanup"]
+    assert states["fail"].index(remove) < states["fail"].index("deskil solo loop fail")
+    for tail in (["merge", "merged"], ["handoff", "checked"]):
+        results = ["started", "next", "pr", "skip", "removed", *tail, "stop", "no"]
+        out = path_of("loop", results, tmp_path)
+        assert out.index("cleanup") < out.index(tail[0])
+    out = path_of("loop", ["started", "next", "pr", "skip", "kept"], tmp_path)
+    assert out[4:6] == ["cleanup", "fail"]
+    assert "removed with a WIP commit" in states["fail"]
+    out = path_of("loop", ["started", "no_worktree", "stop", "no"], tmp_path)
+    assert out[1:3] == ["next", "fail"]
+
+
+@IMPL
+def test_impl_can_work_in_a_given_directory_and_defaults_to_this_one():
+    raw = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))
+    assert raw["args"]["dir"] == {"default": "."}
+    always = " ".join(raw["notes"]["always"])
+    assert "deskil solo -C '{{arg.dir}}'" in always and "absolute path" in always
+    for name in ("review", "simplify", "security_review"):
+        assert "external_review" in raw["states"][name]["notes"], name
+    assert (
+        "deskil solo -C '{{arg.dir}}' diff" in raw["notes"]["common"]["external_review"]
+    )
 
 
 # --- wiki ----------------------------------------------------------------------
@@ -1981,7 +2063,7 @@ REVIEW_POINTS = (
     "treat every code comment as a claim, not as a fact",
     "`file:line: finding`",
     "`no findings`",
-    "deskil solo diff",
+    "the subagent runs it itself",
     "nothing else of the item",
     "Do not give it the decision, the background",
 )

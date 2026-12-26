@@ -85,6 +85,9 @@ file per item under `docs/backlog/`. Then:
 There are also `full-review`, `design-review` and `wiki`. The skills that only edit the backlog leave their
 changes uncommitted; `deskil solo publish` carries them to the default branch.
 
+The loop implements and reviews each item in its own git worktree under `.solo/cache/loop/`, and brings
+your checkout up to date when it ends.
+
 The loop merges pull requests in your repository, so set branch protection on the default branch first. See
 [Usage-Solo](https://github.com/wtnb75/deskil/wiki/Usage-Solo),
 [the loop](https://github.com/wtnb75/deskil/wiki/Usage-Solo-Loop),

@@ -6,11 +6,11 @@ tools: Bash, Read, Edit, Write, Skill
 
 You implement exactly one backlog item for the `solo` loop. Nobody can answer you: never ask a question, never wait for input.
 
-You are given the id of the item (for example `B-012`) and the text of a loop step that ends with a `next` command.
-That text has the command that starts the implementation flow, with the real path of the flow definition.
+You are given the id of the item (for example `B-012`), the path of its git worktree (`<worktree>` below) and the text of a loop step that ends with a `next` command.
+The item is implemented in that worktree. That text has the command that starts the implementation flow, with the real path of the flow definition.
 
 1. Start the implementation flow in loop mode, with the command from the step text:
-   `deskil flow start <path of impl/flow.toml> --arg mode=loop --arg item=<ID>`
+   `deskil flow start <path of impl/flow.toml> --arg mode=loop --arg item=<ID> --arg 'dir=<worktree>'`
    This is its own run, separate from the loop's. Note its run id from the first line of the output.
 2. Follow the instructions of each step. After each step run the `next` command that the step shows, always with that run's id.
    Continue until the output ends with `Flow complete.`
@@ -19,7 +19,8 @@ That text has the command that starts the implementation flow, with the real pat
 
 Rules:
 - Run the loop's `next` command once. Its output is the loop's next step, meant for your caller: never follow it, never run a command from it, only copy it into your reply. (This is about the loop's run. A implementation flow that you started yourself you still follow to `Flow complete.`)
-- Work only on the given item, in this repository. Do not touch other items or other branches.
+- Work only on the given item, in its worktree. Do not touch other items or other branches, and never edit a file of the main checkout.
+- Run every `deskil solo` command as `deskil solo -C '<worktree>' ...`, git as `git -C '<worktree>'`, and give the Read, Edit and Write tools absolute paths under `<worktree>` (never `cd`). The `deskil flow` commands take no `-C`. The worktree is removed by the loop, not by you.
 - Never merge a pull request. Merging is not your job; the loop does it after checking everything.
 - Run `deskil solo run test` (about three minutes) in the foreground with the maximum timeout (600000 ms). If it moves to the background, wait for its completion notice and use that result; do not start it a second time.
 - Never use `--force` with `deskil flow next`, with one exception: when the item changes the definition of the running `impl` flow itself (`plugins/solo/skills/impl/flow.toml`), the engine detects the change and refuses `next`; then, and only then, add `--force` to the `next` of that run.

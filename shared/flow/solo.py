@@ -6,6 +6,7 @@ Standard library only (Python 3.11+).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -33,6 +34,7 @@ import solo_wiki
 from atomic import write_atomic
 from solo_config import (
     COMMAND_NAMES,
+    CONFIG_PATH,
     LOOP_INT_RANGES,
     Config,
     SoloError,
@@ -679,8 +681,7 @@ def adopt_run(cfg: Config, run_id: str) -> Path:
     once the config is written, `deskil flow` looks in the solo state directory instead.
     Nothing is overwritten: if the run is missing or the destination has it, nothing moves.
     """
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", run_id) or ".." in run_id:
-        raise SoloError(f"not a valid run id: {run_id}")
+    solo_loop.check_run_id(run_id)
     source = _flow_runs_dir(cfg)
     dest = solo_loop.state_dir(cfg)
     record = f"{run_id}.json"
@@ -838,6 +839,13 @@ def cmd_loop(args: argparse.Namespace) -> int:
     if args.loop_command == "finish":
         print(solo_loop.finish(cfg))
         return 0
+    if args.loop_command == "worktree":
+        if args.worktree_command == "add":
+            path = solo_loop.add_worktree(cfg, args.id, args.run)
+            print(f"worktree: {path}")
+        else:
+            print(solo_loop.remove_worktree(cfg, args.id, args.run))
+        return 0
     raise AssertionError(args.loop_command)
 
 
@@ -910,6 +918,12 @@ COMMANDS.update(
 def _build_parser(prog: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=prog, description="solo development tools")
     parser.add_argument("--version", action="version", version=f"solo {VERSION}")
+    parser.add_argument(
+        "-C",
+        dest="directory",
+        metavar="DIR",
+        help="run as if started in DIR, a project root of this repository (an item worktree)",
+    )
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     sub.add_parser("next-id", help="print the next free item id")
     p = sub.add_parser(
@@ -1206,8 +1220,22 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     lsub.add_parser(
         "finish",
-        help="leave the item branch: detach at origin's default branch (clean tree only)",
+        help=(
+            "bring a clean checkout to origin's default branch (leaving an item branch), "
+            "or change nothing"
+        ),
     )
+    q = lsub.add_parser("worktree", help="the worktree of one item of a run")
+    tsub = q.add_subparsers(
+        dest="worktree_command", metavar="<worktree command>", required=True
+    )
+    for name, text in (
+        ("add", "make it at origin's default branch and print `worktree: <path>`"),
+        ("remove", "save uncommitted work as a WIP commit, then remove it"),
+    ):
+        w = tsub.add_parser(name, help=text)
+        w.add_argument("id")
+        w.add_argument("--run", metavar="ID", required=True)
     p = sub.add_parser(
         "statusline", help="save the rate limits from the status line input"
     )
@@ -1261,6 +1289,16 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     return parser
 
 
+def _git_common_dir(directory: Path) -> Path | None:
+    """The git directory shared by all worktrees of the repository around `directory`."""
+    try:
+        res = solo_publish.git(directory, "rev-parse", "--git-common-dir", check=False)
+    except SoloError:
+        return None
+    out = res.stdout.decode().strip()
+    return (directory / out).resolve() if res.returncode == 0 and out else None
+
+
 def main(argv: list[str] | None = None, prog: str = "deskil solo") -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = _build_parser(prog)
@@ -1271,8 +1309,28 @@ def main(argv: list[str] | None = None, prog: str = "deskil solo") -> int:
     if args.command is None:
         parser.print_usage(sys.stderr)
         return 2
+    where: contextlib.AbstractContextManager = contextlib.nullcontext()
+    if args.directory is not None:
+        # Its own config is required: from any other directory (a removed or half made
+        # worktree) the commands would walk up and work on the checkout around it.
+        if not args.directory or not (Path(args.directory) / CONFIG_PATH).is_file():
+            sys.stderr.write(
+                f"solo: not a project root (no {CONFIG_PATH.as_posix()}): "
+                f"'{args.directory}'\n"
+            )
+            return 1
+        # `run` executes the commands of DIR's config: never one of an unrelated project
+        here = _git_common_dir(Path.cwd())
+        if here is None or _git_common_dir(Path(args.directory)) != here:
+            sys.stderr.write(
+                f"solo: -C takes a directory of the same git repository: "
+                f"'{args.directory}'\n"
+            )
+            return 1
+        where = contextlib.chdir(args.directory)
     try:
-        return COMMANDS[args.command](args)
+        with where:
+            return COMMANDS[args.command](args)
     except SoloError as exc:
         sys.stderr.write(f"solo: {exc}\n")
         return 1

@@ -15,7 +15,7 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import solo_branch
@@ -24,6 +24,7 @@ import solo_proc
 import solo_publish
 from atomic import write_atomic
 from solo_config import (
+    CONFIG_PATH,
     Config,
     SoloError,
     parse_loop_overrides,
@@ -279,24 +280,140 @@ def origin_items(cfg: Config) -> list[solo_items.Item]:
 
 
 def finish(cfg: Config) -> str:
-    """Leave the item branch the loop ended on: detach at `origin/<default branch>`.
+    """Bring a clean checkout to `origin/<default branch>`, or change nothing and say why.
 
-    Detaching works where `git switch <default>` does not (a worktree: another checkout holds
-    the default branch). Nothing is changed unless the tree is clean and the checked-out branch
-    is an item branch (`solo/<ID>[-N]`); the branch itself is kept. Returns what happened.
+    An item branch is left by detaching (that works where `git switch <default>` does not, in a
+    worktree while another checkout holds the default branch; the branch is kept). Any other
+    checkout is only fast-forwarded. Returns what happened.
     """
     try:
-        branch = solo_branch.current_branch(cfg)
+        branch: str | None = solo_branch.current_branch(cfg)
     except SoloError:
-        return "stayed on a detached HEAD: there is no branch to leave"
-    if not solo_branch.item_branch_re(cfg).match(branch):
-        return f"stayed on {branch}: not an item branch"
+        branch = None
+    name = branch or "a detached HEAD"
+    default = solo_publish.default_branch(cfg.root)
+    # before the check of the tree: the report reads origin, whatever happens to the checkout
+    solo_publish.git(cfg.root, "fetch", "origin")
     if solo_branch.dirty_entries(cfg):
-        return f"stayed on {branch}: uncommitted changes (commit or publish them first)"
+        return f"stayed on {name}: uncommitted changes (commit or publish them first)"
+    base = f"origin/{default}"
+    if branch and solo_branch.item_branch_re(cfg).match(branch):
+        solo_publish.git(cfg.root, "switch", "--detach", base)
+        return f"detached at {base} (was {branch})"
+    if solo_branch.is_ancestor(cfg, base, "HEAD"):
+        return "up to date"
+    if not solo_branch.is_ancestor(cfg, "HEAD", base):
+        return f"stayed on {name}: HEAD and {base} have diverged"
+    try:
+        return solo_branch.fast_forward(cfg, base)
+    except SoloError as exc:
+        return f"stayed on {name}: {exc}"
+
+
+# --- item worktrees ---
+
+
+def _shown(cfg: Config, text: object) -> str:
+    """`text` with the checkout's own absolute path left out: it can reach a pull request."""
+    return str(text).replace(f"{cfg.root}{os.sep}", "").replace(str(cfg.root), ".")
+
+
+def check_run_id(run_id: str) -> None:
+    """A run id becomes part of a path: accept a plain name only."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", run_id) or ".." in run_id:
+        raise SoloError(f"not a valid run id: {run_id}")
+
+
+def _worktree_path(cfg: Config, item_id: str, run_id: str) -> Path:
+    """`.solo/cache/loop/<run>/<ID>`, after checking both ids and that no part is a link."""
+    solo_branch.check_item_id(cfg, item_id)
+    check_run_id(run_id)
+    load_run(cfg, run_id)
+    path = cfg.root
+    for part in (".solo", "cache", "loop", run_id, item_id):
+        path = path / part
+        if path.is_symlink():
+            raise SoloError(f"refusing to work through a symlink: {_shown(cfg, path)}")
+    return path
+
+
+def add_worktree(cfg: Config, item_id: str, run_id: str) -> Path:
+    """A detached worktree of origin's default branch for one item of a run."""
+    path = _worktree_path(cfg, item_id, run_id)
+    if path.exists():
+        raise SoloError(f"already exists: {_shown(cfg, path)}")
     default = solo_publish.default_branch(cfg.root)
     solo_publish.git(cfg.root, "fetch", "origin")
-    solo_publish.git(cfg.root, "switch", "--detach", f"origin/{default}")
-    return f"detached at origin/{default} (was {branch})"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    solo_publish.git(
+        cfg.root, "worktree", "add", "--detach", str(path), f"origin/{default}"
+    )
+    # Without its own config, `solo -C` would walk up and work on this checkout.
+    config = path / CONFIG_PATH
+    if config.is_symlink() or not config.is_file():
+        solo_publish.git(cfg.root, "worktree", "remove", "--force", str(path))
+        raise SoloError(
+            f"origin/{default} has no {CONFIG_PATH.as_posix()}: no worktree was made"
+        )
+    return path
+
+
+def remove_worktree(cfg: Config, item_id: str, run_id: str) -> str:
+    """Remove the item's worktree (the branch stays), keeping uncommitted work as a WIP commit.
+
+    Raises, and keeps the worktree, when that commit cannot be made.
+    """
+    path = _worktree_path(cfg, item_id, run_id)
+    if not path.exists():
+        solo_publish.git(cfg.root, "worktree", "prune", check=False)
+        return f"no worktree: {_shown(cfg, path)}"
+    # A broken worktree makes git walk up: it must never commit in another checkout.
+    res = solo_publish.git(path, "rev-parse", "--show-toplevel", check=False)
+    top = res.stdout.decode().strip()
+    if res.returncode != 0 or Path(top).resolve() != path.resolve():
+        raise SoloError(
+            f"kept {_shown(cfg, path)}: git does not see it as a worktree of its own"
+        )
+    inside = replace(
+        cfg, root=path, backlog_dir=path / cfg.backlog_dir.relative_to(cfg.root)
+    )
+    on_branch = solo_publish.git(path, "symbolic-ref", "-q", "HEAD", check=False)
+    if on_branch.returncode != 0:
+        default = solo_publish.default_branch(cfg.root)
+        if not solo_branch.is_ancestor(inside, "HEAD", f"origin/{default}"):
+            raise SoloError(
+                f"kept {_shown(cfg, path)}: its detached HEAD has commits on no branch"
+            )
+    saved = None
+    try:
+        if solo_branch.dirty_entries(inside):
+            saved = solo_branch.wip_commit(inside, item_id)
+    except SoloError as exc:
+        raise SoloError(
+            _shown(cfg, f"kept {path} (uncommitted changes): {exc}")
+        ) from exc
+    solo_publish.git(cfg.root, "worktree", "remove", "--force", str(path))
+    if saved:
+        return f"removed with a WIP commit on {saved}: {_shown(cfg, path)}"
+    return f"removed: {_shown(cfg, path)}"
+
+
+def _rejected_count(cfg: Config) -> int:
+    """The `rejected/*.md` files on origin's default branch (the local ones if it cannot be read)."""
+    rejected = cfg.backlog_dir / "rejected"
+    try:
+        default = solo_publish.default_branch(cfg.root)
+        res = solo_publish.git(
+            cfg.root,
+            "ls-tree",
+            "--name-only",
+            "-z",
+            f"origin/{default}",
+            f"{rejected.relative_to(cfg.root).as_posix()}/",
+        )
+    except SoloError:
+        return len(list(rejected.glob("*.md"))) if rejected.is_dir() else 0
+    return sum(name.endswith(b".md") for name in res.stdout.split(b"\0"))
 
 
 def report(cfg: Config, run: LoopRun) -> str:
@@ -326,7 +443,7 @@ def report(cfg: Config, run: LoopRun) -> str:
     lines.append(f"stopped: {run.stop}" if run.stop else "stopped: not yet")
     lines += _notes_lines(run)
     rejected = cfg.backlog_dir / "rejected"
-    count = len(list(rejected.glob("*.md"))) if rejected.is_dir() else 0
+    count = _rejected_count(cfg)
     if count:
         lines.append(
             f"rejected findings: {count} "
@@ -859,7 +976,9 @@ def fail_item(
     The run is updated whatever happens, so a failed item is not tried again in this run.
     """
     run = load_run(cfg, run_id)
-    reason = clean_reason(reason) if reason else run.refusals.get(item_id, "")
+    reason = (
+        clean_reason(_shown(cfg, reason)) if reason else run.refusals.get(item_id, "")
+    )
     if not reason:
         raise SoloError(
             f"no reason given for {item_id} and `merge` recorded no refusal for it "
