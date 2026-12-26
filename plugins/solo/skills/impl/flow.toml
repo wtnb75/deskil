@@ -7,6 +7,9 @@ default = "interactive"
 [args.item]
 default = ""
 
+[args.dir]
+default = "."
+
 [notes]
 always = [
   "Mode: {{arg.mode}}. In `loop` mode nobody can answer: never ask the user anything, never wait for an answer, and never stop to ask. Where this flow says to ask, decide the way it says for loop mode, and if you cannot go on, report the failure with the line `FAILED: <reason>`.",
@@ -15,6 +18,7 @@ always = [
   "Never change the scope of the item: follow its decision and its acceptance criteria. If they are not enough to implement it, say so and stop instead of guessing.",
   "Follow the project's own rules (CLAUDE.md): language of code and docs, tools, commit style.",
   "Do not `cd` in Bash: the directory stays changed for later calls. Use `git -C <dir>` or absolute paths instead.",
+  "Item directory: `{{arg.dir}}`. When it is not `.`, it is the git worktree of the item: work only there, never in this checkout. Run every `deskil solo <command>` as `deskil solo -C '{{arg.dir}}' <command>` (`show`, `set`, `check`, `lint`, `status` and `security-signals` too) and git as `git -C '{{arg.dir}}'`, and read and write every file of the project (code, docs, backlog, `.solo/cache/`) by its absolute path under that directory. `deskil flow` takes no `-C`.",
   "If the item changes a flow definition or a script, the change does not affect the running run: it takes effect from the next run. If you change the definition of this running `impl` flow itself, the engine detects the change and refuses `deskil flow next`; from then on add `--force` to `next` (only in this case).",
 ]
 
@@ -166,6 +170,7 @@ prompt = """Implement the plan, writing each test first and watching it fail bef
 goto = "verify"
 
 [notes.common]
+external_review = "When the item directory is not `.`: a review skill reads the current directory, which is not the item's. Use it only if you can give it `{{arg.dir}}` as its target; otherwise review the output of `deskil solo -C '{{arg.dir}}' diff` yourself. An empty diff of this checkout is not a review."
 # pick and check_unpublished can ask the user but are not gates: a loop run passes them without asking.
 no_gate = "This step is not a gate, although it asks the user in `interactive` mode: it also runs in `loop` mode, where nobody can answer, and a gate would make the AI write an approval that nobody gave. Run `next` without an approval argument."
 run_test = "`deskil solo run test` takes about three minutes, longer than the default tool timeout. Run each of the three commands in the foreground with the maximum timeout (600000 ms). If a command still moves to the background, wait for its completion notice and use that result; do not start it a second time. Never write your own polling loop (`until`, `sleep`, `rg -q` or similar) to wait for it. Never send the final report while a background command is still running."
@@ -192,6 +197,7 @@ max_visits = 2
 on_exceed = "report_fail"
 
 [states.review]
+notes = ["external_review"]
 prompt = """Review your own change and list the findings (file:line, finding). If a review skill such as `code-review` is available,
 run it; otherwise review the change yourself, looking for bugs, missing tests and anything outside the item's scope.
 In either case, also check these points: error handling and behavior on failure; boundary values and empty input;
@@ -218,6 +224,7 @@ when = "Nothing was fixed (no findings, or all were rejected)"
 goto = "simplify"
 
 [states.simplify]
+notes = ["external_review"]
 prompt = """Review the part you changed for reuse, simplicity and efficiency (if a `simplify` skill is available, use it): duplicated code
 that an existing helper already covers, needless complexity, wasted work. Do not change the behavior, and stay inside the scope of this item.
 Treat every code comment, docstring and description as a claim, not as a verified fact: never take a comment as the specification
@@ -257,6 +264,7 @@ when = "The last line is `skip: ...` (the reason is noted in one line)"
 goto = "independent_review"
 
 [states.security_review]
+notes = ["external_review"]
 prompt = """Review the part you changed for security (if a `security-review` skill is available, use it): command and shell execution,
 file and path handling (`..`, symlinks, permissions), parsing of external input (`eval`, `pickle`, `yaml.load`), network, authentication,
 tokens, environment variables and dependencies. If the project has a note on its attack surface (B-110), read it and use it to judge.

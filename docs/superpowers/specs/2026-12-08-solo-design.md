@@ -280,7 +280,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 **開始時の確認**（**私の判断**）: `loop start` は、作業ツリーに未 commit の変更があれば、理由を示して始めずに終了する。未反映のバックログがあれば `publish` を、ほかの変更は commit を案内する。
 
-**実行の記録**: `loop start` が `<保存先>/loop/<id>.json` を作る。`claude --worktree` のように起動した worktree は終了時に消されうるので、保存先は作業ツリーの外にでき、設定で変えられる。優先順は、環境変数 `SOLO_STATE_DIR` → 設定の `[loop] state_dir` → 既定の `<git の共通ディレクトリ>/solo/`（`git rev-parse --git-common-dir`。全 worktree で共有され、worktree を消しても残り、commit されない）。`state_dir` は `~` を展開し、相対パスはメインの作業ツリー起点とする（既定の場所と相対パスの扱いは**私の判断**）。処理した件数、試した項目、連続失敗の回数を持ち、`merge` と失敗の記録が結果を書き込み、`loop next` が読む。flow は繰り返しに `max_visits` を要求するので、定義では `on_exceed = "finish"` を持つステートの `max_visits` を 200 にする。`max_items` は 100 以下とする（`lint` で検査する）。`next` には、項目の数より 1 回多く入る（最後に `stop` を受け取る）ので、`max_visits` は `max_items` の上限より大きくなければならない。そうでないと、`stop` を記録せず、`wiki_check` も通らずに `finish` へ進む。失敗した項目も処理した件数に数えるので、`fail` を経る経路でも、この回数は変わらない。
+**実行の記録**: `loop start` が `<保存先>/loop/<id>.json` を作る。`claude --worktree` のように起動した worktree は終了時に消されうるので、保存先は作業ツリーの外にでき、設定で変えられる。優先順は、環境変数 `SOLO_STATE_DIR` → 設定の `[loop] state_dir` → 既定の `<git の共通ディレクトリ>/solo/`（`git rev-parse --git-common-dir`。全 worktree で共有され、worktree を消しても残り、commit されない）。`state_dir` は `~` を展開し、相対パスはメインの作業ツリー起点とする（既定の場所と相対パスの扱いは**私の判断**）。処理した件数、試した項目、連続失敗の回数を持ち、`merge` と失敗の記録が結果を書き込み、`loop next` が読む。flow は繰り返しに `max_visits` を要求するので、定義では `on_exceed = "finish"` を持つステートの `max_visits` を 200 にする。`max_items` は 100 以下とする（`lint` で検査する）。`next` には、項目の数より 1 回多く入る（最後に `stop` を受け取る）ので、`max_visits` は `max_items` の上限より大きくなければならない。そうでないと、`stop` を記録せずに `finish` へ進む。失敗した項目も処理した件数に数えるので、`fail` を経る経路でも、この回数は変わらない。
 
 **マージ条件**（`merge` が CLI の中で検査する）:
 

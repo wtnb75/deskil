@@ -40,6 +40,10 @@ PLATFORM_WARNING = (
     "(os.killpg is missing)"
 )
 
+ITEM_WORKTREE_RE = re.compile(
+    r"[/\\]\.solo[/\\]cache[/\\]loop[/\\][^/\\]+[/\\][^/\\]+$"
+)
+
 VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 
 # (argv) -> (exit code, stdout); raises ProcError when the tool cannot run.
@@ -47,7 +51,7 @@ ToolRunner = Callable[[list[str]], tuple[int, str]]
 
 
 def run_tool(argv: list[str]) -> tuple[int, str]:
-    """Run `argv` (a `--version` call) with a short time limit."""
+    """Run `argv` (a quick read-only call) with a short time limit."""
     done = run(argv, cwd=Path.cwd(), timeout=15, text=True)
     return done.returncode, done.stdout
 
@@ -80,6 +84,22 @@ def check_tool(name: str, runner: ToolRunner) -> str | None:
     return None
 
 
+def item_worktrees(runner: ToolRunner) -> list[str]:
+    """Item worktrees of the loop that exist now (none outside a repository or without git)."""
+    try:
+        code, out = runner(["git", "worktree", "list", "--porcelain"])
+    except ProcError:
+        return []
+    if code != 0:
+        return []
+    paths = [
+        line.removeprefix("worktree ")
+        for line in out.splitlines()
+        if line.startswith("worktree ")
+    ]
+    return [p for p in paths if ITEM_WORKTREE_RE.search(p) and Path(p).is_dir()]
+
+
 def check(
     runner: ToolRunner | None = None, platform: str | None = None
 ) -> tuple[list[str], list[str]]:
@@ -90,4 +110,8 @@ def check(
     warnings = []
     if not platform.startswith(SUPPORTED_PLATFORMS):
         warnings.append(PLATFORM_WARNING.format(platform=platform))
+    warnings += [
+        f"warning: item worktree (left over, or a loop is running): {path}"
+        for path in item_worktrees(runner)
+    ]
     return problems, warnings

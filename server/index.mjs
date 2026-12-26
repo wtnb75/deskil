@@ -24,6 +24,8 @@ const LOOP_DENY = [
 const WORKER_DENY = [
   { action: 'shell', resource: 'deskil solo merge*', effect: 'deny' },
   { action: 'shell', resource: 'deskil solo publish*', effect: 'deny' },
+  { action: 'shell', resource: 'deskil solo -C* merge*', effect: 'deny' },
+  { action: 'shell', resource: 'deskil solo -C* publish*', effect: 'deny' },
   { action: 'question', resource: '*', effect: 'deny' },
   { action: 'subagent', resource: '*', effect: 'deny' },
 ];

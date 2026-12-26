@@ -1028,15 +1028,13 @@ def test_finish_leaves_a_dirty_tree_alone(repo):
 def test_finish_only_leaves_item_branches(repo, branch):
     if branch != "main":
         git(repo.work, "switch", "-qc", branch)
-    message = sl.finish(sc.load_config(repo.work))
-    assert message.startswith(f"stayed on {branch}") and "not an item branch" in message
+    assert sl.finish(sc.load_config(repo.work)) == "up to date"
     assert head_branch(repo.work) == branch
 
 
-def test_finish_on_a_detached_head_does_nothing(repo):
+def test_finish_on_an_up_to_date_detached_head_does_nothing(repo):
     git(repo.work, "switch", "-q", "--detach")
-    message = sl.finish(sc.load_config(repo.work))
-    assert message.startswith("stayed") and "detached" in message
+    assert sl.finish(sc.load_config(repo.work)) == "up to date"
 
 
 def test_cli_finish_prints_the_message_and_exits_0(repo, monkeypatch, capsys):
@@ -1045,7 +1043,7 @@ def test_cli_finish_prints_the_message_and_exits_0(repo, monkeypatch, capsys):
     assert solo.main(["loop", "finish"]) == 0
     assert capsys.readouterr().out.startswith("detached at origin/main")
     assert solo.main(["loop", "finish"]) == 0  # again: already detached
-    assert capsys.readouterr().out.startswith("stayed")
+    assert capsys.readouterr().out == "up to date\n"
 
 
 # --- overrides of [loop] for one run ---
@@ -1184,6 +1182,8 @@ def test_report_shows_the_count_and_place_of_rejected_findings(repo):
     rejected.mkdir(parents=True)
     (rejected / "B-007.md").write_text("x\n", encoding="utf-8")
     (rejected / "B-008.md").write_text("y\n", encoding="utf-8")
+    settle(repo.work)
+    git(repo.work, "push", "-q", "origin", "main")
     run = sl.LoopRun(id="r1", started="2026-12-13T09:00:00")
     out = sl.report(cfg, run)
     assert "rejected findings: 2 (docs/backlog/rejected/" in out
