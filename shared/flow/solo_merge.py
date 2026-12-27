@@ -156,6 +156,9 @@ class _LocalChecks:
         # cannot weaken them. They run in the branch's tree.
         self._wt = wt
         self._modules = modules
+        # A check that can read copied files may print them, and the reason of a refusal can be
+        # put on the pull request. Read before the code of the pull request runs.
+        self._hide_output = bool(solo_branch.included_paths(wt))
         self._cfg = dataclasses.replace(
             cfg, root=wt, backlog_dir=wt / cfg.backlog_dir.relative_to(cfg.root)
         )
@@ -243,6 +246,8 @@ class _LocalChecks:
                 if not "".join(lines).strip():
                     lines = ["(the last line is too long to show)"]
             tail = "\n".join(lines).strip().splitlines()[-1:] or [""]
+            if self._hide_output:
+                tail = ["(output withheld: the check could read the copied files)"]
             where = (
                 "" if cwd == self._wt else f" in {cwd.relative_to(self._wt).as_posix()}"
             )
@@ -633,6 +638,11 @@ def _merge(
         _check_item(cfg, wt, item_id)
         _combine_with_base(cfg, wt, base, sha)
         modules = _default_modules(cfg, item_id)
+        # after the merge with base: git must not meet these files while it merges
+        try:
+            solo_branch.copy_included(cfg, wt)
+        except SoloError as exc:
+            raise MergeRefused(str(exc)) from exc
         _check_mergeable(cfg, int(pr["number"]), sleep)
         _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
     finally:

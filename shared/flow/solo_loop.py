@@ -390,6 +390,11 @@ def add_worktree(cfg: Config, item_id: str, run_id: str) -> Path:
         raise SoloError(
             f"origin/{default} has no {CONFIG_PATH.as_posix()}: no worktree was made"
         )
+    try:
+        solo_branch.copy_included(cfg, path)
+    except SoloError as exc:
+        solo_publish.git(cfg.root, "worktree", "remove", "--force", str(path))
+        raise SoloError(_shown(cfg, exc)) from exc
     return path
 
 
