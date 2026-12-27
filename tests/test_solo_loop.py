@@ -1347,3 +1347,20 @@ def test_cli_start_prints_the_deadline(repo, monkeypatch, capsys):
     assert second == f"deadline: {sl.format_deadline(run.deadline)}"
     assert solo.main(["loop", "start", "until=25:00"]) == 1
     assert "HH:MM" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("tracked_on_origin", ["local.txt", "other.txt"])
+def test_finish_does_not_overwrite_an_ignored_file(repo, tracked_on_origin):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    (repo.work / ".git/info/exclude").write_text("local.txt\n", encoding="utf-8")
+    (repo.work / "local.txt").write_text("local data\n", encoding="utf-8")
+    push_to_main(repo, {tracked_on_origin: "origin\n"})
+    head = git(repo.work, "rev-parse", "HEAD")
+    message = sl.finish(sc.load_config(repo.work))
+    assert (repo.work / "local.txt").read_text(encoding="utf-8") == "local data\n"
+    if tracked_on_origin == "local.txt":
+        assert message.startswith("stayed on solo/B-009") and "local.txt" in message
+        assert head_branch(repo.work) == "solo/B-009"
+        assert git(repo.work, "rev-parse", "HEAD") == head
+    else:
+        assert message.startswith("detached at origin/main")

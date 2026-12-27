@@ -6,7 +6,7 @@ import pytest
 import solo
 import solo_config as sc
 import solo_publish as sp
-from solo_helpers import ITEM, git, make_repo
+from solo_helpers import ITEM, commit_on_origin, git, make_repo
 
 
 @pytest.fixture
@@ -665,3 +665,70 @@ def test_publish_squash_sync_keeps_unrelated_uncommitted_changes(
         repo.work, "rev-parse", "origin/main"
     )
     assert (repo.work / "notes.txt").read_text(encoding="utf-8") == "keep\n"
+
+
+def start_state(repo, route):
+    """A checkout that `publish` follows by a fast-forward or, squash merged, by a reset."""
+    if route == "squash":
+        squash_branch(repo)
+    else:
+        git(repo.work, "switch", "-qc", "worktree-x")
+
+
+@pytest.mark.parametrize("route", ["fast-forward", "squash"])
+@pytest.mark.parametrize(
+    ("local", "incoming"),
+    [("local.txt", "local.txt"), ("local", "local/x"), ("local/x", "local")],
+)
+def test_publish_does_not_overwrite_an_ignored_file(
+    repo, fake_gh, monkeypatch, capsys, route, local, incoming
+):
+    monkeypatch.chdir(repo.work)
+    start_state(repo, route)
+    commit_on_origin(repo, {incoming: "origin\n"})
+    (repo.work / ".git/info/exclude").write_text("local*\n", encoding="utf-8")
+    (repo.work / local).parent.mkdir(exist_ok=True)
+    (repo.work / local).write_text("local data\n", encoding="utf-8")
+    add_local_item(repo)
+    edited = ITEM + "more\n"
+    (repo.work / "docs/backlog/B-001.md").write_text(edited, encoding="utf-8")
+    head = git(repo.work, "rev-parse", "HEAD")
+    status = git(repo.work, "status", "--porcelain")
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert "note: your working tree still shows" in out
+    assert local in out
+    assert (repo.work / local).read_text(encoding="utf-8") == "local data\n"
+    assert git(repo.work, "rev-parse", "HEAD") == head
+    assert git(repo.work, "status", "--porcelain") == status
+    assert (repo.work / "docs/backlog/B-001.md").read_text(encoding="utf-8") == edited
+
+
+@pytest.mark.parametrize("route", ["fast-forward", "squash"])
+def test_publish_syncs_past_an_unrelated_ignored_file(
+    repo, fake_gh, monkeypatch, capsys, route
+):
+    monkeypatch.chdir(repo.work)
+    start_state(repo, route)
+    commit_on_origin(repo, {"local/new": "origin\n"})
+    (repo.work / ".git/info/exclude").write_text("*.cfg\n", encoding="utf-8")
+    (repo.work / "local").mkdir()
+    (repo.work / "local/a.cfg").write_text("local data\n", encoding="utf-8")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    assert "note:" not in capsys.readouterr().out
+    assert (repo.work / "local/new").read_text(encoding="utf-8") == "origin\n"
+    assert (repo.work / "local/a.cfg").read_text(encoding="utf-8") == "local data\n"
+
+
+def test_publish_prints_a_blocking_name_that_is_not_utf8(
+    repo, fake_gh, monkeypatch, capsys
+):
+    # APFS rejects such a name, so the lookup is replaced instead of creating the file
+    monkeypatch.chdir(repo.work)
+    monkeypatch.setattr(sp, "_files_in_the_way", lambda *a: ["bad\udcff"])
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert "bad\ufffd" in out
+    out.encode("utf-8")

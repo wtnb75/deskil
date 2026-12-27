@@ -413,6 +413,53 @@ def _gh_error(res: subprocess.CompletedProcess[str]) -> str:
     return lines[0] if lines else f"exit code {res.returncode}"
 
 
+def _files_in_the_way(cfg: Config, base: str, own: set[str]) -> list[str]:
+    """Untracked files (ignored ones included) that moving HEAD to `base` would overwrite.
+
+    Asked before anything is changed. It is the only protection for `git reset --keep`, which
+    overwrites ignored files and has no option against it. The paths in `own` are left out.
+    Existence is asked of the filesystem, so that a path that differs only in case is found
+    where the filesystem ignores case.
+    """
+
+    def listed(*args: str) -> list[str]:
+        out = git(cfg.root, *args).stdout.decode("utf-8", errors="surrogateescape")
+        return [p for p in out.split("\0") if p]
+
+    res = git(cfg.root, "config", "--type=bool", "core.ignorecase", check=False)
+    fold = str.casefold if res.stdout.strip() == b"true" else str
+    tracked = {fold(p) for p in listed("ls-files", "-z")}
+    found: set[str] = set()
+    incoming = listed(
+        "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", "HEAD", base
+    )
+    for path in incoming:
+        parts = path.split("/")
+        for n in range(1, len(parts) + 1):
+            rel = "/".join(parts[:n])
+            full = cfg.root / rel
+            if not os.path.lexists(full):
+                break
+            if full.is_dir() and not full.is_symlink():
+                if n == len(parts):  # a directory where `base` has a file
+                    found.update(
+                        listed(
+                            "--literal-pathspecs",
+                            "ls-files",
+                            "--others",
+                            "-z",
+                            "--",
+                            rel,
+                        )
+                    )
+                continue
+            if fold(rel) not in tracked:
+                found.add(rel)
+            break
+    skipped = {fold(p) for p in own}
+    return sorted(p for p in found if fold(p) not in skipped)
+
+
 def _sync_working_tree(
     cfg: Config, changes: list[Change], default: str
 ) -> tuple[bool, str]:
@@ -436,6 +483,17 @@ def _sync_working_tree(
                     f"the checked-out commit has commits that are not on {base}",
                 )
             equivalent = True
+        # before the published changes are undone: a refusal then changes nothing
+        blocked = _files_in_the_way(cfg, base, {c.path for c in changes})
+        if blocked:
+            return (
+                False,
+                f"moving to {base} would overwrite files that are not tracked: "
+                # a name that is not UTF-8 cannot be printed as it is
+                + ", ".join(blocked)
+                .encode("utf-8", errors="surrogateescape")
+                .decode("utf-8", errors="replace"),
+            )
         for c in changes:
             if c.kind == "add":
                 git(
@@ -456,7 +514,7 @@ def _sync_working_tree(
             # move the branch to base without losing unrelated working tree changes.
             git(cfg.root, "reset", "--keep", base)
         else:
-            git(cfg.root, "merge", "--ff-only", base)
+            git(cfg.root, "merge", "--ff-only", "--no-overwrite-ignore", base)
     except SoloError as exc:
         return False, str(exc)
     return True, ""
