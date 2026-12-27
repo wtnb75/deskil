@@ -170,7 +170,10 @@ def sync_default(cfg: Config) -> str:
 
 
 def switch(cfg: Config, failure: str, *args: str) -> None:
-    """`git switch <args>` that fails, changing nothing, rather than overwrite an ignored file."""
+    """`git switch <args>` that fails rather than overwrite an ignored file.
+
+    Such a refusal changes nothing. A failing `post-checkout` hook also raises, after HEAD has moved.
+    """
     # git overwrites ignored files by default
     res = solo_publish.git(
         cfg.root, "switch", "--no-overwrite-ignore", *args, check=False

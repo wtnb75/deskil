@@ -430,6 +430,7 @@ def _files_in_the_way(cfg: Config, base: str, own: set[str]) -> list[str]:
     fold = str.casefold if res.stdout.strip() == b"true" else str
     tracked = {fold(p) for p in listed("ls-files", "-z")}
     found: set[str] = set()
+    others: list[str] | None = None
     incoming = listed(
         "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", "HEAD", base
     )
@@ -442,16 +443,11 @@ def _files_in_the_way(cfg: Config, base: str, own: set[str]) -> list[str]:
                 break
             if full.is_dir() and not full.is_symlink():
                 if n == len(parts):  # a directory where `base` has a file
-                    found.update(
-                        listed(
-                            "--literal-pathspecs",
-                            "ls-files",
-                            "--others",
-                            "-z",
-                            "--",
-                            rel,
-                        )
-                    )
+                    # not asked with a pathspec, which matches the case exactly
+                    if others is None:
+                        others = listed("ls-files", "--others", "-z")
+                    prefix = fold(rel) + "/"
+                    found.update(p for p in others if fold(p).startswith(prefix))
                 continue
             if fold(rel) not in tracked:
                 found.add(rel)
@@ -486,13 +482,17 @@ def _sync_working_tree(
         # before the published changes are undone: a refusal then changes nothing
         blocked = _files_in_the_way(cfg, base, {c.path for c in changes})
         if blocked:
+            names = ", ".join(blocked[:MAX_SUMMARY_ITEMS])
+            if len(blocked) > MAX_SUMMARY_ITEMS:
+                names += f", ... and {len(blocked) - MAX_SUMMARY_ITEMS} more file(s)"
             return (
                 False,
-                f"moving to {base} would overwrite files that are not tracked: "
+                f"moving to {base} would overwrite files that are not tracked "
+                "(move or remove them before updating this checkout): "
                 # a name that is not UTF-8 cannot be printed as it is
-                + ", ".join(blocked)
-                .encode("utf-8", errors="surrogateescape")
-                .decode("utf-8", errors="replace"),
+                + names.encode("utf-8", errors="surrogateescape").decode(
+                    "utf-8", errors="replace"
+                ),
             )
         for c in changes:
             if c.kind == "add":

@@ -1364,3 +1364,17 @@ def test_finish_does_not_overwrite_an_ignored_file(repo, tracked_on_origin):
         assert git(repo.work, "rev-parse", "HEAD") == head
     else:
         assert message.startswith("detached at origin/main")
+
+
+def test_finish_does_not_say_stayed_when_the_hook_fails_after_the_switch(repo):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    push_to_main(repo, {"other.txt": "origin\n"})
+    hook = repo.work / ".git/hooks/post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    with pytest.raises(sc.SoloError, match="cannot detach"):
+        sl.finish(sc.load_config(repo.work))
+    assert git(repo.work, "rev-parse", "HEAD") == git(
+        repo.work, "rev-parse", "origin/main"
+    )

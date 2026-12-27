@@ -721,6 +721,48 @@ def test_publish_syncs_past_an_unrelated_ignored_file(
     assert (repo.work / "local/a.cfg").read_text(encoding="utf-8") == "local data\n"
 
 
+@pytest.mark.parametrize("route", ["fast-forward", "squash"])
+def test_publish_does_not_overwrite_an_ignored_file_differing_in_case(
+    repo, fake_gh, monkeypatch, capsys, route
+):
+    monkeypatch.chdir(repo.work)
+    start_state(repo, route)
+    commit_on_origin(repo, {"Local": "origin\n"})
+    (repo.work / ".git/info/exclude").write_text("local/\n", encoding="utf-8")
+    (repo.work / "local").mkdir()
+    (repo.work / "local/x").write_text("local data\n", encoding="utf-8")
+    add_local_item(repo)
+    head = git(repo.work, "rev-parse", "HEAD")
+    # where the filesystem keeps the case, `Local` and `local/` can both exist
+    ignores_case = (repo.work / "LOCAL").exists()
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert (repo.work / "local/x").read_text(encoding="utf-8") == "local data\n"
+    if ignores_case:
+        assert "local/x" in out
+        assert git(repo.work, "rev-parse", "HEAD") == head
+    else:
+        assert "note:" not in out
+        assert (repo.work / "Local").read_text(encoding="utf-8") == "origin\n"
+
+
+def test_publish_caps_the_list_of_blocking_files(repo, fake_gh, monkeypatch, capsys):
+    monkeypatch.chdir(repo.work)
+    start_state(repo, "fast-forward")
+    commit_on_origin(repo, {"local": "origin\n"})
+    (repo.work / ".git/info/exclude").write_text("local/\n", encoding="utf-8")
+    (repo.work / "local").mkdir()
+    for n in range(sp.MAX_SUMMARY_ITEMS + 3):
+        (repo.work / f"local/f{n:02}").write_text("local data\n", encoding="utf-8")
+    add_local_item(repo)
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert f"local/f{sp.MAX_SUMMARY_ITEMS - 1:02}" in out
+    assert f"local/f{sp.MAX_SUMMARY_ITEMS:02}" not in out
+    assert "and 3 more file(s)" in out
+    assert "move or remove" in out
+
+
 def test_publish_prints_a_blocking_name_that_is_not_utf8(
     repo, fake_gh, monkeypatch, capsys
 ):
