@@ -543,12 +543,27 @@ def _numstat_binaries(
     return {e[4:] for e in out.split("\0") if e.startswith("-\t-\t")}
 
 
+# The share of printable characters, NULs left out, from which a file with a NUL is still text.
+TEXT_PRINTABLE_PERCENT = 70
+
+
+def _mostly_printable(text: str) -> bool:
+    """Whether the text is readable apart from its NULs (a NUL does not stop a script).
+
+    Bytes that are not UTF-8 are surrogates here, which are not printable.
+    """
+    text = text.replace("\0", "")
+    printable = sum(c.isprintable() or c in "\t\n\r\f" for c in text)
+    return bool(text) and printable * 100 >= TEXT_PRINTABLE_PERCENT * len(text)
+
+
 def _binary_header(section: str, binaries: set[str], rules: Rules) -> str | None:
     """For a binary file, what replaces its section where its content is not wanted.
 
     Binary means all of: git says so (the `diff` attribute makes it text), the extension is not
     one of a known language, and the old or the new side of the hunks has a NUL near its start
-    (the `-diff` attribute alone does not make a source file binary).
+    and is not mostly printable (neither the `-diff` attribute nor a NUL alone makes a script
+    binary).
     """
     head, found, body = section.partition("\n@@")
     if not found:
@@ -565,7 +580,8 @@ def _binary_header(section: str, binaries: set[str], rules: Rules) -> str | None
     hunks = body.split("\n")[1:]
     for signs in (("-", " "), ("+", " ")):
         side = "\n".join(x[1:] for x in hunks if x.startswith(signs))
-        if b"\0" in side.encode("utf-8", errors="surrogateescape")[:8000]:
+        head_bytes = side.encode("utf-8", errors="surrogateescape")[:8000]
+        if b"\0" in head_bytes and not _mostly_printable(side):
             break
     else:
         return None
@@ -693,7 +709,7 @@ def change_diff(cfg: Config) -> str:
     Untracked files are part of it: they are marked as intent-to-add in a copy of the index, so
     that the real index stays as it is. Left out: ignored files, the state of the tools, untracked
     nested repositories, and the backlog (its items hold the decision and the rejected findings,
-    which the reviewer must not see).
+    which the reviewer must not see). NULs are removed from the content that is shown.
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
     index = cfg.root / solo_publish.git(
@@ -732,6 +748,7 @@ def change_diff(cfg: Config) -> str:
             patch += _patch(cfg, base, 3, paths_of_attributes, env)
     rules = build_rules(cfg.security_patterns)
     out = "".join(_binary_header(x, binaries, rules) or x for x in _sections(patch))
+    out = out.replace("\0", "")
     return out.encode("utf-8", errors="surrogateescape").decode(
         "utf-8", errors="replace"
     )

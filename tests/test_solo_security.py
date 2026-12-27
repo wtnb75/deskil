@@ -616,8 +616,12 @@ def test_a_diff_attribute_does_not_hide_a_source_file(repo, where):
     assert "+import subprocess" in ss.change_diff(repo.cfg)
 
 
+# A NUL followed by mostly non-printable bytes: what a real binary file looks like.
+JUNK = "\0" + "\x01" * 100
+
+
 def test_a_real_binary_file_stays_out_of_the_line_count_and_the_diff(repo):
-    (repo.work / "img.png").write_bytes(b"\x89PNG\0\ntoken\nchmod\n")
+    (repo.work / "img.png").write_bytes(JUNK.encode() + b"\ntoken\nchmod\n")
     write(repo, "src/a.py", "a = 1\n")
     for committed in (False, True):
         if committed:
@@ -629,7 +633,7 @@ def test_a_real_binary_file_stays_out_of_the_line_count_and_the_diff(repo):
 
 
 def test_a_deleted_binary_file_is_not_counted(repo):
-    (repo.seed / "img.png").write_bytes(b"\0\na\nb\n")
+    (repo.seed / "img.png").write_bytes(JUNK.encode() + b"\na\nb\n")
     push_to_main(repo, {})
     git(repo.work, "merge", "-q", "origin/main")
     (repo.work / "img.png").unlink()
@@ -710,7 +714,7 @@ def test_a_diff_attribute_makes_a_file_with_nul_text(repo):
 
 
 def test_a_binary_file_is_scanned_but_neither_counted_nor_shown(repo):
-    (repo.work / "tool").write_bytes(b"\0\nchmod 1\n")
+    (repo.work / "tool").write_bytes(JUNK.encode() + b"\nchmod 1\n")
     commit_all(repo)
     assert signals(repo).lines == ["tool:2: chmod"]
     assert ss.changed_line_count(repo.cfg) == 0
@@ -729,12 +733,47 @@ def test_crlf_lines_match_patterns_anchored_at_the_end(repo, committed):
 
 
 def test_a_binary_file_replaced_by_text_stays_binary(repo):
-    on_main(repo, {"data": "\0\na\nb\n"})
+    on_main(repo, {"data": JUNK + "\na\nb\n"})
     write(repo, "data", "c\n")
     commit_all(repo)
     assert ss.changed_line_count(repo.cfg) == 0
     out = ss.change_diff(repo.cfg)
     assert "Binary files a/data and b/data differ" in out and "\0" not in out
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "\0\necho one\necho two\n",
+        "#!/bin/sh\0\n# \u65e5\u672c\u8a9e\u306e\u30b3\u30e1\u30f3\u30c8\necho two\n",
+        "\0" * 500 + "\necho one\necho two\n",
+    ],
+    ids=["leading NUL", "non-ASCII text", "NUL padding"],
+)
+def test_a_printable_script_with_a_nul_is_counted_and_shown(repo, content):
+    write(repo, "tool", content)
+    out = ss.change_diff(repo.cfg)
+    assert "+echo two" in out and "Binary files" not in out and "\0" not in out
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == 3
+    assert "+echo two" in ss.change_diff(repo.cfg)
+
+
+@pytest.mark.parametrize(("printable", "lines"), [(70, 1), (69, 0)])
+def test_the_share_of_printable_characters_decides_what_is_binary(
+    repo, printable, lines
+):
+    # NULs count on neither side of the ratio
+    write(repo, "tool", "\0" * 50 + "a" * printable + "\x01" * (100 - printable) + "\n")
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == lines
+    assert ("Binary files" in ss.change_diff(repo.cfg)) == (lines == 0)
+
+
+def test_junk_at_the_start_does_not_hide_a_long_script(repo):
+    write(repo, "tool", JUNK * 100 + "\n" + "echo a line of the script\n" * 2000)
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == 2001
 
 
 def test_a_gitattributes_in_the_backlog_runs_the_review(repo):
@@ -768,7 +807,7 @@ def test_the_number_of_git_calls_does_not_grow_with_the_files(repo, monkeypatch)
 
 def test_a_quoted_path_does_not_break_the_diff_of_the_review(repo):
     write(repo, 'src/a"b.py', "import subprocess\n")
-    (repo.work / "img").write_bytes(b"\0\ntoken\n")
+    (repo.work / "img").write_bytes(JUNK.encode() + b"\ntoken\n")
     out = ss.change_diff(repo.cfg)
     assert "+import subprocess" in out
     assert "Binary files" in out and "+token" not in out
