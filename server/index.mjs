@@ -28,7 +28,12 @@ const WORKER_DENY = [
   { action: 'shell', resource: 'deskil solo -C* publish*', effect: 'deny' },
   // the loop's record and steps belong to the parent session
   { action: 'shell', resource: 'deskil solo loop*', effect: 'deny' },
-  { action: 'shell', resource: 'deskil solo -C* loop*', effect: 'deny' },
+  // spelled out: `-C* loop*` would also match `security-signals --mode loop`
+  ...['start', 'next', 'fail', 'note', 'report', 'mode', 'finish', 'worktree'].map((command) => ({
+    action: 'shell',
+    resource: `deskil solo -C* loop ${command}*`,
+    effect: 'deny',
+  })),
   { action: 'question', resource: '*', effect: 'deny' },
   { action: 'subagent', resource: '*', effect: 'deny' },
 ];
