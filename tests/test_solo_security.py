@@ -683,3 +683,92 @@ def test_a_binary_file_in_place_of_a_directory_does_not_hide_the_deleted_lines(r
     commit_all(repo)
     assert ss.changed_line_count(repo.cfg) >= 2
     assert "-b = 2" in ss.change_diff(repo.cfg)
+
+
+def on_main(repo, files):
+    push_to_main(repo, files)
+    git(repo.work, "merge", "-q", "origin/main")
+
+
+@pytest.mark.parametrize("name", ["run.sh", "Makefile"])
+def test_a_working_tree_encoding_does_not_make_a_file_binary(repo, name):
+    on_main(repo, {".gitattributes": f"{name} working-tree-encoding=UTF-16LE-BOM\n"})
+    (repo.work / name).write_bytes(b"\xff\xfe" + "chmod 777 x\n".encode("utf-16-le"))
+    commit_all(repo)
+    assert signals(repo).lines == [f"{name}:1: chmod"]
+    assert ss.changed_line_count(repo.cfg) == 1
+    assert "+chmod 777 x" in ss.change_diff(repo.cfg)
+
+
+def test_a_diff_attribute_makes_a_file_with_nul_text(repo):
+    on_main(repo, {".gitattributes": "*.bin diff\n"})
+    (repo.work / "a.bin").write_bytes(b"\0\nchmod 1\n")
+    commit_all(repo)
+    assert signals(repo).lines == ["a.bin:2: chmod"]
+    assert ss.changed_line_count(repo.cfg) == 2
+    assert "+chmod 1" in ss.change_diff(repo.cfg)
+
+
+def test_a_binary_file_is_scanned_but_neither_counted_nor_shown(repo):
+    (repo.work / "tool").write_bytes(b"\0\nchmod 1\n")
+    commit_all(repo)
+    assert signals(repo).lines == ["tool:2: chmod"]
+    assert ss.changed_line_count(repo.cfg) == 0
+    out = ss.change_diff(repo.cfg)
+    assert "Binary files /dev/null and b/tool differ" in out and "+chmod" not in out
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_crlf_lines_match_patterns_anchored_at_the_end(repo, committed):
+    set_config(repo, "[security.patterns.python]\nstrong = ['danger\\(\\)$']\n")
+    repo.cfg = sc.load_config(repo.work)
+    (repo.work / "a.py").write_bytes(b"danger()\r\n")
+    if committed:
+        commit_all(repo)
+    assert len(signals(repo).lines) == 1
+
+
+def test_a_binary_file_replaced_by_text_stays_binary(repo):
+    on_main(repo, {"data": "\0\na\nb\n"})
+    write(repo, "data", "c\n")
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == 0
+    out = ss.change_diff(repo.cfg)
+    assert "Binary files a/data and b/data differ" in out and "\0" not in out
+
+
+def test_a_gitattributes_in_the_backlog_runs_the_review(repo):
+    write(repo, "docs/backlog/.gitattributes", "*.md -diff\n")
+    s = signals(repo)
+    assert s.paths == ["docs/backlog/.gitattributes"]
+    assert s.verdict("interactive")[0]
+    assert "+*.md -diff" in ss.change_diff(repo.cfg)
+
+
+def test_the_number_of_git_calls_does_not_grow_with_the_files(repo, monkeypatch):
+    on_main(repo, {f"old/{i}": "a\n" for i in range(20)})
+    git(repo.work, "rm", "-rq", "old")
+    for i in range(20):
+        write(repo, f"bin/{i}", "\0\n")
+    commit_all(repo)
+    calls = []
+    real = ss.solo_publish.git
+
+    def counting(cwd, *args, **kwargs):
+        calls.append(args)
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ss.solo_publish, "git", counting)
+    for run in (ss.collect, ss.changed_line_count, ss.change_diff):
+        calls.clear()
+        run(repo.cfg)
+        assert len(calls) < 15
+        assert max(len(a) for a in calls) < 25
+
+
+def test_a_quoted_path_does_not_break_the_diff_of_the_review(repo):
+    write(repo, 'src/a"b.py', "import subprocess\n")
+    (repo.work / "img").write_bytes(b"\0\ntoken\n")
+    out = ss.change_diff(repo.cfg)
+    assert "+import subprocess" in out
+    assert "Binary files" in out and "+token" not in out

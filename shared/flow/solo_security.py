@@ -402,6 +402,7 @@ def scan_added(
     rules: Rules = DEFAULT_RULES,
 ) -> None:
     where = f"{path}:{number}"
+    text = text.removesuffix("\r")  # CRLF: `$` in a pattern is the end of the line
     strong, weak = rules_for(path, rules)
     for name, rx in strong:
         if rx.search(text):
@@ -503,53 +504,15 @@ def _changed_names(
     return [n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n]
 
 
-def _is_binary(cfg: Config, base: str, path: str, rules: Rules) -> bool:
-    """Whether the content (not an attribute) makes the file binary: a NUL near its start.
-
-    A file of a known language is never binary. A deleted file is judged by its old content.
-    """
-    if PurePosixPath(path).suffix.lower() in rules:
-        return False
-    file = cfg.root / path
-    if file.is_symlink() or file.is_dir():  # a link target or a submodule
-        return False
-    if file.exists():
-        try:
-            with file.open("rb") as f:
-                head = f.read(8000)
-        except OSError as exc:
-            raise SoloError(f"cannot read {path}: {exc}") from exc
-    else:
-        blob = solo_publish.git(
-            cfg.root, "cat-file", "blob", f"{base}:{path}", check=False
-        )
-        head = blob.stdout[:8000]
-    return b"\0" in head
-
-
-def _binary_paths(
-    cfg: Config,
-    base: str,
-    rules: Rules,
-    env: dict[str, str] | None = None,
-) -> list[str]:
-    names = _changed_names(cfg, base, env)
-    # An exclude pathspec also covers what is below it: a name that was a directory stays in the
-    # patch, or the files deleted from it would drop out too.
-    parents = {p.as_posix() for n in names for p in PurePosixPath(n).parents}
-    return [n for n in names if n not in parents and _is_binary(cfg, base, n, rules)]
-
-
-def _text_patch(
+def _patch(
     cfg: Config,
     base: str,
     context: int,
-    binaries: list[str],
     paths: tuple[str, ...] = (":/",),
     env: dict[str, str] | None = None,
-) -> bytes:
-    """The patch of everything but the binary files, with `--text`: no attribute hides a file."""
-    return _git_diff(
+) -> str:
+    """The patch of every file, with `--text`: no attribute and no content drops a file."""
+    out = _git_diff(
         cfg,
         "--text",
         f"--unified={context}",
@@ -557,14 +520,58 @@ def _text_patch(
         base,
         "--",
         *paths,
-        *(f":(exclude,top,literal){p}" for p in binaries),
         env=env,
     )
+    return out.decode("utf-8", errors="surrogateescape")
 
 
-def _change_lines(cfg: Config, base: str, rules: Rules) -> str:
-    patch = _text_patch(cfg, base, 0, _binary_paths(cfg, base, rules))
-    return patch.decode("utf-8", errors="surrogateescape")
+def _sections(patch: str) -> list[str]:
+    """The patch split per file. A line of a hunk has a sign first, so it never splits."""
+    return [x for x in re.split(r"(?m)^(?=diff --git )", patch) if x]
+
+
+def _numstat_binaries(
+    cfg: Config,
+    base: str,
+    paths: tuple[str, ...] = (":/",),
+    env: dict[str, str] | None = None,
+) -> set[str]:
+    """The paths that `git diff --numstat` shows as binary (`-`), by content or attribute."""
+    out = _git_diff(
+        cfg, "--numstat", "-z", *PATCH_OPTIONS, base, "--", *paths, env=env
+    ).decode("utf-8", errors="surrogateescape")
+    return {e[4:] for e in out.split("\0") if e.startswith("-\t-\t")}
+
+
+def _binary_header(section: str, binaries: set[str], rules: Rules) -> str | None:
+    """For a binary file, what replaces its section where its content is not wanted.
+
+    Binary means all of: git says so (the `diff` attribute makes it text), the extension is not
+    one of a known language, and the old or the new side of the hunks has a NUL near its start
+    (the `-diff` attribute alone does not make a source file binary).
+    """
+    head, found, body = section.partition("\n@@")
+    if not found:
+        return None
+    lines = head.split("\n")
+    old = next((x[4:] for x in lines if x.startswith("--- ")), "")
+    new = next((x[4:] for x in lines if x.startswith("+++ ")), "")
+    try:
+        path = _header_path(new, "b/") or _header_path(old, "a/")
+    except SoloError:  # a quoted path: leave the section as it is
+        return None
+    if path not in binaries or PurePosixPath(path).suffix.lower() in rules:
+        return None
+    hunks = body.split("\n")[1:]
+    for signs in (("-", " "), ("+", " ")):
+        side = "\n".join(x[1:] for x in hunks if x.startswith(signs))
+        if b"\0" in side.encode("utf-8", errors="surrogateescape")[:8000]:
+            break
+    else:
+        return None
+    kept = [x for x in lines if not x.startswith(("--- ", "+++ "))]
+    names = [x.split("\t")[0] for x in (old, new)]
+    return "\n".join([*kept, f"Binary files {names[0]} and {names[1]} differ", ""])
 
 
 def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
@@ -580,7 +587,7 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         rules = build_rules(cfg.security_patterns)
         names = _changed_names(cfg, base)
-        diff = _change_lines(cfg, base, rules)
+        diff = _patch(cfg, base, 0)  # binary files too: a hit in one runs the review
         entries = solo_branch.dirty_entries(cfg)
     except SoloError as exc:
         signals.unknown = str(exc)
@@ -595,8 +602,7 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
     for path in changed:
         if (
             is_owner_path(path)
-            # it decides how git shows the other files
-            or PurePosixPath(path).name.lower() == ".gitattributes"
+            or _is_attributes_file(path)
             or solo_publish.is_parent_of_protected(path, guarded)
             or any(matches_glob(path, g) for g in globs)
         ):
@@ -625,9 +631,19 @@ def is_owner_path(path: str) -> bool:
     return solo_publish.matches_protected(path, solo_publish.OWNER_PATHS)
 
 
+def _is_attributes_file(path: str) -> bool:
+    """It decides how git shows the other files, in whatever directory it is."""
+    return PurePosixPath(path).name.lower() == ".gitattributes"
+
+
 def _is_backlog_file(cfg: Config, path: str) -> bool:
-    """A file of the backlog directory (the config is not one: it is reviewed like code)."""
-    return not is_owner_path(path) and solo_branch._is_backlog_path(cfg, path)
+    """A file of the backlog directory that the review leaves out.
+
+    The config and `.gitattributes` are never one: they are reviewed like code.
+    """
+    if is_owner_path(path) or _is_attributes_file(path):
+        return False
+    return solo_branch._is_backlog_path(cfg, path)
 
 
 def _is_backlog_line(cfg: Config, entry: str) -> bool:
@@ -641,8 +657,14 @@ def changed_line_count(cfg: Config) -> int:
     `--numstat` follows the attributes even with `--text`.
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
-    diff = _change_lines(cfg, base, build_rules(cfg.security_patterns))
-    return sum(not _is_backlog_file(cfg, path) for path, *_ in diff_lines(diff))
+    rules = build_rules(cfg.security_patterns)
+    binaries = _numstat_binaries(cfg, base)
+    return sum(
+        not _is_backlog_file(cfg, path)
+        for section in _sections(_patch(cfg, base, 0))
+        if _binary_header(section, binaries, rules) is None
+        for path, *_ in diff_lines(section)
+    )
 
 
 def review_report(cfg: Config) -> list[str]:
@@ -697,10 +719,19 @@ def change_diff(cfg: Config) -> str:
                 *untracked[i : i + 200],
                 env={**env, "GIT_LITERAL_PATHSPECS": "1"},
             )
-        binaries = _binary_paths(cfg, base, build_rules(cfg.security_patterns), env)
         paths = (".", f":(exclude,literal){backlog}")
-        out = _text_patch(cfg, base, 3, binaries, paths, env)
-        shown = [f":(top,literal){p}" for p in binaries if not _is_backlog_file(cfg, p)]
-        if shown:  # without --text: only "Binary files ... differ"
-            out += _git_diff(cfg, *PATCH_OPTIONS, base, "--", *shown, env=env)
-    return out.decode("utf-8", errors="replace")
+        # the pathspec above also leaves these out, and the reviewer has to see them
+        paths_of_attributes = tuple(
+            f":(top,literal){p}"
+            for p in _changed_names(cfg, base, env)
+            if _is_attributes_file(p) and solo_branch._is_backlog_path(cfg, p)
+        )
+        patch = _patch(cfg, base, 3, paths, env)
+        binaries = _numstat_binaries(cfg, base, paths, env)
+        if paths_of_attributes:
+            patch += _patch(cfg, base, 3, paths_of_attributes, env)
+    rules = build_rules(cfg.security_patterns)
+    out = "".join(_binary_header(x, binaries, rules) or x for x in _sections(patch))
+    return out.encode("utf-8", errors="surrogateescape").decode(
+        "utf-8", errors="replace"
+    )
