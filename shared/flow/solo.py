@@ -243,8 +243,12 @@ def cmd_list(args: argparse.Namespace) -> int:
             continue
         rows.append(it)
     rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
+    with_modules = getattr(args, "modules", False)
     for it in rows:
-        print(f"{it.id}\t{it.status}\t{it.priority or '-'}\t{it.title}")
+        line = f"{it.id}\t{it.status}\t{it.priority or '-'}\t{it.title}"
+        if with_modules:
+            line += f"\t{','.join(it.modules) or '-'}"
+        print(line)
     _print_pending_note(items, args)
     return 0
 
@@ -968,6 +972,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     p = sub.add_parser("list", help="list items (todo and ready by default)")
     p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
     p.add_argument("--category", metavar="NAME", help=CATEGORY_HELP)
+    p.add_argument(
+        "--modules",
+        action="store_true",
+        help="add a column with the modules of each item, comma separated (- when it has none)",
+    )
     p.add_argument("--status", action="append", choices=STATUSES)
     p.add_argument("--priority", action="append", choices=PRIORITIES)
     p.add_argument("--unblocked", action="store_true", help="hide blocked items")
