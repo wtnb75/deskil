@@ -38,7 +38,8 @@ def open_impl_prs(cfg: Config) -> list[dict]:
     """Open pull requests of implementations (`solo/<ID>` or `solo/<ID>-N`), as gh lists them.
 
     Each entry gets an `item` key with the item id. `solo/backlog-*` pull requests are not
-    implementations and are left out.
+    implementations and are left out. So are pull requests from forks: solo pushes its branches
+    to origin, and anyone can name a fork's branch like one of them.
     """
     pattern = re.compile(rf"^solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?$")
     found = []
@@ -49,11 +50,11 @@ def open_impl_prs(cfg: Config) -> list[dict]:
         "--state",
         "open",
         "--json",
-        "number,headRefName,isDraft,url,title",
+        "number,headRefName,headRefOid,isCrossRepository,isDraft,url,title",
         "--limit",
         "200",
     ):
         m = pattern.match(str(pr.get("headRefName", "")))
-        if m:
+        if m and not pr.get("isCrossRepository"):
             found.append({**pr, "item": m.group(1)})
     return found

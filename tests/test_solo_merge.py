@@ -53,6 +53,24 @@ def check(name: str, bucket: str) -> dict:
     return {"name": name, "bucket": bucket}
 
 
+def pr_entry(repo, **changes):
+    """The pull request of `solo/B-012` as `gh pr list` shows it, at the branch head of origin."""
+    sha = git(repo.origin, "rev-parse", "refs/heads/solo/B-012").strip()
+    return {
+        "number": 7,
+        "headRefName": "solo/B-012",
+        "headRefOid": sha,
+        "isCrossRepository": False,
+        "isDraft": False,
+        "url": PR_URL,
+        **changes,
+    }
+
+
+def list_prs(fake_gh, *prs):
+    fake_gh.on("pr list", stdout=json.dumps(list(prs)), replace=True)
+
+
 def setup(
     tmp_path,
     fake_gh,
@@ -110,19 +128,7 @@ def setup(
     git(work, "push", "-q", "origin", "solo/B-012")
     git(work, "switch", "-q", "main")
     cfg = sc.load_config(work)
-    fake_gh.on(
-        "pr list",
-        stdout=json.dumps(
-            [
-                {
-                    "number": 7,
-                    "headRefName": "solo/B-012",
-                    "isDraft": draft,
-                    "url": PR_URL,
-                }
-            ]
-        ),
-    )
+    list_prs(fake_gh, pr_entry(repo, isDraft=draft))
     fake_gh.on("pr view", stdout=json.dumps({"mergeable": "MERGEABLE"}))
     fake_gh.on("pr checks", stdout=json.dumps([check("test", "pass")]), replace=True)
     fake_gh.on("pr merge")
@@ -605,6 +611,51 @@ def test_a_run_record_without_handed_over_still_loads(tmp_path, fake_gh):
     assert sl.load_run(cfg, run.id).handed_over == []
 
 
+# --- which pull request is the item's ---
+
+
+def test_a_fork_pull_request_is_not_taken_for_the_item(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    fork = pr_entry(
+        repo, number=99, headRefOid="0" * 40, isCrossRepository=True, url="fork"
+    )
+    list_prs(fake_gh, pr_entry(repo), fork)
+    assert run_merge(cfg, clock) == PR_URL
+    assert merge_calls(fake_gh)[0][2] == "7"
+
+
+def test_only_a_fork_pull_request_is_no_pull_request(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    list_prs(fake_gh, pr_entry(repo, isCrossRepository=True))
+    with pytest.raises(sm.MergeRefused, match="no open pull request"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize("check_only", [False, True])
+@pytest.mark.parametrize("head", ["0" * 40, None], ids=["other commit", "no head"])
+def test_refuses_a_pr_whose_head_is_not_the_checked_commit(
+    tmp_path, fake_gh, clock, check_only, head
+):
+    repo, cfg = setup(tmp_path, fake_gh)
+    list_prs(fake_gh, pr_entry(repo, headRefOid=head))
+    run = start_loop_run(cfg)
+    with pytest.raises(sm.MergeRefused, match="head of the pull request"):
+        sm.merge(
+            cfg,
+            "B-012",
+            run.id,
+            sleep=clock.sleep,
+            now=clock.now,
+            check_only=check_only,
+        )
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [] and after.processed == 0
+    assert after.refusals["B-012"].count("refused: ") == 1
+
+
 # --- the pull request cannot choose its own CI ---
 
 
@@ -1064,6 +1115,7 @@ def test_refuses_when_the_default_branch_backlog_cannot_be_read(
 def test_refuses_config_and_claude_paths_in_any_case(tmp_path, fake_gh, clock, path):
     repo, cfg = setup(tmp_path, fake_gh)
     push_exact_path(repo, "solo/B-012", path, "# changed\n", tmp_path / "index")
+    list_prs(fake_gh, pr_entry(repo))
     with pytest.raises(sm.MergeRefused, match="config or \\.claude"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
@@ -1077,6 +1129,7 @@ def test_workflow_paths_in_any_case_need_the_owner(tmp_path, fake_gh, clock, all
     push_exact_path(
         repo, "solo/B-012", ".GitHub/Workflows/x.yml", WORKFLOW, tmp_path / "index"
     )
+    list_prs(fake_gh, pr_entry(repo))
     if allowed:
         assert run_merge(cfg, clock) == PR_URL
         return
@@ -1103,6 +1156,7 @@ def test_refuses_a_pr_that_changes_a_protected_path(tmp_path, fake_gh, clock, pa
 def test_protected_paths_ignore_case(tmp_path, fake_gh, clock, path):
     repo, cfg = setup(tmp_path, fake_gh, config=PROTECTED)
     push_exact_path(repo, "solo/B-012", path, "x\n", tmp_path / "index")
+    list_prs(fake_gh, pr_entry(repo))
     with pytest.raises(sm.MergeRefused, match=f"protected path.*{path}"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
@@ -1135,6 +1189,7 @@ def test_moving_a_protected_file_away_is_refused(tmp_path, fake_gh, clock):
     git(repo.work, "commit", "-qm", "move the Taskfile")
     git(repo.work, "push", "-q", "origin", "solo/B-012")
     git(repo.work, "switch", "-q", "main")
+    list_prs(fake_gh, pr_entry(repo))
     with pytest.raises(sm.MergeRefused, match="protected path.*Taskfile.yml"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
@@ -1183,12 +1238,13 @@ def test_the_local_checks_see_a_default_branch_that_moved_on(
 # --- a symlink or gitlink at a protected path, or at a parent of one ---
 
 
-def push_link(repo, tmp_path, path, mode):
+def push_link(repo, fake_gh, tmp_path, path, mode):
     """Add a symlink (120000) or a gitlink (160000) to the pull request's branch."""
     target = "docs"
     if mode == "160000":
         target = git(repo.origin, "rev-parse", "refs/heads/main").strip()
     push_exact_path(repo, "solo/B-012", path, target, tmp_path / "index", mode=mode)
+    list_prs(fake_gh, pr_entry(repo))
 
 
 @pytest.mark.parametrize("mode", ["120000", "160000"])
@@ -1197,7 +1253,7 @@ def test_refuses_a_link_at_the_claude_dir_or_config(
     tmp_path, fake_gh, clock, path, mode
 ):
     repo, cfg = setup(tmp_path, fake_gh)
-    push_link(repo, tmp_path, path, mode)
+    push_link(repo, fake_gh, tmp_path, path, mode)
     with pytest.raises(sm.MergeRefused, match="config or \\.claude"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
@@ -1211,7 +1267,7 @@ def test_refuses_a_link_at_a_parent_of_the_workflows(
 ):
     # Nothing is tracked under .github/: only the link itself shows up in the diff.
     repo, cfg = setup(tmp_path, fake_gh, workflow=None)
-    push_link(repo, tmp_path, path, mode)
+    push_link(repo, fake_gh, tmp_path, path, mode)
     with pytest.raises(sm.MergeRefused, match="changes CI workflows"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
@@ -1224,7 +1280,7 @@ def test_refuses_a_link_at_a_parent_of_a_protected_path(
 ):
     config = '[security]\nprotected_paths = ["ci/scripts/"]\n'
     repo, cfg = setup(tmp_path, fake_gh, config=config)
-    push_link(repo, tmp_path, path, mode)
+    push_link(repo, fake_gh, tmp_path, path, mode)
     with pytest.raises(sm.MergeRefused, match="protected path"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
@@ -1237,13 +1293,13 @@ def test_refuses_a_link_at_a_parent_of_a_protected_path(
 def test_an_unrelated_link_merges(tmp_path, fake_gh, clock, path, mode):
     config = '[security]\nprotected_paths = ["ci/scripts/"]\n'
     repo, cfg = setup(tmp_path, fake_gh, config=config, workflow=None)
-    push_link(repo, tmp_path, path, mode)
+    push_link(repo, fake_gh, tmp_path, path, mode)
     assert run_merge(cfg, clock) == PR_URL
 
 
 def test_ignore_settings_of_submodules_do_not_hide_a_gitlink(tmp_path, fake_gh, clock):
     repo, cfg = setup(tmp_path, fake_gh)
-    push_link(repo, tmp_path, ".claude", "160000")
+    push_link(repo, fake_gh, tmp_path, ".claude", "160000")
     (repo.work / ".gitmodules").write_text(
         '[submodule "x"]\n\tpath = .claude\n\turl = ./x\n\tignore = all\n',
         encoding="utf-8",
