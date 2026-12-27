@@ -282,26 +282,51 @@ def _combine_with_base(cfg: Config, wt: Path, base: str, sha: str) -> None:
     )
 
 
+# GitHub reports BEHIND when branch protection requires an up to date branch.
+BEHIND_REASON = (
+    "the pull request is behind the default branch and branch protection has "
+    "'Require branches to be up to date before merging'; turn that rule off, "
+    "or set parallel = 1 under [loop]"
+)
+
+
+def _view_mergeable(cfg: Config, number: int) -> tuple[object, object]:
+    """The `mergeable` and `mergeStateStatus` of the pull request."""
+    res = _gh(cfg, "pr", "view", str(number), "--json", "mergeable,mergeStateStatus")
+    if res.returncode != 0:
+        raise MergeRefused(f"cannot read the pull request: {_first_line(res)}")
+    try:
+        data = json.loads(res.stdout)
+        return data.get("mergeable"), data.get("mergeStateStatus")
+    except (ValueError, AttributeError):
+        raise MergeRefused("cannot read the pull request's mergeable state") from None
+
+
 def _check_mergeable(cfg: Config, number: int, sleep: Callable[[float], None]) -> None:
     # about a minute: right after another merge GitHub takes a while to answer
     for attempt in range(30):
-        res = _gh(
-            cfg, "pr", "view", str(number), "--json", "mergeable,mergeStateStatus"
-        )
-        if res.returncode != 0:
-            raise MergeRefused(f"cannot read the pull request: {_first_line(res)}")
-        try:
-            state = json.loads(res.stdout).get("mergeable")
-        except (ValueError, AttributeError):
-            raise MergeRefused(
-                "cannot read the pull request's mergeable state"
-            ) from None
-        if state == "MERGEABLE":
-            return
+        state, status = _view_mergeable(cfg, number)
         if state == "CONFLICTING":
             raise MergeRefused("the pull request has conflicts with the default branch")
+        if status == "BEHIND":
+            raise MergeRefused(BEHIND_REASON)
+        if state == "MERGEABLE":
+            return
         sleep(2.0)  # UNKNOWN: GitHub is still computing it
     raise MergeRefused("GitHub could not tell whether the pull request is mergeable")
+
+
+def _check_not_behind(cfg: Config, number: int) -> None:
+    """Look once more after CI: another pull request may have been merged meanwhile.
+
+    Only BEHIND refuses here; when the state cannot be read, `gh pr merge` still decides.
+    """
+    try:
+        _state, status = _view_mergeable(cfg, number)
+    except MergeRefused:
+        return
+    if status == "BEHIND":
+        raise MergeRefused(BEHIND_REASON)
 
 
 def _ci_expected(cfg: Config, base: str) -> bool:
@@ -548,6 +573,7 @@ def _merge(
         _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
     finally:
         solo_publish.cleanup(cfg, wt)
+    _check_not_behind(cfg, int(pr["number"]))
     url = str(pr["url"])
     if check_only:
         _check_head_unchanged(cfg, branch, sha)

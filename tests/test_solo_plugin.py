@@ -161,6 +161,13 @@ def test_init_shows_only_deskil_and_project_permissions():
     assert "do not edit any settings file" in lowered
 
 
+def test_init_warns_that_up_to_date_branches_limit_parallel_waves():
+    text = " ".join(FLOW.read_text(encoding="utf-8").split())
+    assert "Require branches to be up to date before merging" in text
+    assert "second and later pull requests of a parallel wave" in text
+    assert "`[loop] parallel` at 1" in text
+
+
 def test_loop_ideas_are_in_the_backlog():
     backlog = ROOT / "docs" / "backlog"
     titles = [
