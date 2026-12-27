@@ -859,3 +859,130 @@ def test_a_quoted_path_does_not_break_the_diff_of_the_review(repo):
     out = ss.change_diff(repo.cfg)
     assert "+import subprocess" in out
     assert "Binary files" in out and "+token" not in out
+
+
+# --- a symlink or a gitlink that is added or changed runs the review, wherever it is ---
+
+
+def config_on_main(repo, config):
+    set_config(repo, config)
+    repo.cfg = sc.load_config(repo.work)
+    commit_all(repo)
+
+
+def assert_link_runs(repo, path):
+    s = ss.collect(repo.cfg)
+    assert s.links == [path]
+    assert s.verdict("interactive") == (True, "signal: symlink or gitlink")
+    assert f"signal 4 (symlink or gitlink): {path}" in s.report("loop")
+    assert ss.review_report(repo.cfg)[-1].startswith("run: security signals say run")
+
+
+def test_a_symlink_at_the_parent_of_a_sensitive_glob_runs(repo):
+    config_on_main(repo, '[security]\nsensitive_paths = ["src/auth/*.py"]\n')
+    add_link(repo, "src/auth", "120000")
+    assert_link_runs(repo, "src/auth")
+
+
+def test_a_symlink_at_a_protected_path_without_a_slash_runs(repo):
+    config_on_main(repo, '[security]\nprotected_paths = ["ci/scripts"]\n')
+    add_link(repo, "ci/scripts", "120000")
+    assert_link_runs(repo, "ci/scripts")
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize("path", ["vendor/lib", "docs/link", "docs/backlog/B-009.md"])
+def test_an_unrelated_committed_link_runs(repo, path, mode):
+    add_link(repo, path, mode)
+    assert_link_runs(repo, path)
+
+
+@pytest.mark.parametrize("path", ["link", "tests/link", "docs/backlog/B-009.md"])
+def test_an_untracked_symlink_runs_and_is_not_followed(repo, path):
+    link = repo.work / path
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to("no-such-file")
+    assert_link_runs(repo, path)
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize("path", ["vendor/lib", "docs/backlog/B-009.md"])
+def test_the_diff_of_the_review_shows_a_committed_link(repo, path, mode):
+    add_link(repo, path, mode)
+    out = ss.change_diff(repo.cfg)
+    assert out.count(f"diff --git a/{path} b/{path}\n") == 1
+    assert f"new file mode {mode}" in out
+
+
+@pytest.mark.parametrize("path", ["link", "docs/backlog/B-009.md", ".solo/config.toml"])
+def test_the_diff_of_the_review_shows_an_untracked_symlink(repo, path):
+    link = repo.work / path
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)  # the config is a tracked file of the fixture
+    link.symlink_to("no-such-file")
+    out = ss.change_diff(repo.cfg)
+    assert out.count(f"diff --git a/{path} b/{path}\nnew file mode 120000\n") == 1
+    assert "+no-such-file" in out
+
+
+@pytest.mark.parametrize("path", ["docs/backlog/B-001.md", "docs/backlog"])
+def test_the_diff_of_the_review_hides_what_a_backlog_link_replaces(repo, path):
+    write(repo, "docs/backlog/B-001.md", "secret decision\n")
+    commit_all(repo)
+    git(repo.work, "push", "-q", "origin", "HEAD:main")
+    target = repo.work / path
+    if target.is_dir():
+        target.rename(repo.work.parent / "moved-backlog")
+    else:
+        target.unlink()
+    target.symlink_to("no-such-file")
+    out = ss.change_diff(repo.cfg)
+    assert f"diff --git a/{path} b/{path}\nnew file mode 120000" in out
+    assert "secret decision" not in out and "deleted file" not in out
+
+
+def test_the_diff_of_the_review_shows_a_retargeted_backlog_link(repo):
+    add_link(repo, "docs/backlog/B-009.md", "120000")
+    git(repo.work, "push", "-q", "origin", "HEAD:main")
+    (repo.work / "docs/backlog/B-009.md").unlink()
+    (repo.work / "docs/backlog/B-009.md").symlink_to("elsewhere")
+    assert "+elsewhere" in ss.change_diff(repo.cfg)
+
+
+def test_an_untracked_nested_repository_runs(repo):
+    nested = repo.work / "vendor/lib"
+    nested.mkdir(parents=True)
+    git(nested, "init", "-q")
+    write(repo, "vendor/lib/a.txt", "a\n")
+    assert_link_runs(repo, "vendor/lib/")
+
+
+def test_a_retargeted_symlink_runs(repo):
+    add_link(repo, "link", "120000")
+    git(repo.work, "push", "-q", "origin", "HEAD:main")
+    (repo.work / "link").unlink()
+    (repo.work / "link").symlink_to("src")
+    assert_link_runs(repo, "link")
+
+
+def test_an_unchanged_or_deleted_link_is_no_signal(repo):
+    add_link(repo, "link", "120000")
+    git(repo.work, "push", "-q", "origin", "HEAD:main")
+    write(repo, "src/x.py", "x = 2\n")
+    s = ss.collect(repo.cfg)
+    assert s.links == []
+    assert not s.verdict("loop")[0]
+    (repo.work / "link").unlink()
+    s = ss.collect(repo.cfg)
+    assert s.links == []
+    assert not s.verdict("loop")[0]
+
+
+def test_regular_files_only_are_no_link_signal(repo):
+    write(repo, "src/x.py", "x = 2\n")
+    commit_all(repo)
+    write(repo, "src/y.py", "y = 1\n")
+    s = ss.collect(repo.cfg)
+    assert s.links == []
+    assert not s.verdict("loop")[0]
+    assert ss.review_report(repo.cfg)[-1].startswith("skip:")

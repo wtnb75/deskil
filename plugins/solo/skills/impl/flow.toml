@@ -249,7 +249,7 @@ goto = "security_check"
 
 [states.security_check]
 prompt = """Run `deskil solo security-signals --mode {{arg.mode}}`. It reads the change
-against origin's default branch and prints the signals it found (a sensitive path, a risky added line, a changed dependency file);
+against origin's default branch and prints the signals it found (a sensitive path, a risky added line, a changed dependency file, an added or changed symlink or gitlink);
 its last line is `run: <reason>` or `skip: <reason>`. Never override it with your own impression. If the command fails, choose `run`.
 Choose `skip` only when the last line says `skip`, and write that reason in one line in your reply."""
 
