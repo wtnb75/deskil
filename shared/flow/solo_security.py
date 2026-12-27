@@ -512,10 +512,12 @@ def _changed_names(
     return [n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n]
 
 
-def _changed_links(cfg: Config, base: str) -> list[str]:
+def _changed_links(
+    cfg: Config, base: str, env: dict[str, str] | None = None
+) -> list[str]:
     """The changed paths that are a symlink or a gitlink now (a deleted link is not)."""
     out = _git_diff(
-        cfg, "--raw", "-z", "--no-renames", "--no-relative", SUBMODULES, base
+        cfg, "--raw", "-z", "--no-renames", "--no-relative", SUBMODULES, base, env=env
     ).decode("utf-8", errors="surrogateescape")
     fields = out.split("\0")
     # pairs of `:<old mode> <new mode> <old id> <new id> <status>` and `<path>`
@@ -529,6 +531,13 @@ def _changed_links(cfg: Config, base: str) -> list[str]:
 def _is_untracked_link(cfg: Config, path: str) -> bool:
     """A symlink, or a nested repository (`dir/`): `git add` makes it a gitlink."""
     return path.endswith("/") or (cfg.root / path).is_symlink()
+
+
+def _is_link_section(section: str) -> bool:
+    """Whether the new side of a section of a patch is a symlink or a gitlink."""
+    head = section.partition("\n@@")[0]
+    modes = re.findall(r"(?m)^(?:new file mode|new mode|index \S+) (\d+)$", head)
+    return any(mode in LINK_MODES for mode in modes)
 
 
 def _patch(
@@ -782,7 +791,8 @@ def change_diff(cfg: Config) -> str:
     that the real index stays as it is. Left out: ignored files, the state of the tools, untracked
     nested repositories, the files of `.worktreeinclude` (even when staged or committed), and the
     backlog (its items hold the decision and the rejected findings, which the reviewer must not
-    see). A NUL in the content that is shown becomes `NUL_MARK`.
+    see). A symlink or gitlink in the backlog, or in place of its directory, is shown (it runs the
+    review), without the files that it replaces. A NUL in the content that is shown becomes `NUL_MARK`.
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
     index = cfg.root / solo_publish.git(
@@ -827,12 +837,22 @@ def change_diff(cfg: Config) -> str:
             for p in _changed_names(cfg, base, env)
             if _is_attributes_file(p) and solo_branch._is_backlog_path(cfg, p)
         )
+        backlog_links = tuple(
+            f":(top,literal){p}"
+            for p in _changed_links(cfg, base, env)
+            if (p == backlog or p.startswith(backlog + "/"))
+            and not _is_attributes_file(p)
+        )
         patch = _patch(cfg, base, 3, paths, env)
         binaries = _binary_files(
             cfg, base, build_rules(cfg.security_patterns), paths, env
         )
         if paths_of_attributes:
             patch += _patch(cfg, base, 3, paths_of_attributes, env)
+        if backlog_links:
+            # only the link: the deleted side of its path holds the content of backlog items
+            sections = _sections(_patch(cfg, base, 3, backlog_links, env))
+            patch += "".join(filter(_is_link_section, sections))
     out = "".join(_binary_header(x, binaries) or x for x in _sections(patch))
     out = out.replace("\0", NUL_MARK)
     return out.encode("utf-8", errors="surrogateescape").decode(
