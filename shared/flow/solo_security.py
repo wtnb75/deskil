@@ -410,16 +410,15 @@ def scan_added(
     rules: Rules = DEFAULT_RULES,
 ) -> None:
     where = f"{path}:{number}"
-    text = text.removesuffix("\r")  # CRLF: `$` in a pattern is the end of the line
+    # A NUL does not stop a script, so a word that it splits is matched without it; the line as it
+    # is counts too, as a NUL can be the boundary of a word. CRLF: `$` in a pattern is the end.
+    texts = [t.removesuffix("\r") for t in (text, text.replace("\0", ""))]
     strong, weak = rules_for(path, rules)
-    for name, rx in strong:
-        if rx.search(text):
-            signals.lines.append(f"{where}: {name}")
-            return
-    for name, rx in weak:
-        if rx.search(text):
-            signals.weak.append(f"{where}: {name}")
-            return
+    for found, matched in ((signals.lines, strong), (signals.weak, weak)):
+        for name, rx in matched:
+            if any(rx.search(t) for t in texts):
+                found.append(f"{where}: {name}")
+                return
 
 
 def diff_lines(diff: str) -> Iterator[tuple[str, str, int, str]]:
@@ -490,10 +489,11 @@ def parse_diff(diff: str, signals: Signals, rules: Rules = DEFAULT_RULES) -> Non
 
 
 def _git_diff(cfg: Config, *args: str, env: dict[str, str] | None = None) -> bytes:
-    # core.quotePath: a path outside ASCII stays readable in the headers of a patch
-    return solo_publish.git(
-        cfg.root, "-c", "core.quotePath=false", "diff", *args, env=env
-    ).stdout
+    # core.quotePath: a path outside ASCII stays readable in the headers of a patch.
+    # diff.suppressBlankEmpty: a blank context line keeps its sign, so that it is read as one.
+    settings = ("core.quotePath=false", "diff.suppressBlankEmpty=false")
+    options = [x for setting in settings for x in ("-c", setting)]
+    return solo_publish.git(cfg.root, *options, "diff", *args, env=env).stdout
 
 
 def _changed_names(
@@ -588,7 +588,7 @@ NUL_MARK = "\u2400"
 
 
 def _is_binary_content(sides: list[str]) -> bool:
-    """Whether the old and new content of a file make it binary (a NUL does not stop a script).
+    """Whether the given sides of a file make it binary (a NUL does not stop a script).
 
     A side is binary when it has a NUL near its start and is not mostly printable apart from its
     NULs. A side with nothing but NULs says nothing about the other; when no side has anything
@@ -621,21 +621,25 @@ def _binary_files(
     rules: Rules,
     paths: tuple[str, ...] = (":/",),
     env: dict[str, str] | None = None,
-) -> set[tuple[str, str]]:
-    """The headers of the sections of binary files.
+) -> tuple[set[tuple[str, str]], dict[tuple[str, str], list[str]]]:
+    """The sections of binary files, and those of files that were binary and are not any more.
 
+    Both are keyed by the headers of the section; the second one holds the lines of the new file.
     Binary means all of: git says so (the `diff` attribute makes it text), the extension is not
-    one of a known language, and the whole old or new content is binary (`_is_binary_content`).
-    The content is not read from the patch of the caller, whose context decides what it holds.
+    one of a known language, and the whole content is binary (`_is_binary_content`). The new side
+    decides; one with nothing but NULs (a deleted file too) says nothing, so the old side counts
+    with it. The content is not read from the patch of the caller, whose context decides what it
+    holds.
     """
     candidates = {
         p
         for p in _numstat_binaries(cfg, base, paths, env)
         if PurePosixPath(p).suffix.lower() not in rules
     }
+    binaries: set[tuple[str, str]] = set()
+    replaced: dict[tuple[str, str], list[str]] = {}
     if not candidates:
-        return set()
-    out = set()
+        return binaries, replaced
     for section in _sections(_patch(cfg, base, WHOLE_FILE, paths, env)):
         old, new = _file_headers(section)
         try:
@@ -645,13 +649,30 @@ def _binary_files(
         if path not in candidates:
             continue
         hunks = section.partition("\n@@")[2].split("\n")[1:]
-        sides = [
-            "\n".join(x[1:] for x in hunks if x.startswith(signs))
+        old_lines, new_lines = (
+            [x[1:] for x in hunks if x.startswith(signs)]
             for signs in (("-", " "), ("+", " "))
-        ]
-        if _is_binary_content(sides):
-            out.add((old, new))
-    return out
+        )
+        before, after = "\n".join(old_lines), "\n".join(new_lines)
+        has_new = bool(after.replace("\0", ""))
+        if _is_binary_content([after] if has_new else [before, after]):
+            binaries.add((old, new))
+        elif before.replace("\0", "") and _is_binary_content([before]):
+            replaced[old, new] = new_lines
+    return binaries, replaced
+
+
+def _as_added(section: str, replaced: dict[tuple[str, str], list[str]]) -> str:
+    """For a file that was binary, the section that adds every line of the new file.
+
+    The old side is not shown, and no line of it hides a line of the new one as unchanged.
+    """
+    head, found, _ = section.partition("\n@@")
+    lines = replaced.get(_file_headers(section))
+    if not found or lines is None:
+        return section
+    hunk = f"@@ -0,0 +1,{len(lines)} @@ the old side is binary: all new lines follow"
+    return "\n".join([head, hunk, *(f"+{x}" for x in lines), ""])
 
 
 def _binary_header(section: str, binaries: set[tuple[str, str]]) -> str | None:
@@ -678,7 +699,10 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         rules = build_rules(cfg.security_patterns)
         names = _changed_names(cfg, base)
-        diff = _patch(cfg, base, 0)  # binary files too: a hit in one runs the review
+        # Binary files too: a hit in one runs the review. A file that is not binary any more
+        # has every line of its new side scanned.
+        _, replaced = _binary_files(cfg, base, rules)
+        diff = "".join(_as_added(x, replaced) for x in _sections(_patch(cfg, base, 0)))
         entries = solo_branch.dirty_entries(cfg)
         links = _changed_links(cfg, base)
     except SoloError as exc:
@@ -750,17 +774,18 @@ def _is_backlog_line(cfg: Config, entry: str) -> bool:
 def changed_line_count(cfg: Config) -> int:
     """Added plus deleted lines of the change against `origin/<default branch>`.
 
-    Backlog files and binary files are left out. The lines are counted in the patch:
-    `--numstat` follows the attributes even with `--text`.
+    Backlog files and binary files are left out. A file that was binary and is not any more
+    counts every line of its new side. The lines are counted in the patch: `--numstat` follows
+    the attributes even with `--text`.
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
     rules = build_rules(cfg.security_patterns)
-    binaries = _binary_files(cfg, base, rules)
+    binaries, replaced = _binary_files(cfg, base, rules)
     return sum(
         not _is_backlog_file(cfg, path)
         for section in _sections(_patch(cfg, base, 0))
         if _binary_header(section, binaries) is None
-        for path, *_ in diff_lines(section)
+        for path, *_ in diff_lines(_as_added(section, replaced))
     )
 
 
@@ -792,7 +817,9 @@ def change_diff(cfg: Config) -> str:
     nested repositories, the files of `.worktreeinclude` (even when staged or committed), and the
     backlog (its items hold the decision and the rejected findings, which the reviewer must not
     see). A symlink or gitlink in the backlog, or in place of its directory, is shown (it runs the
-    review), without the files that it replaces. A NUL in the content that is shown becomes `NUL_MARK`.
+    review), without the files that it replaces. A binary file is named without its content; a file
+    that was binary and is not any more shows its new side only, every line as added. A NUL in the
+    content that is shown becomes `NUL_MARK`.
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
     index = cfg.root / solo_publish.git(
@@ -844,7 +871,7 @@ def change_diff(cfg: Config) -> str:
             and not _is_attributes_file(p)
         )
         patch = _patch(cfg, base, 3, paths, env)
-        binaries = _binary_files(
+        binaries, replaced = _binary_files(
             cfg, base, build_rules(cfg.security_patterns), paths, env
         )
         if paths_of_attributes:
@@ -853,7 +880,9 @@ def change_diff(cfg: Config) -> str:
             # only the link: the deleted side of its path holds the content of backlog items
             sections = _sections(_patch(cfg, base, 3, backlog_links, env))
             patch += "".join(filter(_is_link_section, sections))
-    out = "".join(_binary_header(x, binaries) or x for x in _sections(patch))
+    out = "".join(
+        _binary_header(x, binaries) or _as_added(x, replaced) for x in _sections(patch)
+    )
     out = out.replace("\0", NUL_MARK)
     return out.encode("utf-8", errors="surrogateescape").decode(
         "utf-8", errors="replace"
