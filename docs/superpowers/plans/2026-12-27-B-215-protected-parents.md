@@ -3,7 +3,7 @@
 ## 変更
 
 - `shared/flow/solo_publish.py` の `matches_protected`: 変更されたパスが保護パスの親の位置にある場合も一致とする（大文字小文字は区別しないまま）。`_is_protected` はこれに合わせて簡単にする。
-- `shared/flow/solo_merge.py` と `shared/flow/solo_security.py` の `git diff --name-only`: `--ignore-submodules=none` を付ける。`.gitmodules` の `ignore = all` があると、gitlink が差分の一覧から消える（scratch のリポジトリで確認した）。
+- `shared/flow/solo_merge.py` と `shared/flow/solo_security.py` の `git diff`: `merge` は `--ignore-submodules=none`、セキュリティ検査と `solo diff` は `--ignore-submodules=dirty` を付ける。`.gitmodules` の `ignore = all` があると、gitlink が差分の一覧から消える（scratch のリポジトリで確認した）。
 
 ## テスト（先に失敗させる）
 

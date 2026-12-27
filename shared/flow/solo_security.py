@@ -21,6 +21,11 @@ from solo_config import Config, SoloError
 
 Rule = tuple[str, "re.Pattern[str]"]
 
+# For the diffs against the working tree. It overrides `ignore = all` in .gitmodules, which would
+# drop a gitlink from the diff; unlike `none`, it does not count uncommitted content inside a
+# submodule, which is not part of this change.
+SUBMODULES = "--ignore-submodules=dirty"
+
 
 def _rules(pairs: tuple[tuple[str, str], ...], flags: int = 0) -> tuple[Rule, ...]:
     return tuple((name, re.compile(rx, flags)) for name, rx in pairs)
@@ -417,8 +422,7 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
                 "--name-only",
                 "-z",
                 "--no-renames",
-                # `ignore = all` in .gitmodules would drop a gitlink from the list
-                "--ignore-submodules=none",
+                SUBMODULES,
                 base,
             )
             .stdout.decode("utf-8", errors="surrogateescape")
@@ -436,8 +440,14 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
     changed = [p for p in changed if not _is_backlog_file(cfg, p)]
     signals.changed = len(changed)
     globs = sensitive_globs(cfg, modules)
+    # A link at a parent of these replaces the whole directory (edits below are not signals).
+    guarded = (*solo_publish.CI_PATH_PREFIXES, *cfg.protected_paths)
     for path in changed:
-        if is_owner_path(path) or any(matches_glob(path, g) for g in globs):
+        if (
+            is_owner_path(path)
+            or solo_publish.is_parent_of_protected(path, guarded)
+            or any(matches_glob(path, g) for g in globs)
+        ):
             signals.paths.append(path)
         if is_dependency_file(path):
             signals.deps.append(path)
@@ -546,6 +556,7 @@ def change_diff(cfg: Config) -> str:
             "diff",
             "--no-color",
             "--no-renames",
+            SUBMODULES,
             base,
             "--",
             ".",

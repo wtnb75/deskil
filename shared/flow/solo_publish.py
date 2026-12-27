@@ -171,19 +171,26 @@ def _fold(path: str) -> str:
     return path.casefold()
 
 
-def matches_protected(path: str, prefixes: tuple[str, ...]) -> bool:
-    """True when `path` starts with one of `prefixes`, or is a parent of one, ignoring case.
+def is_parent_of_protected(path: str, prefixes: tuple[str, ...]) -> bool:
+    """True when `path` is a parent (or the directory itself) of one of `prefixes`, ignoring case.
 
     git lists files, symlinks and gitlinks, never directories: a changed path at a parent
     position (a `.claude` symlink) replaces the directory that holds the protected files.
     """
-    folded = _fold(path)
+    folded = _fold(path).rstrip("/")  # `dir/` is an untracked nested repository
     if not folded:  # the trailing empty field of `-z` output
         return False
-    return any(
-        folded.startswith(prefix) or prefix.startswith(folded + "/")
-        for prefix in map(_fold, prefixes)
-    )
+    return any(_fold(prefix).startswith(folded + "/") for prefix in prefixes)
+
+
+def matches_protected(path: str, prefixes: tuple[str, ...]) -> bool:
+    """True when `path` starts with one of `prefixes`, or is a parent of one, ignoring case."""
+    folded = _fold(path)
+    if not folded:
+        return False
+    return folded.startswith(
+        tuple(_fold(p) for p in prefixes)
+    ) or is_parent_of_protected(path, prefixes)
 
 
 def _is_protected(path: str) -> bool:
