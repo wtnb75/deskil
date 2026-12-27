@@ -274,6 +274,8 @@ def test_an_unreadable_state_after_ci_does_not_refuse(tmp_path, fake_gh, clock, 
     fake_gh.on("pr view", **answer)
     assert run_merge(cfg, clock) == PR_URL
     assert len(merge_calls(fake_gh)) == 1
+    views = [c for c in fake_gh.calls() if c[:2] == ["pr", "view"]]
+    assert len(views) == 1 + sm.VIEW_FAILURES  # one before CI, then it gives up
 
 
 @pytest.mark.parametrize("status", ["CLEAN", "BLOCKED", "UNSTABLE", "UNKNOWN"])

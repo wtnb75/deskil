@@ -40,6 +40,7 @@ CI_SETTLE = 10.0  # seconds to wait after all checks passed, for late workflows
 # about a minute: right after another merge GitHub takes a while to answer
 MERGEABLE_ATTEMPTS = 30
 MERGEABLE_POLL = 2.0  # seconds between two looks at the mergeable state
+VIEW_FAILURES = 3  # failed views after CI before giving up: each may take `git_timeout`
 PULL_REQUEST_RE = re.compile(r"\bpull_request(_target)?\b")
 
 
@@ -322,13 +323,18 @@ def _check_mergeable(cfg: Config, number: int, sleep: Callable[[float], None]) -
 def _check_not_behind(cfg: Config, number: int, sleep: Callable[[float], None]) -> None:
     """Look once more after CI: another pull request may have been merged meanwhile.
 
-    Only BEHIND refuses here. An UNKNOWN or unreadable state is asked for again; when it stays
-    so, the check passes (GitHub's branch protection still guards the merge itself).
+    Only BEHIND refuses here. An UNKNOWN or unreadable state is asked for again (a failing
+    view only a few times); when it stays so, the check passes (GitHub's branch protection
+    still guards the merge itself).
     """
+    failures = 0
     for _attempt in range(MERGEABLE_ATTEMPTS):
         try:
             _state, status = _view_mergeable(cfg, number)
         except MergeRefused:
+            failures += 1
+            if failures >= VIEW_FAILURES:
+                return
             status = "UNKNOWN"
         if status == "BEHIND":
             raise MergeRefused(BEHIND_REASON)
