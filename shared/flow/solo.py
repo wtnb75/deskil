@@ -851,7 +851,10 @@ def cmd_areas(args: argparse.Namespace) -> int:
         print(solo_areas.finish(cfg, "done"))
         return 0
     if args.areas_command == "skip":
-        print(solo_areas.finish(cfg, "skipped", args.reason))
+        reason = args.reason
+        if args.reason_file is not None:
+            reason = solo_loop.read_reason_file(cfg, Path(args.reason_file))
+        print(solo_areas.finish(cfg, "skipped", reason))
         return 0
     if args.areas_command == "check":
         ok, message = solo_areas.check(cfg)
@@ -1231,7 +1234,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "Walk through the review areas of `full-review` one at a time. `build` splits "
             "the tracked files into areas (kind by path pattern) and empties the notes file "
             "(.solo/cache/full-review-notes.md); `next` opens the next area "
-            "and lists its files; `done` (or `skip --reason`) closes it; `check` exits "
+            "and lists its files; `done` (or `skip --reason-file`) closes it; `check` exits "
             "non-zero while an area is left; `report` lists what was read, what was not "
             "(with reasons) and the unclassified files."
         ),
@@ -1246,7 +1249,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     asub.add_parser("next", help="open the next area (or show the open one)")
     asub.add_parser("done", help="close the open area as read")
     q = asub.add_parser("skip", help="close the open area as not read")
-    q.add_argument("--reason", required=True)
+    why = q.add_mutually_exclusive_group(required=True)
+    why.add_argument("--reason", help="the reason, as text (not for text from an AI)")
+    why.add_argument(
+        "--reason-file", metavar="PATH", help="read the reason from a file"
+    )
     asub.add_parser("check", help="exit 1 while an area is left")
     asub.add_parser("report", help="read, not read (with reasons) and unclassified")
     p = sub.add_parser("loop", help="the unattended implement-and-merge loop")

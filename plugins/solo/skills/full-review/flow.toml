@@ -54,8 +54,10 @@ prompt = """Review ONE area in this visit, in this session (do not hand it to su
      or another file does, and behavior here that another area is expected to describe or rely on;
    - each procedure that may be copied elsewhere (the same steps, states or logic), with its names and what it does, also when you have seen it only once.
    Add nothing when the area has neither.
-6. Close the area with `deskil solo areas done`. If you really cannot read it (for example a file that is not text), use
-   `deskil solo areas skip --reason "<why>"`: the reason is reported to the user in the confirm step.
+6. Close the area with `deskil solo areas done`. If you really cannot read it (for example a file that is not text), write why
+   on one line to the file `.solo/cache/skip-reason.txt` with the Write tool (never with a shell command, never inside a quoted
+   shell argument: it may quote what you read), replacing what an earlier area left there (Read it first if it exists), and run
+   `deskil solo areas skip --reason-file .solo/cache/skip-reason.txt`: the reason is reported to the user in the confirm step.
 Then go on to the next step, which says whether another area is left. Do not review a second area in this visit."""
 notes = ["points"]
 goto = "check_areas"

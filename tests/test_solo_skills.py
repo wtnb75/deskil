@@ -858,6 +858,14 @@ def test_full_review_review_reads_each_area_with_read():
     assert "unclassified" in states["confirm"]["prompt"]
 
 
+def test_full_review_skip_reason_goes_through_a_file():
+    text = flow_path("full-review").read_text(encoding="utf-8")
+    review = tomllib.loads(text)["states"]["review"]["prompt"]
+    assert "deskil solo areas skip --reason-file .solo/cache/skip-reason.txt" in review
+    assert "Write tool" in review
+    assert '--reason "' not in text and "--reason '" not in text
+
+
 def test_full_review_cross_check_uses_the_notes_of_this_run():
     states = tomllib.loads(flow_path("full-review").read_text(encoding="utf-8"))[
         "states"
