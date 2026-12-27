@@ -12,8 +12,9 @@ always = [
 ]
 
 [states.pick]
-prompt = """First run `deskil solo sync`: it fetches origin and fast-forwards this checkout to the default branch of origin (it never
-stashes, resets or rebases; when a fast-forward is not possible it changes nothing and exits non-zero). If it fails, tell the user the
+prompt = """First run `deskil solo sync`: it fetches origin and fast-forwards this checkout to the default branch of origin (from a
+branch that is already merged it switches to the default branch, or detaches when another worktree uses it; it never stashes,
+resets or rebases; when this is not possible it changes nothing and exits non-zero). If it fails, tell the user the
 error, edit no item and choose `none`.
 Then choose the items to work on. If the user named an item, use it: run `deskil solo show --origin <ID>`. If it is not `todo`
 (for example `done` or `dropped`), tell the user and do not refine it. If it is `todo` and has an open pull request (`show --origin` prints `open pull request:` with its URL),

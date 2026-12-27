@@ -98,8 +98,11 @@ def status_lines(cfg: Config) -> list[str]:
 def sync_default(cfg: Config) -> str:
     """Fast-forward the checked-out commit to origin's default branch.
 
-    Nothing else is done to the checkout (no stash, reset or rebase): when a fast-forward is
-    not possible, HEAD and the working tree are left as they were. Returns what happened.
+    A clean branch whose changes are all merged is left (and kept): the default branch is
+    checked out and fast-forwarded, or, when another worktree uses it, HEAD is detached at
+    origin's default branch. Nothing else is done to the checkout (no stash, reset or rebase):
+    when this is not possible, HEAD and the working tree are left as they were. Returns what
+    happened.
     """
     default = solo_publish.default_branch(cfg.root)
     solo_publish.git(cfg.root, "fetch", "origin")
@@ -109,7 +112,10 @@ def sync_default(cfg: Config) -> str:
         return "up to date"
     if not is_ancestor(cfg, "HEAD", base):
         branch = current_branch(cfg)
-        if branch == default or solo_publish.unmerged_commits(cfg, base, "HEAD"):
+        if branch == default or (
+            solo_publish.unmerged_commits(cfg, base, "HEAD")
+            and not _is_squash_merged(cfg, base)
+        ):
             raise SoloError(
                 f"cannot fast-forward: HEAD and {base} have diverged "
                 f"(switch to a branch without local commits, for example one cut from "
@@ -136,6 +142,8 @@ def sync_default(cfg: Config) -> str:
                 f"cannot fast-forward {default} to {base}: "
                 f"the local {default} has commits not on {base}"
             )
+        if _used_by_worktree(cfg, default):
+            return _detach(cfg, base, default, branch)
         solo_publish.git(cfg.root, "switch", default)
         res = solo_publish.git(
             cfg.root,
@@ -157,6 +165,62 @@ def sync_default(cfg: Config) -> str:
             f"{head.stdout.decode().strip()} ({base})"
         )
     return fast_forward(cfg, base)
+
+
+def _is_squash_merged(cfg: Config, base: str) -> bool:
+    """True when everything HEAD adds to the merge base is one patch of `base`.
+
+    `git cherry` compares commit by commit, so several commits squashed into one are only found
+    by comparing them as one patch. Its patch ids ignore whitespace, which would hide a later
+    commit that only reindents: the patch ids here are `--verbatim`.
+    """
+    res = solo_publish.git(cfg.root, "merge-base", base, "HEAD", check=False)
+    fork = res.stdout.decode().strip()
+    if res.returncode != 0 or not fork:
+        return False
+    combined = _patch_ids(cfg, "diff-tree", *_PATCH_ARGS, fork, "HEAD")
+    if not combined:
+        return False  # an empty patch says nothing about what `base` has
+    commits = solo_publish.git(cfg.root, "rev-list", "--no-merges", f"{fork}..{base}")
+    merged = _patch_ids(cfg, "diff-tree", "--stdin", *_PATCH_ARGS, input=commits.stdout)
+    return combined[0] in merged
+
+
+# plumbing output that the user's diff settings do not change
+_PATCH_ARGS = ("-p", "--full-index", "--no-ext-diff", "--no-textconv")
+
+
+def _patch_ids(cfg: Config, *args: str, input: bytes | None = None) -> list[str]:
+    """Patch ids (whitespace kept) of the patches that the git command `args` prints."""
+    patches = solo_publish.git(cfg.root, *args, input=input).stdout
+    out = solo_publish.git(cfg.root, "patch-id", "--verbatim", input=patches).stdout
+    return [line.split()[0] for line in out.decode().splitlines()]
+
+
+def _used_by_worktree(cfg: Config, branch: str) -> bool:
+    """True when a worktree has `branch` checked out (the caller's own checkout has not)."""
+    out = solo_publish.git(cfg.root, "worktree", "list", "--porcelain").stdout
+    return f"branch refs/heads/{branch}".encode() in out.splitlines()
+
+
+def _detach(cfg: Config, base: str, default: str, branch: str) -> str:
+    res = solo_publish.git(
+        cfg.root,
+        "checkout",
+        "--detach",
+        # git overwrites ignored files by default
+        "--no-overwrite-ignore",
+        base,
+        check=False,
+    )
+    if res.returncode != 0:
+        reason = " ".join(res.stderr.decode(errors="replace").split())
+        raise SoloError(f"cannot detach at {base}: {reason}")
+    head = solo_publish.git(cfg.root, "rev-parse", "--short", "HEAD")
+    return (
+        f"detached at {base} ({head.stdout.decode().strip()}): "
+        f"{default} is used by another worktree; {branch} is kept"
+    )
 
 
 def is_ancestor(cfg: Config, old: str, new: str) -> bool:

@@ -186,19 +186,161 @@ def test_a_squash_merged_branch_with_uncommitted_changes_fails_and_changes_nothi
     assert git(repo.work, "branch", "--show-current").strip() == "solo/B-010"
 
 
-def test_a_squash_merged_branch_fails_when_the_default_branch_is_in_a_worktree(
-    repo, capsys, tmp_path
+def branch_name(repo):
+    return git(repo.work, "branch", "--show-current").strip()
+
+
+@pytest.fixture
+def held_main(repo, tmp_path):
+    """Another worktree has the default branch checked out."""
+
+    def hold():
+        git(repo.work, "worktree", "add", "-q", str(tmp_path / "other-main"), "main")
+
+    return hold
+
+
+def assert_detached_at_origin(repo, out, branch, tip):
+    assert "detached at origin/main" in out
+    assert branch in out
+    assert branch_name(repo) == ""
+    assert git(repo.work, "rev-parse", "HEAD") == git(repo.seed, "rev-parse", "HEAD")
+    assert git(repo.work, "rev-parse", branch) == tip
+
+
+def test_a_squash_merged_branch_detaches_when_the_default_branch_is_in_a_worktree(
+    repo, capsys, held_main
 ):
     squash_branch(repo)
-    other = tmp_path / "other-main"
-    git(repo.work, "worktree", "add", "-q", str(other), "main")
-    try:
-        before = snapshot(repo)
-        code, _, err = sync(capsys)
-        assert code != 0
-        assert "worktree" in err.lower()
-        assert "diverged" not in err
-        assert snapshot(repo) == before
-        assert git(repo.work, "branch", "--show-current").strip() == "solo/B-010"
-    finally:
-        git(repo.work, "worktree", "remove", "--force", str(other))
+    held_main()
+    tip = git(repo.work, "rev-parse", "HEAD")
+    code, out, err = sync(capsys)
+    assert code == 0, err
+    assert_detached_at_origin(repo, out, "solo/B-010", tip)
+    # a following sync works from the detached HEAD
+    commit_on_origin(repo, {"later.txt": "later\n"})
+    code, out, err = sync(capsys)
+    assert code == 0, err
+    assert git(repo.work, "rev-parse", "HEAD") == git(repo.seed, "rev-parse", "HEAD")
+
+
+STEPS = ["one\n", "one\ntwo\n", "one\ntwo\nthree\n"]
+
+
+def three_commit_branch(repo, merged=3, later=False):
+    """Three commits on an item branch; origin gets the first `merged` of them as one."""
+    git(repo.work, "switch", "-qc", "solo/B-010")
+    for content in STEPS:
+        write(repo, "work.txt", content)
+        git(repo.work, "add", "work.txt")
+        git(repo.work, "commit", "-qm", "step")
+    commit_on_origin(repo, {"work.txt": STEPS[merged - 1]})
+    if later:
+        commit_on_origin(repo, {"work.txt": "changed later\n"})
+
+
+@pytest.mark.parametrize("later", [False, True])
+@pytest.mark.parametrize("held", [False, True])
+def test_several_commits_squashed_into_one_are_merged(
+    repo, capsys, held_main, later, held
+):
+    three_commit_branch(repo, later=later)
+    if held:
+        held_main()
+    tip = git(repo.work, "rev-parse", "HEAD")
+    git(repo.work, "fetch", "-q")
+    assert "+" in git(repo.work, "cherry", "origin/main", "HEAD")
+    code, out, err = sync(capsys)
+    assert code == 0, err
+    if held:
+        assert_detached_at_origin(repo, out, "solo/B-010", tip)
+    else:
+        assert out.startswith("switched to main")
+        assert branch_name(repo) == "main"
+        assert git(repo.work, "rev-parse", "HEAD") == git(
+            repo.seed, "rev-parse", "HEAD"
+        )
+
+
+def assert_sync_changes_nothing(repo, capsys, message):
+    before = snapshot(repo), branch_name(repo)
+    code, _, err = sync(capsys)
+    assert code != 0
+    assert message in err
+    assert (snapshot(repo), branch_name(repo)) == before
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_partly_merged_branch_fails_and_changes_nothing(
+    repo, capsys, held_main, held
+):
+    three_commit_branch(repo, merged=2)
+    if held:
+        held_main()
+    assert_sync_changes_nothing(repo, capsys, "diverged")
+
+
+def reindent(repo):
+    write(repo, "work.py", "if x:\n    a()\nb()\n")
+
+
+def make_executable(repo):
+    git(repo.work, "update-index", "--chmod=+x", "work.py")
+    (repo.work / "work.py").chmod(0o755)
+
+
+@pytest.mark.parametrize("change", [reindent, make_executable])
+@pytest.mark.parametrize("held", [False, True])
+def test_a_later_commit_of_whitespace_or_mode_only_is_not_merged(
+    repo, capsys, held_main, held, change
+):
+    squashed = "if x:\n    a()\n    b()\n"
+    git(repo.work, "switch", "-qc", "solo/B-010")
+    write(repo, "work.py", squashed)
+    git(repo.work, "add", "work.py")
+    git(repo.work, "commit", "-qm", "work")
+    commit_on_origin(repo, {"work.py": squashed})
+    change(repo)
+    git(repo.work, "add", "work.py")
+    git(repo.work, "commit", "-qm", "follow-up")
+    if held:
+        held_main()
+    assert_sync_changes_nothing(repo, capsys, "diverged")
+
+
+def test_commits_that_cancel_out_are_not_merged(repo, capsys):
+    git(repo.work, "switch", "-qc", "solo/B-010")
+    write(repo, ITEM_REL, item_text(status="ready"))
+    git(repo.work, "commit", "-qam", "change")
+    git(repo.work, "revert", "--no-edit", "HEAD")
+    commit_on_origin(repo, {"other.txt": "other\n"})
+    assert_sync_changes_nothing(repo, capsys, "diverged")
+
+
+def test_uncommitted_changes_fail_when_the_default_branch_is_held(
+    repo, capsys, held_main
+):
+    three_commit_branch(repo)
+    held_main()
+    write(repo, "docs/backlog/B-001.md", item_text(title="edited"))
+    assert_sync_changes_nothing(repo, capsys, "uncommitted changes")
+
+
+def test_a_diverged_default_branch_fails_when_it_is_held(
+    repo, capsys, held_main, tmp_path
+):
+    squash_branch(repo)
+    held_main()
+    git(tmp_path / "other-main", "commit", "-q", "--allow-empty", "-m", "local")
+    assert_sync_changes_nothing(repo, capsys, "local main has commits")
+
+
+def test_detaching_does_not_overwrite_an_ignored_file(repo, capsys, held_main):
+    squash_branch(repo)
+    held_main()
+    rel = "local.txt"
+    (repo.work / ".git/info/exclude").write_text(rel + "\n", encoding="utf-8")
+    commit_on_origin(repo, {rel: "origin\n"})
+    write(repo, rel, "local data\n")
+    assert_sync_changes_nothing(repo, capsys, rel)
+    assert read(repo, rel) == "local data\n"
