@@ -28,6 +28,7 @@ from solo_config import (
     CONFIG_PATH,
     Config,
     SoloError,
+    has_secret,
     parse_loop_overrides,
     read_cache_text,
     with_loop_overrides,
@@ -1014,6 +1015,28 @@ def clean_reason(text: str) -> str:
     return " ".join(text.split())[:REASON_MAX]
 
 
+WITHHELD = "(details withheld: they look like they hold a secret)"
+
+
+def safe_reason(cfg: Config, text: str) -> str:
+    """`text` as a failure reason that may be recorded and put on a pull request.
+
+    A text that looks like it holds a secret is replaced; of a refusal of `merge` only the
+    name of the check that failed is kept. The whole text is looked at, before it is cut to
+    length: a cut secret no longer matches but still leaks its beginning.
+    """
+    shown = _shown(cfg, text)
+    joined = " ".join(shown.split())
+    if not (has_secret(shown) or has_secret(joined)):
+        return clean_reason(shown)
+    if joined.startswith("refused: "):
+        # `refused: <check>: <detail>` or `refused: <check> (<detail>)`
+        check = re.split(r": | \(", joined.removeprefix("refused: "), maxsplit=1)[0]
+        if not has_secret(check):
+            return clean_reason(f"refused: {check} {WITHHELD}")
+    return f"the reason {WITHHELD}"
+
+
 def read_reason_file(cfg: Config, path: Path) -> str:
     return clean_reason(read_cache_text(cfg, path, "reason", 20000))
 
@@ -1076,9 +1099,8 @@ def fail_item(
     The run is updated whatever happens, so a failed item is not tried again in this run.
     """
     run = load_run(cfg, run_id)
-    reason = (
-        clean_reason(_shown(cfg, reason)) if reason else run.refusals.get(item_id, "")
-    )
+    # A recorded refusal is checked again: an older version may have written it unchecked.
+    reason = safe_reason(cfg, reason or run.refusals.get(item_id, ""))
     if not reason:
         raise SoloError(
             f"no reason given for {item_id} and `merge` recorded no refusal for it "
