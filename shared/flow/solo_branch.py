@@ -263,8 +263,8 @@ def sync_default(cfg: Config) -> str:
     A clean branch whose changes are all merged is left (and kept): the default branch is
     checked out and fast-forwarded, or, when another worktree uses it, HEAD is detached at
     origin's default branch. Nothing else is done to the checkout (no stash, reset or rebase):
-    when this is not possible, HEAD and the working tree are left as they were. Returns what
-    happened.
+    when this is not possible (including when a file deleted but not staged would come back),
+    HEAD and the working tree are left as they were. Returns what happened.
     """
     default = solo_publish.default_branch(cfg.root)
     solo_publish.git(cfg.root, "fetch", "origin")
@@ -283,6 +283,8 @@ def sync_default(cfg: Config) -> str:
                 f"(switch to a branch without local commits, for example one cut from "
                 f"{base}, and run again)"
             )
+        # before the check below, which refuses the deletion without naming the file
+        _check_no_restore(cfg, base)
         if dirty_entries(cfg):
             raise SoloError(
                 f"cannot switch to {default}: the working tree has uncommitted changes"
@@ -328,7 +330,18 @@ def sync_default(cfg: Config) -> str:
             f"switched to {default} and fast-forwarded to "
             f"{head.stdout.decode().strip()} ({base})"
         )
+    _check_no_restore(cfg, base)
     return fast_forward(cfg, base)
+
+
+def _check_no_restore(cfg: Config, base: str) -> None:
+    """Refuse when moving to `base` would restore a file deleted in the working tree."""
+    deleted = deleted_overlap(cfg, base)
+    if deleted:
+        raise SoloError(
+            f"cannot move to {base}: it would restore deleted files "
+            f"({', '.join(deleted[:3])})"
+        )
 
 
 def switch(cfg: Config, failure: str, *args: str) -> None:
