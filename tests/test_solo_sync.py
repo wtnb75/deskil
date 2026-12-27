@@ -390,3 +390,35 @@ def test_switching_keeps_an_unrelated_ignored_file(repo, capsys):
     assert code == 0, err
     assert out.startswith("switched to main")
     assert read(repo, "local.txt") == "local data\n"
+
+
+def test_a_deleted_file_that_origin_changed_is_not_restored(repo, capsys):
+    commit_on_origin(repo, {ITEM_REL: item_text(status="ready")})
+    (repo.work / ITEM_REL).unlink()
+    assert_sync_changes_nothing(repo, capsys, ITEM_REL)
+    assert not (repo.work / ITEM_REL).exists()
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_merged_branch_does_not_restore_a_deleted_file_that_origin_changed(
+    repo, capsys, held_main, held
+):
+    rel = "docs/backlog/B-001.md"
+    squash_branch(repo)
+    if held:
+        held_main()
+    commit_on_origin(repo, {rel: item_text(title="origin")})
+    (repo.work / rel).unlink()
+    assert_sync_changes_nothing(repo, capsys, rel)
+    assert not (repo.work / rel).exists()
+    assert branch_name(repo) == "solo/B-010"
+
+
+def test_a_deleted_file_that_origin_did_not_change_stays_deleted(repo, capsys):
+    rel = "docs/backlog/B-001.md"
+    commit_on_origin(repo, {ITEM_REL: item_text(status="ready")})
+    (repo.work / rel).unlink()
+    code, _, err = sync(capsys)
+    assert code == 0, err
+    assert git(repo.work, "rev-parse", "HEAD") == git(repo.seed, "rev-parse", "HEAD")
+    assert not (repo.work / rel).exists()
