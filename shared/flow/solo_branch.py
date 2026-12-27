@@ -198,7 +198,7 @@ def _is_squash_merged(cfg: Config, base: str) -> bool:
     patches = solo_publish.git(
         cfg.root, "diff-tree", *solo_publish.PATCH_ARGS, fork, "HEAD"
     ).stdout
-    combined = solo_publish.verbatim_patch_ids(cfg, patches)
+    combined = solo_publish.patch_ids(cfg, patches)
     if not combined:
         return False  # an empty patch says nothing about what `base` has
     commits = solo_publish.git(cfg.root, "rev-list", "--no-merges", f"{fork}..{base}")

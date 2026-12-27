@@ -673,6 +673,47 @@ def test_unmerged_commits_keeps_a_commit_that_differs_only_in_indentation(repo):
     assert merged not in unmerged
 
 
+def test_unmerged_commits_ignores_a_merged_commit_whose_context_was_reindented(repo):
+    commit_file(repo.seed, "f.py", "if x:\n    a()\n")
+    push_and_fetch(repo)
+    git(repo.work, "switch", "-qc", "solo/B-009", "origin/main")
+    commit_file(repo.work, "f.py", "if x:\n    a()\nb()\n")
+    commit_file(repo.seed, "f.py", "if x:\n        a()\n")
+    commit_file(repo.seed, "f.py", "if x:\n        a()\nb()\n")
+    push_and_fetch(repo)
+    assert cherry_signs(repo, "solo/B-009") == ["-"]
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == []
+
+
+def test_unmerged_commits_is_not_fooled_by_the_same_line_added_elsewhere(repo):
+    tail = "\n\ndef k(x):\n    if x:\n        g2()\n"
+    base = "def f(x):\n    if x:\n        g()\n"
+    commit_file(repo.seed, "f.py", base + tail)
+    push_and_fetch(repo)
+    git(repo.work, "switch", "-qc", "solo/B-009", "origin/main")
+    sha = commit_file(repo.work, "f.py", INSIDE + tail)
+    commit_file(repo.seed, "f.py", OUTSIDE + tail)
+    commit_file(repo.seed, "f.py", OUTSIDE + tail + "        h()\n")
+    push_and_fetch(repo)
+    assert cherry_signs(repo, "solo/B-009") == ["-"]
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == [sha]
+
+
+def test_unmerged_commits_says_which_git_it_needs(repo, monkeypatch):
+    squash_branch(repo)
+    real = sp.git
+
+    def old_git(cwd, *args, **kwargs):
+        if args[:2] == ("patch-id", "--verbatim"):
+            usage = b"usage: git patch-id [--stable | --unstable]\n"
+            return subprocess.CompletedProcess(list(args), 129, b"", usage)
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(sp, "git", old_git)
+    with pytest.raises(sc.SoloError, match=r"git 2\.39 or newer.*usage: git patch-id"):
+        sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009")
+
+
 def test_unmerged_commits_ignores_commits_rebased_onto_an_advanced_base(repo):
     git(repo.work, "switch", "-qc", "solo/B-009")
     shas = [commit_file(repo.work, name, name + "\n") for name in ("a.txt", "b.txt")]
