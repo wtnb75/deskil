@@ -160,11 +160,69 @@ def test_next_shows_the_open_area_again_and_done_needs_an_open_area(
     assert sum(a.status == "active" for a in sa.load(repo.cfg).areas) == 1
 
 
+def cache_file(repo, text):
+    path = repo.work / ".solo" / "cache" / "skip-reason.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_skip_reads_the_reason_from_a_cache_file_as_data(repo, monkeypatch, capsys):
+    run(repo, monkeypatch, "build")
+    run(repo, monkeypatch, "next")
+    cache_file(repo, """$(touch pwned) `id` "q" 'a'\nsecond line\n""")
+    capsys.readouterr()
+    assert (
+        run(repo, monkeypatch, "skip", "--reason-file", ".solo/cache/skip-reason.txt")
+        == 0
+    )
+    capsys.readouterr()
+    assert run(repo, monkeypatch, "report") == 0
+    out = capsys.readouterr().out
+    assert """skipped: $(touch pwned) `id` "q" 'a' second line""" in out
+    assert not (repo.work / "pwned").exists()
+
+
+@pytest.mark.parametrize(
+    "where, text, error",
+    [
+        ("outside", "binary file", "must be inside .solo/cache/"),
+        ("cache", "token ghp_" + "a" * 36, "looks like it holds a secret"),
+    ],
+)
+def test_skip_refuses_a_reason_file_it_must_not_read(
+    repo, monkeypatch, capsys, tmp_path, where, text, error
+):
+    run(repo, monkeypatch, "build")
+    run(repo, monkeypatch, "next")
+    if where == "outside":
+        path = tmp_path / "reason.txt"
+        path.write_text(text, encoding="utf-8")
+    else:
+        path = cache_file(repo, text)
+    capsys.readouterr()
+    assert run(repo, monkeypatch, "skip", "--reason-file", str(path)) == 1
+    captured = capsys.readouterr()
+    assert error in captured.err
+    assert text not in captured.out + captured.err
+    areas = sa.load(repo.cfg).areas
+    assert [a.status for a in areas if a.status != "pending"] == ["active"]
+    assert not any(a.reason for a in areas)
+
+
+@pytest.mark.parametrize(
+    "options", [[], ["--reason", "x", "--reason-file", ".solo/cache/r.txt"]]
+)
+def test_skip_takes_exactly_one_of_reason_and_reason_file(repo, monkeypatch, options):
+    assert run(repo, monkeypatch, "skip", *options) == 2
+
+
 def test_skip_needs_a_reason_and_report_lists_it(repo, monkeypatch, capsys):
     run(repo, monkeypatch, "build")
     run(repo, monkeypatch, "next")
-    assert run(repo, monkeypatch, "skip", "--reason", " ") == 1
     capsys.readouterr()
+    assert run(repo, monkeypatch, "skip", "--reason", " ") == 1
+    assert "needs a reason (--reason-file)" in capsys.readouterr().err
     assert run(repo, monkeypatch, "skip", "--reason", "binary file") == 0
     run(repo, monkeypatch, "next")
     run(repo, monkeypatch, "done")

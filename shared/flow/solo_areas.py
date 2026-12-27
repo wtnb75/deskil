@@ -278,7 +278,7 @@ def finish(cfg: Config, status: str, reason: str = "") -> str:
         raise SoloError("no area is open: run `deskil solo areas next` first")
     a = data.areas[i]
     if status == "skipped" and not reason.strip():
-        raise SoloError("a skipped area needs a reason (--reason)")
+        raise SoloError("a skipped area needs a reason (--reason-file)")
     a.status = status
     a.reason = reason.strip()
     save(cfg, data)
