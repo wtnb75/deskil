@@ -456,6 +456,19 @@ def cmd_set(args: argparse.Namespace) -> int:
         _write(it.path, _depends_text(it, items, deps))
         print(f"{it.id}: {args.key} set")
         return 0
+    if args.key == "modules":
+        names = list(
+            dict.fromkeys(v.strip() for v in args.value.split(",") if v.strip())
+        )
+        unknown = [n for n in names if n not in cfg.modules]
+        if unknown:
+            declared = ", ".join(cfg.modules) or "none"
+            raise SoloError(
+                f"unknown module: {', '.join(unknown)} (declared: {declared})"
+            )
+        _write(it.path, solo_items.set_modules(it, names))
+        print(f"{it.id}: {args.key} set")
+        return 0
     if args.key == "category" and args.value == "":
         # An empty value removes the category: the item is uncategorized again.
         if "category" not in it.meta_lines:
@@ -1022,7 +1035,9 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "Set one front matter key of an item. For `depends`, pass comma "
             "separated ids (for example `B-100,B-101`), not an array; the value "
             "replaces all dependencies and is checked like `lint` does. To add or "
-            "remove one dependency, use `deskil solo depend <ID> add|remove <DEP>`."
+            "remove one dependency, use `deskil solo depend <ID> add|remove <DEP>`. "
+            "For `modules`, pass comma separated names declared in [modules.<name>]; "
+            "an empty value removes the key."
         ),
     )
     p.add_argument("id")

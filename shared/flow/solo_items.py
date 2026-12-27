@@ -235,6 +235,7 @@ SETTABLE_KEYS = (
     "closed",
     "category",
     "parallel",
+    "modules",
 )
 STATUS_VALUES = ("todo", "ready", "done", "dropped")
 PRIORITY_VALUES = ("P1", "P2", "P3")
@@ -258,10 +259,13 @@ def _render(key: str, value: str) -> str:
         if value not in ("true", "false"):
             raise SoloError(f"parallel must be true or false: {value}")
         return value
-    if key == "depends":
-        ids = [v.strip() for v in value.split(",") if v.strip()]
-        return "[" + ", ".join(_toml_string(v) for v in ids) + "]"
+    if key in ("depends", "modules"):
+        return _toml_array([v.strip() for v in value.split(",") if v.strip()])
     return _toml_string(value)
+
+
+def _toml_array(values: list[str]) -> str:
+    return "[" + ", ".join(_toml_string(v) for v in values) + "]"
 
 
 def _join(item: Item, lines: list[str]) -> str:
@@ -327,11 +331,19 @@ def parse_depends_arg(value: str, id_prefix: str) -> list[str]:
 
 def set_depends(item: Item, deps: list[str]) -> str:
     """The file text with `depends` set to `deps`, or removed when it is empty."""
+    return _set_array(item, "depends", deps)
+
+
+def set_modules(item: Item, names: list[str]) -> str:
+    """The file text with `modules` set to `names`, or removed when it is empty."""
+    return _set_array(item, "modules", names)
+
+
+def _set_array(item: Item, key: str, values: list[str]) -> str:
     if item.problems:
         p = item.problems[0]
         raise SoloError(f"{item.path.name}:{p.line}: {p.message}")
-    rendered = "[" + ", ".join(_toml_string(d) for d in deps) + "]" if deps else None
-    return _put_line(item, "depends", rendered)
+    return _put_line(item, key, _toml_array(values) if values else None)
 
 
 def check_criterion(item: Item, number: int) -> str:

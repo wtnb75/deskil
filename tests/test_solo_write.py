@@ -243,3 +243,42 @@ def test_set_help_explains_depends(capsys):
     assert solo.main(["set", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "B-100,B-101" in out and "solo depend" in out
+
+
+# --- modules (B-211) ---
+
+
+@pytest.fixture
+def modules_project(project):
+    config = project.parents[2] / ".solo" / "config.toml"
+    config.write_text(
+        '[modules.a]\npath = "a"\n[modules.b]\npath = "b"\n', encoding="utf-8"
+    )
+    return project
+
+
+def test_cli_set_modules_writes_an_array(modules_project, capsys):
+    assert solo.main(["set", "B-001", "modules", " a, b,a,"]) == 0
+    text = modules_project.read_text(encoding="utf-8")
+    assert 'modules = ["a", "b"]\n' in text.split("+++")[1]
+    assert solo.main(["set", "B-001", "modules", "b"]) == 0
+    assert item(modules_project.read_text(encoding="utf-8")).modules == ["b"]
+    capsys.readouterr()
+    assert solo.main(["lint"]) == 0
+
+
+@pytest.mark.parametrize("value", ["c", "a,c"])
+def test_cli_set_modules_rejects_an_undeclared_name(modules_project, capsys, value):
+    before = modules_project.read_bytes()
+    assert solo.main(["set", "B-001", "modules", value]) == 1
+    assert modules_project.read_bytes() == before
+    assert "unknown module: c (declared: a, b)" in capsys.readouterr().err
+
+
+def test_cli_set_empty_modules_removes_the_key(modules_project):
+    before = modules_project.read_bytes()
+    assert solo.main(["set", "B-001", "modules", ""]) == 0
+    assert modules_project.read_bytes() == before
+    assert solo.main(["set", "B-001", "modules", "a"]) == 0
+    assert solo.main(["set", "B-001", "modules", ""]) == 0
+    assert modules_project.read_bytes() == before
