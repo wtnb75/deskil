@@ -21,7 +21,7 @@ Run `deskil solo loop start` followed by those words (nothing when empty). It cr
 The words may include a wall-clock limit on the run (minutes from now, or a time of day). It then prints a second line `deadline: <date and time>`:
 show that line to the user before you go on.
 It rejects an unknown key, a key that cannot be overridden and a bad value: then choose `refused`.
-It refuses (and prints why) when the working tree has uncommitted changes: then choose `refused`."""
+It refuses (and prints why) when the backlog or `.solo/config.toml` has unpublished changes: then choose `refused`. Other uncommitted changes are allowed."""
 
 [[states.start.choices]]
 label = "started"
@@ -285,8 +285,8 @@ on_exceed = "report"
 [states.finish]
 prompt = """Run `deskil solo loop finish`. The items were implemented in their own worktrees, so this checkout is still where it was: the command
 brings it to origin's default branch (fast-forward, or detaching when it is on an item branch), so that the wiki update, the report and a later
-`deskil solo publish` see what was merged. It changes nothing and prints `stayed on ...` with the reason when the tree has uncommitted changes,
-the checkout cannot be fast-forwarded, or moving would overwrite an ignored file. Whatever it prints, the loop goes on: keep its line for the
+`deskil solo publish` see what was merged. Uncommitted changes stay as they are. It changes nothing and prints `stayed on ...` with the reason when
+the checkout cannot be fast-forwarded, or moving would overwrite an uncommitted change, an untracked file or an ignored file. Whatever it prints, the loop goes on: keep its line for the
 report."""
 goto = "wiki_check"
 max_visits = 1
@@ -300,5 +300,5 @@ end = true
 
 [states.report_cannot_start]
 prompt = """Tell the user why the loop did not start (the message of `deskil solo loop start`). If it names unpublished backlog changes,
-`deskil solo publish` carries them; if it names other uncommitted changes, they have to be committed first."""
+`deskil solo publish` carries them."""
 end = true

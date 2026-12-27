@@ -240,15 +240,6 @@ def test_finish_changes_nothing_when_it_cannot_fast_forward(repo):
     assert snapshot(repo.work) == before
 
 
-def test_finish_leaves_a_dirty_default_branch_alone(repo):
-    push_to_main(repo, {"src/new.py": "y = 1\n"})
-    (repo.work / "src/x.py").write_text("x = 9\n", encoding="utf-8")
-    before = snapshot(repo.work)
-    message = sl.finish(sc.load_config(repo.work))
-    assert message.startswith("stayed on main: uncommitted")
-    assert snapshot(repo.work) == before
-
-
 # --- report ---
 
 

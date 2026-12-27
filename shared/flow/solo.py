@@ -1246,7 +1246,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     lsub = p.add_subparsers(
         dest="loop_command", metavar="<loop command>", required=True
     )
-    q = lsub.add_parser("start", help="create a run record (refuses on a dirty tree)")
+    q = lsub.add_parser(
+        "start",
+        help="create a run record (refuses on unpublished backlog or config changes)",
+    )
     q.add_argument(
         "--category",
         metavar="NAME",
@@ -1295,7 +1298,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     lsub.add_parser(
         "finish",
         help=(
-            "bring a clean checkout to origin's default branch (leaving an item branch), "
+            "bring the checkout to origin's default branch (leaving an item branch), "
             "or change nothing"
         ),
     )

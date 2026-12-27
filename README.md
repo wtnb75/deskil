@@ -87,7 +87,9 @@ changes uncommitted; `deskil solo publish` carries them to the default branch.
 
 With `parallel` in `[loop]`, items marked `parallel = true` in separate modules are implemented at the same time.
 The loop implements and reviews each item in its own git worktree under `.solo/cache/loop/`, and brings
-your checkout up to date when it ends.
+your checkout up to date when it ends. Uncommitted work may stay in your checkout while the loop runs (only
+unpublished backlog and config changes stop it from starting); if updating would overwrite some of it, the
+checkout is left as it is.
 
 The loop merges pull requests in your repository, so set branch protection on the default branch first. See
 [Usage-Solo](https://github.com/wtnb75/deskil/wiki/Usage-Solo),
