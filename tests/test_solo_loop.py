@@ -1388,3 +1388,65 @@ def test_finish_does_not_say_stayed_when_the_hook_fails_after_the_switch(repo):
     assert git(repo.work, "rev-parse", "HEAD") == git(
         repo.work, "rev-parse", "origin/main"
     )
+
+
+# --- the reason of a failure never carries a secret ---
+
+# Built from parts so that no scanner takes this file for a leak.
+FAKE_TOKEN = "ghp_" + "a" * 30
+
+
+@pytest.mark.parametrize("pr", ["open", "none"])
+@pytest.mark.parametrize("source", ["argument", "refusal"])
+def test_fail_withholds_a_reason_that_holds_a_secret(repo, fake_gh, pr, source):
+    cfg = fail_setup(repo, fake_gh, pr=pr)
+    fake_gh.on("pr create", stdout="https://github.com/o/r/pull/10")
+    text = f"refused: test failed on the branch (exit 1): {FAKE_TOKEN}"
+    run = fresh_run(cfg)
+    if source == "refusal":  # as an older version of `merge` may have recorded it
+        run.refusals = {"B-012": text}
+    out = fail(cfg, run, text if source == "argument" else None)
+    after = sl.load_run(cfg, run.id)
+    assert after.failed[0]["reason"] == (
+        f"refused: test failed on the branch {sl.WITHHELD}"
+    )
+    for shown in (out, sl.report(cfg, after), json.dumps(fake_gh.calls())):
+        assert "ghp_" not in shown
+    verb = "comment" if pr == "open" else "create"
+    call = next(c for c in fake_gh.calls() if c[:2] == ["pr", verb])
+    assert sl.WITHHELD in call[call.index("--body") + 1]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"the log said {FAKE_TOKEN}",
+        f"the log said: {FAKE_TOKEN}",
+        f"refused: the pull request changes a protected path ({FAKE_TOKEN})",
+        f"refused: cannot fetch https://u:{FAKE_TOKEN}@example.com/r: denied",
+    ],
+)
+def test_safe_reason_keeps_nothing_it_cannot_vouch_for(repo, text):
+    cfg = cfg_with(repo.work)
+    safe = sl.safe_reason(cfg, text)
+    assert "ghp_" not in safe and sl.WITHHELD in safe
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        (
+            f"refused: the pull request changes a protected path ({FAKE_TOKEN})",
+            "refused: the pull request changes a protected path",
+        ),
+        (f"refused: CI failed: {FAKE_TOKEN}", "refused: CI failed"),
+        (f"the log said: {FAKE_TOKEN}", "the reason"),
+    ],
+)
+def test_safe_reason_names_the_check_that_failed(repo, text, kept):
+    assert sl.safe_reason(cfg_with(repo.work), text) == f"{kept} {sl.WITHHELD}"
+
+
+def test_safe_reason_leaves_an_ordinary_reason_as_it_was(repo):
+    text = "refused: test failed on the branch (exit 1):\n  1 failed"
+    assert sl.safe_reason(cfg_with(repo.work), text) == sl.clean_reason(text)

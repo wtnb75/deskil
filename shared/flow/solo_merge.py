@@ -554,9 +554,7 @@ def merge(
         if run is not None:
             try:
                 with solo_loop.updating(cfg, run.id) as fresh:
-                    fresh.refusals[item_id] = solo_loop.clean_reason(
-                        solo_loop._shown(cfg, exc)
-                    )
+                    fresh.refusals[item_id] = solo_loop.safe_reason(cfg, str(exc))
             except OSError as lock_error:  # the refusal itself must still be reported
                 _warn_record(lock_error)
         raise

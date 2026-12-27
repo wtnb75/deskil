@@ -1307,3 +1307,22 @@ def test_ignore_settings_of_submodules_do_not_hide_a_gitlink(tmp_path, fake_gh, 
     with pytest.raises(sm.MergeRefused, match="config or \\.claude"):
         run_merge(cfg, clock)
     assert merge_calls(fake_gh) == []
+
+
+# Built from parts so that no scanner takes this file for a leak.
+FAKE_TOKEN = "ghp_" + "a" * 30
+
+
+@pytest.mark.parametrize("filler", ["", "x" * 440], ids=["short", "cut"])
+def test_a_refusal_that_holds_a_secret_is_not_recorded(
+    tmp_path, fake_gh, clock, filler
+):
+    # "cut": the token straddles the length limit of a recorded reason.
+    command = f"echo {filler} {FAKE_TOKEN}; exit 1"
+    _repo, cfg = setup(tmp_path, fake_gh, config=f'[commands]\ntest = "{command}"\n')
+    run = start_loop_run(cfg)
+    with pytest.raises(sm.MergeRefused, match=FAKE_TOKEN):  # what merge prints
+        run_merge(cfg, clock, run.id)
+    recorded = sl.load_run(cfg, run.id).refusals["B-012"]
+    assert recorded.startswith("refused: test failed on the branch (")
+    assert "ghp_" not in recorded
