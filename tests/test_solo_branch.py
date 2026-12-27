@@ -529,3 +529,26 @@ def test_follow_up_commit_keeps_the_history_and_adds_one_commit(repo):
     assert git(repo.work, "status", "--porcelain").strip() == ""
     with pytest.raises(sc.SoloError, match="nothing to commit"):
         sb.squash_commit(repo.cfg, write_message(repo.work), follow_up=True)
+
+
+def ignored_file(repo, rel="local.txt"):
+    (repo.work / ".git/info/exclude").write_text(rel + "\n", encoding="utf-8")
+    (repo.work / rel).write_text("local data\n", encoding="utf-8")
+
+
+def test_branch_does_not_overwrite_an_ignored_file(repo):
+    ignored_file(repo)
+    push_to_main(repo, {"local.txt": "origin\n"})
+    head = head_sha(repo.work)
+    with pytest.raises(sc.SoloError, match=r"local\.txt"):
+        sb.create_branch(repo.cfg, "B-012")
+    assert (repo.work / "local.txt").read_text(encoding="utf-8") == "local data\n"
+    assert git(repo.work, "branch", "--show-current").strip() == "main"
+    assert head_sha(repo.work) == head
+    assert git(repo.work, "branch", "--list", "solo/*") == ""
+
+
+def test_branch_keeps_an_unrelated_ignored_file(repo):
+    ignored_file(repo)
+    assert sb.create_branch(repo.cfg, "B-012") == "solo/B-012"
+    assert (repo.work / "local.txt").read_text(encoding="utf-8") == "local data\n"

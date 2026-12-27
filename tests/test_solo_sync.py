@@ -344,3 +344,35 @@ def test_detaching_does_not_overwrite_an_ignored_file(repo, capsys, held_main):
     write(repo, rel, "local data\n")
     assert_sync_changes_nothing(repo, capsys, rel)
     assert read(repo, rel) == "local data\n"
+
+
+def ignore(repo, rel):
+    (repo.work / ".git/info/exclude").write_text(rel + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("local_main_tracks_it", [False, True])
+def test_switching_to_the_default_branch_does_not_overwrite_an_ignored_file(
+    repo, capsys, local_main_tracks_it
+):
+    # True: `git switch main` itself would overwrite it; False: the fast-forward after it
+    rel = "local.txt"
+    squash_branch(repo)
+    commit_on_origin(repo, {rel: "origin\n"})
+    if local_main_tracks_it:
+        git(repo.work, "fetch", "-q", "origin")
+        git(repo.work, "branch", "-qf", "main", "origin/main")
+    ignore(repo, rel)
+    write(repo, rel, "local data\n")
+    assert_sync_changes_nothing(repo, capsys, rel)
+    assert read(repo, rel) == "local data\n"
+    assert branch_name(repo) == "solo/B-010"
+
+
+def test_switching_keeps_an_unrelated_ignored_file(repo, capsys):
+    squash_branch(repo)
+    ignore(repo, "local.txt")
+    write(repo, "local.txt", "local data\n")
+    code, out, err = sync(capsys)
+    assert code == 0, err
+    assert out.startswith("switched to main")
+    assert read(repo, "local.txt") == "local data\n"

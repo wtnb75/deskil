@@ -319,7 +319,16 @@ def finish(cfg: Config) -> str:
         return f"stayed on {name}: uncommitted changes (commit or publish them first)"
     base = f"origin/{default}"
     if branch and solo_branch.item_branch_re(cfg).match(branch):
-        solo_publish.git(cfg.root, "switch", "--detach", base)
+        try:
+            solo_branch.switch(cfg, f"cannot detach at {base}", "--detach", base)
+        except SoloError as exc:
+            # a failing post-checkout hook fails `switch` after HEAD has moved
+            head = solo_publish.git(
+                cfg.root, "symbolic-ref", "--short", "-q", "HEAD", check=False
+            )
+            if head.stdout.decode().strip() != branch:
+                raise
+            return f"stayed on {name}: {exc}"
         return f"detached at {base} (was {branch})"
     if solo_branch.is_ancestor(cfg, base, "HEAD"):
         return "up to date"

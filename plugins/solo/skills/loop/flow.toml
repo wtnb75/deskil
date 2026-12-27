@@ -285,8 +285,9 @@ on_exceed = "report"
 [states.finish]
 prompt = """Run `deskil solo loop finish`. The items were implemented in their own worktrees, so this checkout is still where it was: the command
 brings it to origin's default branch (fast-forward, or detaching when it is on an item branch), so that the wiki update, the report and a later
-`deskil solo publish` see what was merged. It changes nothing and prints `stayed on ...` with the reason when the tree has uncommitted changes
-or the checkout cannot be fast-forwarded. Whatever it prints, the loop goes on: keep its line for the report."""
+`deskil solo publish` see what was merged. It changes nothing and prints `stayed on ...` with the reason when the tree has uncommitted changes,
+the checkout cannot be fast-forwarded, or moving would overwrite an ignored file. Whatever it prints, the loop goes on: keep its line for the
+report."""
 goto = "wiki_check"
 max_visits = 1
 on_exceed = "report"

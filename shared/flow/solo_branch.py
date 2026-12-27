@@ -144,7 +144,7 @@ def sync_default(cfg: Config) -> str:
             )
         if _used_by_worktree(cfg, default):
             return _detach(cfg, base, default, branch)
-        solo_publish.git(cfg.root, "switch", default)
+        switch(cfg, f"cannot switch to {default}", default)
         res = solo_publish.git(
             cfg.root,
             "-c",
@@ -156,7 +156,9 @@ def sync_default(cfg: Config) -> str:
             check=False,
         )
         if res.returncode != 0:
-            solo_publish.git(cfg.root, "switch", branch, check=False)
+            solo_publish.git(
+                cfg.root, "switch", "--no-overwrite-ignore", branch, check=False
+            )
             reason = " ".join(res.stderr.decode(errors="replace").split())
             raise SoloError(f"cannot fast-forward {default} to {base}: {reason}")
         head = solo_publish.git(cfg.root, "rev-parse", "--short", "HEAD")
@@ -165,6 +167,21 @@ def sync_default(cfg: Config) -> str:
             f"{head.stdout.decode().strip()} ({base})"
         )
     return fast_forward(cfg, base)
+
+
+def switch(cfg: Config, failure: str, *args: str) -> None:
+    """`git switch <args>` that fails rather than overwrite an ignored file.
+
+    Such a refusal changes nothing. A failing `post-checkout` hook also raises, after HEAD has moved.
+    """
+    # git overwrites ignored files by default
+    res = solo_publish.git(
+        cfg.root, "switch", "--no-overwrite-ignore", *args, check=False
+    )
+    if res.returncode != 0:
+        # git names the files it would overwrite on the lines after the first one
+        reason = " ".join(res.stderr.decode(errors="replace").split())
+        raise SoloError(f"{failure}: {reason}")
 
 
 def _is_squash_merged(cfg: Config, base: str) -> bool:
@@ -322,7 +339,8 @@ def create_branch(cfg: Config, item_id: str) -> str:
         if m
     ]
     name = f"solo/{item_id}" if not taken else f"solo/{item_id}-{max(taken) + 1}"
-    solo_publish.git(cfg.root, "switch", "-c", name, f"origin/{default}", "--no-track")
+    start = f"origin/{default}"
+    switch(cfg, f"cannot create {name} from {start}", "-c", name, start, "--no-track")
     return name
 
 
