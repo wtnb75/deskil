@@ -179,6 +179,38 @@ def test_enabled_follows_the_loop_setting(repo, tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("clean", "yes"),
+        ("modified", "no: uncommitted changes (src/x.py)"),
+        ("untracked", "no: uncommitted changes (private.txt)"),
+        ("ahead", "no: HEAD is not origin/main"),
+        ("behind", "no: HEAD is not origin/main"),
+    ],
+)
+def test_cli_enabled_only_for_a_clean_copy_of_origin(
+    repo, tmp_path, monkeypatch, capsys, state, expected
+):
+    wiki = make_wiki(tmp_path)
+    wiki_cfg(repo, wiki.bare, "[loop]\nupdate_wiki = true\n")
+    git(repo.work, "add", "-A")
+    git(repo.work, "commit", "-qm", "config")
+    git(repo.work, "push", "-q", "origin", "main")
+    if state == "modified":
+        (repo.work / "src/x.py").write_text("wip\n", encoding="utf-8")
+    elif state == "untracked":
+        (repo.work / "private.txt").write_text("wip\n", encoding="utf-8")
+    elif state == "ahead":
+        git(repo.work, "commit", "-q", "--allow-empty", "-m", "local")
+    elif state == "behind":
+        git(repo.seed, "pull", "-q", "origin", "main")
+        push_to_main(repo, {"src/new.py": "new\n"})
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["wiki", "enabled"]) == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
 # --- CLI ---
 
 
