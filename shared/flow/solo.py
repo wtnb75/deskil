@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import functools
 import json
 import os
 import re
@@ -31,7 +32,7 @@ import solo_merge
 import solo_publish
 import solo_security
 import solo_wiki
-from atomic import write_atomic
+from atomic import file_lock, write_atomic
 from solo_config import (
     COMMAND_NAMES,
     CONFIG_PATH,
@@ -434,6 +435,37 @@ def _write(path: Path, text: str) -> None:
         raise SoloError(f"cannot write {path}: {exc.strerror}") from exc
 
 
+BACKLOG_LOCK_TIMEOUT = 60
+
+
+def _locked(
+    command: Callable[[argparse.Namespace], int],
+) -> Callable[[argparse.Namespace], int]:
+    """Run a command that rewrites items alone, so that concurrent ones do not lose changes.
+
+    An item is read, changed and written back as a whole file; agents run such commands in
+    parallel. The lock is shared by all worktrees of the repository.
+    """
+
+    @functools.wraps(command)
+    def wrapper(args: argparse.Namespace) -> int:
+        cfg = _config()
+        res = solo_publish.git(cfg.root, "rev-parse", "--git-common-dir", check=False)
+        common = res.stdout.decode(errors="surrogateescape").rstrip("\n")
+        if res.returncode == 0 and common:
+            path = cfg.root / common / "solo" / "backlog.lock"
+        else:
+            path = cfg.root / ".solo" / "cache" / "backlog.lock"
+        try:
+            with file_lock(path, BACKLOG_LOCK_TIMEOUT):
+                return command(args)
+        except TimeoutError as exc:
+            raise SoloError(str(exc)) from exc
+
+    return wrapper
+
+
+@_locked
 def cmd_depend(args: argparse.Namespace) -> int:
     cfg, items = _load()
     it = solo_items.find_item(items, args.id)
@@ -452,6 +484,7 @@ def cmd_depend(args: argparse.Namespace) -> int:
     return 0
 
 
+@_locked
 def cmd_set(args: argparse.Namespace) -> int:
     cfg, items = _load()
     it = solo_items.find_item(items, args.id)
@@ -505,6 +538,7 @@ def cmd_set(args: argparse.Namespace) -> int:
     return 0
 
 
+@_locked
 def cmd_archive(args: argparse.Namespace) -> int:
     cfg, items = _load(warn=False)
     today = datetime.date.today()
@@ -524,12 +558,16 @@ def cmd_archive(args: argparse.Namespace) -> int:
     return 0
 
 
+@_locked
 def cmd_check(args: argparse.Namespace) -> int:
     _, items = _load()
     it = solo_items.find_item(items, args.id)
-    text = solo_items.check_criterion(it, args.number)
+    # one write at the end: a bad number changes nothing
+    for number in args.number:
+        text = solo_items.check_criterion(it, number)
+        it = solo_items.parse_item(it.path, text)
     _write(it.path, text)
-    print(f"{it.id}: criterion {args.number} checked")
+    print(f"{it.id}: criterion {', '.join(map(str, args.number))} checked")
     return 0
 
 
@@ -1087,9 +1125,9 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         metavar="DAYS",
         help="only items closed at least DAYS days ago",
     )
-    p = sub.add_parser("check", help="mark an acceptance criterion")
+    p = sub.add_parser("check", help="mark acceptance criteria")
     p.add_argument("id")
-    p.add_argument("number", type=int)
+    p.add_argument("number", type=int, nargs="+")
     p = sub.add_parser(
         "publish",
         help="carry backlog changes to the default branch through a merged PR",

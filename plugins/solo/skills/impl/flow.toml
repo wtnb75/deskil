@@ -329,7 +329,7 @@ goto = "acceptance"
 [states.acceptance]
 prompt = """Check the acceptance criteria of the item one by one (`deskil solo show <ID>` lists them in order; the first is 1).
 For each condition that you can verify, verify it for real (run the test or the command) and then run
-`deskil solo check <ID> <number>`. Note what you used as evidence (the test name, the command and its output).
+`deskil solo check <ID> <number>` (it takes several numbers at once: `deskil solo check <ID> 1 2 4`). Note what you used as evidence (the test name, the command and its output).
 Never mark a `(manual)` condition: it is for a person to check on a real device. If a condition cannot be verified,
 do not mark it, and say so in the pull request."""
 goto = "finish"
