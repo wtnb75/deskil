@@ -220,8 +220,9 @@ def test_skip_takes_exactly_one_of_reason_and_reason_file(repo, monkeypatch, opt
 def test_skip_needs_a_reason_and_report_lists_it(repo, monkeypatch, capsys):
     run(repo, monkeypatch, "build")
     run(repo, monkeypatch, "next")
-    assert run(repo, monkeypatch, "skip", "--reason", " ") == 1
     capsys.readouterr()
+    assert run(repo, monkeypatch, "skip", "--reason", " ") == 1
+    assert "needs a reason (--reason-file)" in capsys.readouterr().err
     assert run(repo, monkeypatch, "skip", "--reason", "binary file") == 0
     run(repo, monkeypatch, "next")
     run(repo, monkeypatch, "done")
