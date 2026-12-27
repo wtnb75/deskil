@@ -371,6 +371,16 @@ def test_stop_when_open_impl_prs_reach_the_limit(repo, fake_gh):
     assert run_next(cfg, run)[0][1].startswith("open-prs:")
 
 
+def test_open_impl_prs_leaves_out_pull_requests_from_forks(repo, fake_gh):
+    def pr(n, fork):
+        return {"number": n, "headRefName": "solo/B-010", "isCrossRepository": fork}
+
+    fake_gh.on("pr list", stdout=json.dumps([pr(5, False), pr(9, True)]))
+    assert [p["number"] for p in sl.open_impl_prs(sc.load_config(repo.work))] == [5]
+    fields = fake_gh.calls()[-1][fake_gh.calls()[-1].index("--json") + 1].split(",")
+    assert {"isCrossRepository", "headRefOid"} <= set(fields)
+
+
 @pytest.mark.parametrize("window", ["five_hour", "seven_day"])
 def test_stop_when_rate_limit_is_low(repo, fake_gh, window):
     cfg, run = next_setup(repo, fake_gh, {"docs/backlog/B-010.md": ready()})

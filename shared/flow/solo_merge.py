@@ -2,9 +2,9 @@
 
 Conditions (all checked here, in the CLI, not left to the AI): the item is `done` and every
 non-`(manual)` acceptance condition is marked; build, test and lint pass on the PR's branch;
-CI passes (when the project has CI for pull requests); the PR can be merged. The merge is pinned
-to the commit that was checked (`--match-head-commit`). With `check_only` the same conditions are
-checked and nothing is merged.
+CI passes (when the project has CI for pull requests); the PR can be merged; the PR's head is the
+commit of origin's branch that is checked. The merge is pinned to that commit
+(`--match-head-commit`). With `check_only` the same conditions are checked and nothing is merged.
 """
 
 from __future__ import annotations
@@ -585,6 +585,12 @@ def _merge(
     except SoloError as exc:
         raise MergeRefused(str(exc)) from exc
     try:
+        # The URL and CI belong to the pull request, the local checks to origin's branch.
+        if pr.get("headRefOid") != sha:
+            raise MergeRefused(
+                "the head of the pull request is not the commit of origin's branch; "
+                "check it again"
+            )
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         _check_workflows_untouched(cfg, base, sha)
         _check_item(cfg, wt, item_id)

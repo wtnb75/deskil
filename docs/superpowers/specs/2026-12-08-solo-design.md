@@ -298,6 +298,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 - `deskil solo run` の build / test / lint が、PR のブランチで成功する。
 - CI があれば成功する（完了を待つ）。
 - コンフリクトがなく、マージできる。
+- PR の head の commit が、検査する origin のブランチの commit と同じである（`--check-only` でも拒否する）。対象の PR に fork からのものは含めない。
 
 人や bot のレビューは待たない。AI が自分で印を付けるので、受け入れ条件の検査は自己申告である。機械的に保証できるのは build / test / lint と CI の結果まで。
 
@@ -306,7 +307,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 - 実装できる `ready` の項目がない。
 - この実行で `max_items` 件を処理した。
 - `loop start` の引数 `max_minutes=N`（開始から N 分。1〜10080）か `until=HH:MM`（ローカル時刻。開始時刻以前なら翌日）で決めた期限を過ぎた。両方あれば早い方。期限は `loop start` が絶対時刻にして実行の記録に残す。次の項目を始めないだけで、実装中の項目は merge と wiki の更新まで終える。設定ファイルの `[loop]` には書けない。
-- 実装の PR（`solo/<ID>`、`solo/<ID>-N`。`solo/backlog-*` は含めない）で開いたままのものが、`max_open_prs` 件以上ある（前回の残りも数える）。
+- 実装の PR（`solo/<ID>`、`solo/<ID>-N`。`solo/backlog-*` と fork からの PR は含めない）で開いたままのものが、`max_open_prs` 件以上ある（前回の残りも数える）。
 - `max_consecutive_failures` 回続けて失敗した（**私の判断**。PR ができない失敗が続く場合の歯止め）。
 - 5 時間枠か週間枠の残りが下限を切った。開始時だけでなく、項目を始める前に毎回調べる（**私の判断**）。
 
