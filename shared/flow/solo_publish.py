@@ -171,17 +171,31 @@ def _fold(path: str) -> str:
     return path.casefold()
 
 
+def is_parent_of_protected(path: str, prefixes: tuple[str, ...]) -> bool:
+    """True when `path` is a parent (or the directory itself) of one of `prefixes`, ignoring case.
+
+    git lists files, symlinks and gitlinks, never directories: a changed path at a parent
+    position (a `.claude` symlink) replaces the directory that holds the protected files.
+    """
+    folded = _fold(path).rstrip("/")  # `dir/` is an untracked nested repository
+    if not folded:  # the trailing empty field of `-z` output
+        return False
+    return any(_fold(prefix).startswith(folded + "/") for prefix in prefixes)
+
+
 def matches_protected(path: str, prefixes: tuple[str, ...]) -> bool:
-    """True when `path` starts with one of `prefixes`, ignoring case."""
-    return _fold(path).startswith(tuple(_fold(p) for p in prefixes))
+    """True when `path` starts with one of `prefixes`, or is a parent of one, ignoring case."""
+    folded = _fold(path)
+    if not folded:
+        return False
+    return folded.startswith(
+        tuple(_fold(p) for p in prefixes)
+    ) or is_parent_of_protected(path, prefixes)
 
 
 def _is_protected(path: str) -> bool:
     """True when `path` is, is inside, or contains (e.g. `.` or `.github`) a protected path."""
-    with_slash = "" if path == "." else path + "/"
-    return matches_protected(with_slash, PROTECTED_PREFIXES) or any(
-        _fold(prefix).startswith(_fold(with_slash)) for prefix in PROTECTED_PREFIXES
-    )
+    return path == "." or matches_protected(path, PROTECTED_PREFIXES)
 
 
 def _normalize_include(cfg: Config, raw: str) -> str:

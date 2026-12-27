@@ -17,21 +17,26 @@ def git(cwd: Path, *args: str) -> str:
     return res.stdout
 
 
-def stage_exact_path(cwd: Path, path: str, text: str, env=None) -> None:
+def stage_exact_path(
+    cwd: Path, path: str, text: str, env=None, mode: str = "100644"
+) -> None:
     """Add `path` to the index with exactly this spelling.
 
     A case-insensitive filesystem would fold `.Claude/` into an existing `.claude/`.
+    With mode 120000 (symlink) `text` is the target; with 160000 (gitlink) it is a commit id.
     """
-    blob = subprocess.run(
-        ["git", "hash-object", "-w", "--stdin"],
-        cwd=cwd,
-        input=text,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    blob = text
+    if mode != "160000":
+        blob = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=cwd,
+            input=text,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
     subprocess.run(
-        ["git", "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}"],
+        ["git", "update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}"],
         cwd=cwd,
         env=env,
         check=True,
@@ -40,7 +45,12 @@ def stage_exact_path(cwd: Path, path: str, text: str, env=None) -> None:
 
 
 def push_exact_path(
-    repo: SimpleNamespace, branch: str, path: str, text: str, index: Path
+    repo: SimpleNamespace,
+    branch: str,
+    path: str,
+    text: str,
+    index: Path,
+    mode: str = "100644",
 ) -> None:
     """Add `path` to origin's `branch` through a temporary index (no working tree)."""
     env = {**os.environ, "GIT_INDEX_FILE": str(index)}
@@ -56,7 +66,7 @@ def push_exact_path(
         ).stdout.strip()
 
     run("read-tree", f"origin/{branch}")
-    stage_exact_path(repo.work, path, text, env=env)
+    stage_exact_path(repo.work, path, text, env=env, mode=mode)
     commit = run("commit-tree", run("write-tree"), "-p", f"origin/{branch}", "-m", "x")
     run("push", "-q", "origin", f"{commit}:refs/heads/{branch}")
 

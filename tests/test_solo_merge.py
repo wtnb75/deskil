@@ -1178,3 +1178,76 @@ def test_the_local_checks_see_a_default_branch_that_moved_on(
     git(repo.work, "switch", "-q", "main")
     push_to_main(repo, {"new.txt": "x\n"})
     assert run_merge(cfg, clock) == PR_URL
+
+
+# --- a symlink or gitlink at a protected path, or at a parent of one ---
+
+
+def push_link(repo, tmp_path, path, mode):
+    """Add a symlink (120000) or a gitlink (160000) to the pull request's branch."""
+    target = "docs"
+    if mode == "160000":
+        target = git(repo.origin, "rev-parse", "refs/heads/main").strip()
+    push_exact_path(repo, "solo/B-012", path, target, tmp_path / "index", mode=mode)
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize("path", [".claude", ".Claude", ".solo/config.toml"])
+def test_refuses_a_link_at_the_claude_dir_or_config(
+    tmp_path, fake_gh, clock, path, mode
+):
+    repo, cfg = setup(tmp_path, fake_gh)
+    push_link(repo, tmp_path, path, mode)
+    with pytest.raises(sm.MergeRefused, match="config or \\.claude"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize("path", [".github", ".github/workflows", ".GitHub"])
+def test_refuses_a_link_at_a_parent_of_the_workflows(
+    tmp_path, fake_gh, clock, path, mode
+):
+    # Nothing is tracked under .github/: only the link itself shows up in the diff.
+    repo, cfg = setup(tmp_path, fake_gh, workflow=None)
+    push_link(repo, tmp_path, path, mode)
+    with pytest.raises(sm.MergeRefused, match="changes CI workflows"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize("path", ["ci", "CI", "ci/scripts"])
+def test_refuses_a_link_at_a_parent_of_a_protected_path(
+    tmp_path, fake_gh, clock, path, mode
+):
+    config = '[security]\nprotected_paths = ["ci/scripts/"]\n'
+    repo, cfg = setup(tmp_path, fake_gh, config=config)
+    push_link(repo, tmp_path, path, mode)
+    with pytest.raises(sm.MergeRefused, match="protected path"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize(
+    "path", ["link", ".claude-x", ".github-old", ".solo-x", "ci-old", "docs/ci"]
+)
+def test_an_unrelated_link_merges(tmp_path, fake_gh, clock, path, mode):
+    config = '[security]\nprotected_paths = ["ci/scripts/"]\n'
+    repo, cfg = setup(tmp_path, fake_gh, config=config, workflow=None)
+    push_link(repo, tmp_path, path, mode)
+    assert run_merge(cfg, clock) == PR_URL
+
+
+def test_ignore_settings_of_submodules_do_not_hide_a_gitlink(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    push_link(repo, tmp_path, ".claude", "160000")
+    (repo.work / ".gitmodules").write_text(
+        '[submodule "x"]\n\tpath = .claude\n\turl = ./x\n\tignore = all\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(sm.MergeRefused, match="config or \\.claude"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []

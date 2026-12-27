@@ -442,3 +442,102 @@ def test_bad_regex_is_a_config_problem(repo, body):
 def test_new_language_needs_extensions(repo):
     write(repo, ".solo/config.toml", '[security.patterns.java]\nstrong = ["x"]\n')
     assert any("needs extensions" in p for p in sc.config_problems(repo.work))
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+def test_a_link_at_the_claude_dir_is_signal_1(repo, mode, ignored):
+    target = "docs"
+    if mode == "160000":
+        target = git(repo.work, "rev-parse", "HEAD").strip()
+        (repo.work / ".claude").mkdir()
+        stage_exact_path(repo.work, ".claude", target, mode=mode)
+    else:
+        (repo.work / ".claude").symlink_to(target)
+        git(repo.work, "add", ".claude")
+    if ignored:
+        write(
+            repo,
+            ".gitmodules",
+            '[submodule "x"]\n\tpath = .claude\n\turl = ./x\n\tignore = all\n',
+        )
+        git(repo.work, "add", ".gitmodules")
+    git(repo.work, "commit", "-qm", "add a link")
+    s = signals(repo)
+    assert s.paths == [".claude"]
+    assert s.verdict("interactive")[0]
+
+
+def add_link(repo, path, mode):
+    """Commit a symlink (120000) or a gitlink (160000) at `path`."""
+    link = repo.work / path
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if mode == "160000":
+        link.mkdir()
+        target = git(repo.work, "rev-parse", "HEAD").strip()
+        stage_exact_path(repo.work, path, target, mode=mode)
+    else:
+        link.symlink_to("docs")
+        git(repo.work, "add", path)
+    git(repo.work, "commit", "-qm", "add a link")
+
+
+GUARDED = '[security]\nprotected_paths = ["ci/scripts/"]\n'
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize(
+    "path", [".github", ".github/workflows", ".GitHub", "ci", "ci/scripts"]
+)
+def test_a_link_at_a_parent_of_a_guarded_path_is_signal_1(repo, path, mode):
+    set_config(repo, GUARDED)
+    repo.cfg = sc.load_config(repo.work)
+    commit_all(repo)
+    add_link(repo, path, mode)
+    s = signals(repo)
+    assert s.paths == [path]
+    assert s.verdict("interactive")[0]
+
+
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+@pytest.mark.parametrize("path", [".github-old", "ci-old", "docs/ci"])
+def test_an_unrelated_link_is_not_signal_1(repo, path, mode):
+    set_config(repo, GUARDED)
+    repo.cfg = sc.load_config(repo.work)
+    commit_all(repo)
+    add_link(repo, path, mode)
+    assert signals(repo).paths == []
+
+
+def test_an_edit_below_a_guarded_path_is_not_signal_1_by_itself(repo):
+    write(repo, ".github/workflows/x.yml", "on: push\n")
+    write(repo, "ci/scripts/x.cfg", "a\n")
+    assert signals(repo, GUARDED).paths == []
+
+
+def test_untracked_files_in_a_submodule_are_not_a_change(repo):
+    nested = repo.work / "vendor/lib"
+    nested.mkdir(parents=True)
+    git(nested, "init", "-q")
+    write(repo, "vendor/lib/a.txt", "a\n")
+    git(nested, "add", "-A")
+    git(nested, "commit", "-qm", "lib")
+    git(repo.work, "add", "vendor/lib")
+    git(repo.work, "commit", "-qm", "add a submodule")
+    git(repo.work, "push", "-q", "origin", "HEAD:main")
+    git(repo.seed, "pull", "-q", "origin", "main")  # the config is pushed from here
+    write(repo, "vendor/lib/scratch.txt", "untracked\n")
+    s = signals(repo, '[security]\nsensitive_paths = ["vendor/"]\n')
+    assert s.paths == []
+    assert s.changed == 0
+
+
+def test_ignore_settings_of_submodules_do_not_hide_a_gitlink_from_the_diff(repo):
+    add_link(repo, ".claude", "160000")
+    write(
+        repo,
+        ".gitmodules",
+        '[submodule "x"]\n\tpath = .claude\n\turl = ./x\n\tignore = all\n',
+    )
+    commit_all(repo)
+    assert "Subproject commit" in ss.change_diff(repo.cfg)
