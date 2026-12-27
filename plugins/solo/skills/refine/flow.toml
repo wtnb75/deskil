@@ -21,13 +21,15 @@ Then choose the items to work on. If the user named an item, use it: run `deskil
 list them with `deskil solo prs <ID>` (one line per open pull request), ask the user whether to close them and wait for the answer:
 after a yes, close each one with `deskil solo prs <ID> --close <number>` and go on; if any of them stays open, do not refine the item.
 If the user asked for one item per module (for example "one per module"), choose as follows. Run
-`deskil solo list --origin --status todo --unblocked` (all candidates, in priority order) and, for each `[modules.<name>]`
-of `.solo/config.toml`, `deskil solo list --origin --status todo --unblocked --module <name> --quiet`: the modules of an item are
-the lists it appears in. Go down the first list from the top and choose an item when at least one of its modules is not
+`deskil solo list --origin --status todo --unblocked --modules` only once: it prints all candidates in priority order, and the
+last column holds the modules of each item, comma separated (`-`: none). Only the names that `.solo/config.toml` declares as
+`[modules.<name>]` count. Go down the list from the top and choose an item when at least one of its modules is not
 filled yet (even if another of its modules already is); then all of its modules are filled. So every module with a todo item
 gets the highest priority one. A module whose `path` is nested in another is counted separately. Skip a module with no such
-item. Here, do not choose a todo item without `modules` (it appears in no module list): tell the user
+item. Here, do not choose a todo item whose column is `-` or holds no declared name: tell the user
 how many there are and their ids. If the project declares no module or nothing is chosen, say so and choose `none`.
+(`unrecognized arguments: --modules` means the installed deskil is old: tell the user to run `uv tool upgrade deskil`
+and choose `none`.)
 If the user did not ask for one per module and named no item, use `deskil solo list --origin --status todo --unblocked` (it leaves out the items with an open
 implementation pull request): for a batch such as "top 10" or "P2 10" take that many of its items, highest priority first (P2 10 means
 ten P2 items), otherwise take the first one.

@@ -156,6 +156,19 @@ def test_list_filters_by_module_and_multi_module_items_show_in_each(
     assert len(ids(capsys)) == 4
 
 
+def test_list_modules_appends_the_declared_modules_column(
+    tmp_path, monkeypatch, capsys
+):
+    project(tmp_path, monkeypatch, files=FILES)
+    assert solo.main(["list", "--modules", "--quiet"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "B-002\tready\tP1\tweb only\tweb",
+        "B-001\tready\tP2\tapi only\tapi",
+        "B-004\ttodo\tP2\tnone\t-",
+        "B-003\ttodo\tP3\tboth\tapi,web",
+    ]
+
+
 def test_an_undeclared_module_filter_is_an_error(tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch, files=FILES)
     assert solo.main(["list", "--module", "ghost"]) == 1

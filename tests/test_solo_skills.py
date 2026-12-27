@@ -2165,16 +2165,23 @@ def test_refine_takes_the_first_item_only_without_one_per_module():
     "rule",
     [
         "one item per module",
-        "deskil solo list --origin --status todo --unblocked --module <name> --quiet",
+        "deskil solo list --origin --status todo --unblocked --modules",
+        "only once",
         "priority order",
         "all of its modules are filled",
         "at least one of its modules is not filled yet",
         "even if another of its modules already is",
         "nested in another is counted separately",
         "Skip a module with no such item",
-        "do not choose a todo item without `modules`",
+        "unrecognized arguments: --modules",
+        "do not choose a todo item whose column is `-`",
         "how many there are and their ids",
     ],
 )
 def test_refine_picks_one_item_per_module(rule):
     assert rule in prompt_of("refine", "pick")
+
+
+@REFINE
+def test_refine_does_not_list_once_per_module():
+    assert "--module <name>" not in prompt_of("refine", "pick")
