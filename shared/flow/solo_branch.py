@@ -171,36 +171,30 @@ def _is_squash_merged(cfg: Config, base: str) -> bool:
     """True when everything HEAD adds to the merge base is one patch of `base`.
 
     `git cherry` compares commit by commit, so several commits squashed into one are only found
-    by comparing them as one commit. That commit is made without a ref.
+    by comparing them as one patch. Its patch ids ignore whitespace, which would hide a later
+    commit that only reindents: the patch ids here are `--verbatim`.
     """
     res = solo_publish.git(cfg.root, "merge-base", base, "HEAD", check=False)
     fork = res.stdout.decode().strip()
     if res.returncode != 0 or not fork:
         return False
-    trees = solo_publish.git(
-        cfg.root, "rev-parse", f"{fork}^{{tree}}", "HEAD^{tree}"
-    ).stdout.split()
-    if trees[0] == trees[1]:
+    combined = _patch_ids(cfg, "diff-tree", *_PATCH_ARGS, fork, "HEAD")
+    if not combined:
         return False  # an empty patch says nothing about what `base` has
-    # never published: the identity only has to exist where the user has none configured
-    identity = {
-        f"GIT_{role}_{key}": value
-        for role in ("AUTHOR", "COMMITTER")
-        for key, value in (("NAME", "solo"), ("EMAIL", "solo@localhost"))
-    }
-    squashed = solo_publish.git(
-        cfg.root,
-        "commit-tree",
-        "HEAD^{tree}",
-        "-p",
-        fork,
-        "-m",
-        "squash check",
-        env=identity,
-    )
-    return not solo_publish.unmerged_commits(
-        cfg, base, squashed.stdout.decode().strip()
-    )
+    commits = solo_publish.git(cfg.root, "rev-list", "--no-merges", f"{fork}..{base}")
+    merged = _patch_ids(cfg, "diff-tree", "--stdin", *_PATCH_ARGS, input=commits.stdout)
+    return combined[0] in merged
+
+
+# plumbing output that the user's diff settings do not change
+_PATCH_ARGS = ("-p", "--full-index", "--no-ext-diff", "--no-textconv")
+
+
+def _patch_ids(cfg: Config, *args: str, input: bytes | None = None) -> list[str]:
+    """Patch ids (whitespace kept) of the patches that the git command `args` prints."""
+    patches = solo_publish.git(cfg.root, *args, input=input).stdout
+    out = solo_publish.git(cfg.root, "patch-id", "--verbatim", input=patches).stdout
+    return [line.split()[0] for line in out.decode().splitlines()]
 
 
 def _used_by_worktree(cfg: Config, branch: str) -> bool:

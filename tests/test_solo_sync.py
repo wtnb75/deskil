@@ -280,6 +280,34 @@ def test_a_partly_merged_branch_fails_and_changes_nothing(
     assert_sync_changes_nothing(repo, capsys, "diverged")
 
 
+def reindent(repo):
+    write(repo, "work.py", "if x:\n    a()\nb()\n")
+
+
+def make_executable(repo):
+    git(repo.work, "update-index", "--chmod=+x", "work.py")
+    (repo.work / "work.py").chmod(0o755)
+
+
+@pytest.mark.parametrize("change", [reindent, make_executable])
+@pytest.mark.parametrize("held", [False, True])
+def test_a_later_commit_of_whitespace_or_mode_only_is_not_merged(
+    repo, capsys, held_main, held, change
+):
+    squashed = "if x:\n    a()\n    b()\n"
+    git(repo.work, "switch", "-qc", "solo/B-010")
+    write(repo, "work.py", squashed)
+    git(repo.work, "add", "work.py")
+    git(repo.work, "commit", "-qm", "work")
+    commit_on_origin(repo, {"work.py": squashed})
+    change(repo)
+    git(repo.work, "add", "work.py")
+    git(repo.work, "commit", "-qm", "follow-up")
+    if held:
+        held_main()
+    assert_sync_changes_nothing(repo, capsys, "diverged")
+
+
 def test_commits_that_cancel_out_are_not_merged(repo, capsys):
     git(repo.work, "switch", "-qc", "solo/B-010")
     write(repo, ITEM_REL, item_text(status="ready"))
