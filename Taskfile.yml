@@ -4,7 +4,8 @@ tasks:
   test:
     desc: Run the test suite
     cmds:
-      - uv run --with pytest pytest tests -q
+      # one worker per CPU: the tests spend their time starting git and python processes
+      - uv run --with pytest --with pytest-xdist pytest tests -q -n auto
 
   lint:
     desc: Lint the Python sources and check their formatting
