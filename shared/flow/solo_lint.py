@@ -33,6 +33,14 @@ def sensitive_paths_lint(root: Path, config: Config) -> list[str]:
     ]
 
 
+def protected_paths_lint(root: Path, config: Config) -> list[str]:
+    """A warning for each `[security] protected_paths` entry that matches no tracked file."""
+    return [
+        f"{CONFIG_PATH.as_posix()}: security.protected_paths: no file matches {p!r}"
+        for p in solo_security.unmatched_protected_paths(config)
+    ]
+
+
 def skills_lint(
     root: Path, config: Config, skills_dir: Path | None = None
 ) -> list[str]:
@@ -185,6 +193,7 @@ def lint(root: Path, config: Config, items: list[Item]) -> list[str]:
     """Problems as `<path>:<line>: <message>`, paths relative to `root`."""
     out = config_lint(root)
     out.extend(sensitive_paths_lint(root, config))
+    out.extend(protected_paths_lint(root, config))
     out.extend(skills_lint(root, config))
     ids = {i.id for i in items}
     name_re = re.compile(rf"^{re.escape(config.id_prefix)}-\d{{3,}}\.md$")

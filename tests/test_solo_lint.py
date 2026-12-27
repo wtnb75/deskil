@@ -3,6 +3,7 @@
 import subprocess
 from pathlib import Path
 
+import pytest
 import solo
 import solo_config as sc
 import solo_items as si
@@ -222,3 +223,42 @@ def test_bad_glob_is_warned_not_raised(tmp_path):
     )
     track(root, "x.txt")
     assert len(run_lint(root)) == 2
+
+
+def protected_lint(tmp_path, entry: str, tracked=("Taskfile.yml", "ci/scripts/run.sh")):
+    root = project(tmp_path, {}, f'[security]\nprotected_paths = ["{entry}"]\n')
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    for name in tracked:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("x\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", *tracked], check=True)
+    (root / "untracked.sh").write_text("x\n", encoding="utf-8")
+    return run_lint(root)
+
+
+@pytest.mark.parametrize(
+    "entry", ["Taskfle.yml", "untracked.sh", "ci/script/", "./nope"]
+)
+def test_protected_path_that_matches_no_tracked_file_is_reported(tmp_path, entry):
+    assert protected_lint(tmp_path, entry) == [
+        (
+            ".solo/config.toml: security.protected_paths: no file matches "
+            f"{entry.removeprefix('./')!r}"
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "Taskfile.yml",
+        "ci",
+        "ci/",
+        "ci/scripts/",
+        "taskfile.YML",
+        "CI/Scripts/",
+        "./Taskfile.yml",
+    ],
+)
+def test_protected_path_matched_as_merge_matches_is_not_reported(tmp_path, entry):
+    assert protected_lint(tmp_path, entry) == []

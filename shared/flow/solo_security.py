@@ -390,16 +390,35 @@ def unmatched_globs(cfg: Config) -> list[str]:
     Untracked files do not count. When the tracked files cannot be listed, nothing is reported.
     """
     globs = sensitive_globs(cfg)
-    if not globs:
+    tracked = _tracked_files(cfg) if globs else None
+    if tracked is None:
         return []
+    return [g for g in globs if not any(matches_glob(t, g) for t in tracked)]
+
+
+def unmatched_protected_paths(cfg: Config) -> list[str]:
+    """The `protected_paths` entries that match no tracked file, compared as `merge` does.
+
+    When the tracked files cannot be listed, nothing is reported.
+    """
+    entries = cfg.protected_paths
+    tracked = _tracked_files(cfg) if entries else None
+    if tracked is None:
+        return []
+    return [
+        e
+        for e in entries
+        if not any(solo_publish.matches_protected(t, (e,)) for t in tracked)
+    ]
+
+
+def _tracked_files(cfg: Config) -> list[str] | None:
+    """`git ls-files`, or None when it fails."""
     try:
         out = solo_publish.git(cfg.root, "ls-files", "-z").stdout
     except SoloError:
-        return []
-    tracked = [
-        n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n
-    ]
-    return [g for g in globs if not any(matches_glob(t, g) for t in tracked)]
+        return None
+    return [n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n]
 
 
 def scan_added(
