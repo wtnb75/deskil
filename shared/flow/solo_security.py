@@ -1,9 +1,11 @@
 """solo_security: mechanical signals that decide whether `impl` runs its security review.
 
-The decision never rests on the model's impression. Three signals are read from the change
+The decision never rests on the model's impression. Four signals are read from the change
 against the default branch of origin: a sensitive path (config `[security] sensitive_paths`),
-an added line that uses a risky API, and a changed dependency file. A change of documents and
-tests only does not run the review; a change that cannot be read does. The diffs are taken so
+an added line that uses a risky API, a changed dependency file, and a symlink or a gitlink
+that is added or changed (by its git file mode, wherever it is: it can replace a directory
+that the other signals guard). A change of documents and tests only does not run the review
+unless it holds such a link; a change that cannot be read does. The diffs are taken so
 that neither `.gitattributes` nor the git settings of the user change what they show.
 """
 
@@ -28,6 +30,8 @@ Rule = tuple[str, "re.Pattern[str]"]
 # drop a gitlink from the diff; unlike `none`, it does not count uncommitted content inside a
 # submodule, which is not part of this change.
 SUBMODULES = "--ignore-submodules=dirty"
+
+LINK_MODES = {"120000", "160000"}  # git file modes: symlink, gitlink
 
 # For every patch that is read: the options override what the user's git settings would change.
 PATCH_OPTIONS = (
@@ -281,6 +285,7 @@ class Signals:
     lines: list[str] = field(default_factory=list)  # strong matches: `path:line: name`
     weak: list[str] = field(default_factory=list)  # weak matches, same format
     deps: list[str] = field(default_factory=list)
+    links: list[str] = field(default_factory=list)  # symlinks and gitlinks
     changed: int = 0
     unknown: str = ""  # why the change could not be read
     notes: list[str] = field(
@@ -291,13 +296,14 @@ class Signals:
         """`(run, reason)`: whether the security review runs."""
         if self.unknown:
             return True, f"the change cannot be read ({self.unknown})"
-        if self.paths or self.lines or self.deps:
+        if self.paths or self.lines or self.deps or self.links:
             hit = [
                 n
                 for n, v in (
                     ("sensitive path", self.paths),
                     ("risky code", self.lines),
                     ("dependency file", self.deps),
+                    ("symlink or gitlink", self.links),
                 )
                 if v
             ]
@@ -315,6 +321,7 @@ class Signals:
         out += [f"signal 2 (added line): {x}" for x in self.lines]
         out += [f"signal 2 (weak, added line): {x}" for x in self.weak]
         out += [f"signal 3 (dependency): {p}" for p in self.deps]
+        out += [f"signal 4 (symlink or gitlink): {p}" for p in self.links]
         out += [f"note: {n}" for n in self.notes]
         run, reason = self.verdict(mode)
         out.append(f"{'run' if run else 'skip'}: {reason}")
@@ -505,6 +512,25 @@ def _changed_names(
     return [n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n]
 
 
+def _changed_links(cfg: Config, base: str) -> list[str]:
+    """The changed paths that are a symlink or a gitlink now (a deleted link is not)."""
+    out = _git_diff(
+        cfg, "--raw", "-z", "--no-renames", "--no-relative", SUBMODULES, base
+    ).decode("utf-8", errors="surrogateescape")
+    fields = out.split("\0")
+    # pairs of `:<old mode> <new mode> <old id> <new id> <status>` and `<path>`
+    return [
+        path
+        for info, path in zip(fields[::2], fields[1::2])
+        if info.split(" ")[1] in LINK_MODES
+    ]
+
+
+def _is_untracked_link(cfg: Config, path: str) -> bool:
+    """A symlink, or a nested repository (`dir/`): `git add` makes it a gitlink."""
+    return path.endswith("/") or (cfg.root / path).is_symlink()
+
+
 def _patch(
     cfg: Config,
     base: str,
@@ -645,10 +671,14 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
         names = _changed_names(cfg, base)
         diff = _patch(cfg, base, 0)  # binary files too: a hit in one runs the review
         entries = solo_branch.dirty_entries(cfg)
+        links = _changed_links(cfg, base)
     except SoloError as exc:
         signals.unknown = str(exc)
         return signals
     untracked = [p for s, p in entries if s == "?"]
+    # backlog files too: a link is a signal wherever it is
+    untracked_links = [p for p in untracked if _is_untracked_link(cfg, p)]
+    signals.links = sorted({*links, *untracked_links})
     changed = sorted(set(names) | set(untracked))
     changed = [p for p in changed if not _is_backlog_file(cfg, p)]
     signals.changed = len(changed)
@@ -668,6 +698,8 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
     parse_diff(diff, signals, rules)
     signals.lines = [x for x in signals.lines if not _is_backlog_line(cfg, x)]
     for path in untracked:
+        if path in untracked_links:  # its target is not part of the change: not read
+            continue
         if _is_backlog_file(cfg, path):
             continue
         if is_doc_or_test(path) or is_dependency_file(path):
