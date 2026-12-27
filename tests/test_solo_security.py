@@ -789,7 +789,7 @@ BASE = "echo a line of the script\n" * 20
             3,
             "+rm -rf y",
         ),
-        (BASE * 20, BASE * 20 + JUNK + "\nrm -rf y\n", 2, "+rm -rf y"),
+        (BASE, BASE + JUNK + "\nrm -rf y\n", 2, "+rm -rf y"),
         (BASE, BASE + "\0\x01\x01\x01\nx\n", 2, "+x"),
         ("\0\0\0\0\n", "rm -rf y\n", 2, "+rm -rf y"),
     ],
