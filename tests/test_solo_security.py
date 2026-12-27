@@ -442,3 +442,27 @@ def test_bad_regex_is_a_config_problem(repo, body):
 def test_new_language_needs_extensions(repo):
     write(repo, ".solo/config.toml", '[security.patterns.java]\nstrong = ["x"]\n')
     assert any("needs extensions" in p for p in sc.config_problems(repo.work))
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+def test_a_link_at_the_claude_dir_is_signal_1(repo, mode, ignored):
+    target = "docs"
+    if mode == "160000":
+        target = git(repo.work, "rev-parse", "HEAD").strip()
+        (repo.work / ".claude").mkdir()
+        stage_exact_path(repo.work, ".claude", target, mode=mode)
+    else:
+        (repo.work / ".claude").symlink_to(target)
+        git(repo.work, "add", ".claude")
+    if ignored:
+        write(
+            repo,
+            ".gitmodules",
+            '[submodule "x"]\n\tpath = .claude\n\turl = ./x\n\tignore = all\n',
+        )
+        git(repo.work, "add", ".gitmodules")
+    git(repo.work, "commit", "-qm", "add a link")
+    s = signals(repo)
+    assert s.paths == [".claude"]
+    assert s.verdict("interactive")[0]

@@ -401,8 +401,15 @@ def _shown(paths: list[str]) -> str:
 def _check_workflows_untouched(cfg: Config, base: str, sha: str) -> None:
     # -z (no quoting of unusual names) and --no-renames (a moved-away workflow shows up under
     # its old name too) so that no change to those paths can hide from the check.
+    # --ignore-submodules=none: `ignore = all` in .gitmodules would drop a gitlink from the list.
     diff = solo_publish.git(
-        cfg.root, "diff", "--name-only", "-z", "--no-renames", f"{base}...{sha}"
+        cfg.root,
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=none",
+        f"{base}...{sha}",
     )
     paths = diff.stdout.decode("utf-8", errors="surrogateescape").split("\0")
     owned = [p for p in paths if solo_publish.matches_protected(p, OWNER_PATHS)]

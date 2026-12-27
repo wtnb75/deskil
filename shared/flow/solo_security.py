@@ -412,7 +412,14 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         names = (
             solo_publish.git(
-                cfg.root, "diff", "--name-only", "-z", "--no-renames", base
+                cfg.root,
+                "diff",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                # `ignore = all` in .gitmodules would drop a gitlink from the list
+                "--ignore-submodules=none",
+                base,
             )
             .stdout.decode("utf-8", errors="surrogateescape")
             .split("\0")
