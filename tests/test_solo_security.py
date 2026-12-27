@@ -732,13 +732,71 @@ def test_crlf_lines_match_patterns_anchored_at_the_end(repo, committed):
     assert len(signals(repo).lines) == 1
 
 
-def test_a_binary_file_replaced_by_text_stays_binary(repo):
-    on_main(repo, {"data": JUNK + "\na\nb\n"})
-    write(repo, "data", "c\n")
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize(
+    ("name", "text", "hit"),
+    [
+        ("tool", "ch\0mod 777 x\n", "chmod"),
+        ("tool.py", "import sub\0process\n", "subprocess"),
+        ("tool.py", "ch\0mod(x)\n", "chmod"),
+        ("tool", "chmod\0x 777\n", "chmod"),
+        ("tool.py", "danger()\r\0\n", "config: danger\\(\\)$"),
+    ],
+    ids=["no extension", "language word", "common word", "NUL as boundary", "CR NUL"],
+)
+def test_a_word_split_by_a_nul_is_detected(repo, name, text, hit, committed):
+    config = "[security.patterns.python]\nstrong = ['danger\\(\\)$']\n"
+    set_config(repo, config)
+    repo.cfg = sc.load_config(repo.work)
+    (repo.work / name).write_bytes(text.encode())
+    if committed:
+        commit_all(repo)
+    assert signals(repo).lines == [f"{name}:1: {hit}"]
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_a_binary_file_replaced_by_text_is_counted_and_shown(repo, committed):
+    on_main(repo, {"data": JUNK + "\nold-a\nold-b\n"})
+    write(repo, "data", "new-c\n\nnew-d\n")
+    if committed:
+        commit_all(repo)
+    git(repo.work, "config", "diff.suppressBlankEmpty", "true")
+    assert ss.changed_line_count(repo.cfg) == 3
+    out = ss.change_diff(repo.cfg)
+    assert "all new lines follow\n+new-c\n+\n+new-d\n" in out
+    assert "Binary files" not in out
+    assert "\x01" not in out and "old-" not in out and ss.NUL_MARK not in out
+    assert [sign for _, sign, *_ in ss.diff_lines(out)] == ["+"] * 3
+
+
+def test_every_line_is_new_when_a_binary_file_loses_its_junk(repo):
+    script = "".join(f"echo {i}\n" for i in range(20))
+    on_main(repo, {"tool": JUNK * 10 + "\n" + script})
+    write(repo, "tool", script)
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == 20
+    out = ss.change_diff(repo.cfg)
+    assert "+echo 0\n" in out and "+echo 19\n" in out
+    assert "\x01" not in out
+
+
+@pytest.mark.parametrize("new", [JUNK + "\nrm -rf y\n", "\0" * 8])
+def test_a_binary_new_side_stays_binary(repo, new):
+    on_main(repo, {"data": JUNK * 2 + "\na\n"})
+    write(repo, "data", new)
     commit_all(repo)
     assert ss.changed_line_count(repo.cfg) == 0
     out = ss.change_diff(repo.cfg)
-    assert "Binary files a/data and b/data differ" in out and "\0" not in out
+    assert "Binary files a/data and b/data differ" in out and "+rm" not in out
+
+
+def test_text_replaced_by_junk_stays_binary(repo):
+    on_main(repo, {"data": "a\n"})
+    write(repo, "data", JUNK + "\nrm -rf y\n")
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == 0
+    out = ss.change_diff(repo.cfg)
+    assert "Binary files a/data and b/data differ" in out and "+rm" not in out
 
 
 @pytest.mark.parametrize(
