@@ -3,7 +3,8 @@
 The decision never rests on the model's impression. Three signals are read from the change
 against the default branch of origin: a sensitive path (config `[security] sensitive_paths`),
 an added line that uses a risky API, and a changed dependency file. A change of documents and
-tests only does not run the review; a change that cannot be read does.
+tests only does not run the review; a change that cannot be read does. The diffs are taken so
+that neither `.gitattributes` nor the git settings of the user change what they show.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import fnmatch
 import re
 import shutil
 import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -25,6 +27,30 @@ Rule = tuple[str, "re.Pattern[str]"]
 # drop a gitlink from the diff; unlike `none`, it does not count uncommitted content inside a
 # submodule, which is not part of this change.
 SUBMODULES = "--ignore-submodules=dirty"
+
+# For every patch that is read: the options override what the user's git settings would change.
+PATCH_OPTIONS = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "--no-relative",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--submodule=short",
+    "--diff-algorithm=myers",
+    "--inter-hunk-context=0",
+    SUBMODULES,
+)
+HUNK_HEADER = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+# The lines between `diff --git` and the first hunk that carry nothing to read.
+FILE_HEADERS = (
+    "index ",
+    "old mode ",
+    "new mode ",
+    "new file mode ",
+    "deleted file mode ",
+)
 
 
 def _rules(pairs: tuple[tuple[str, str], ...], flags: int = 0) -> tuple[Rule, ...]:
@@ -387,21 +413,158 @@ def scan_added(
             return
 
 
-def parse_diff(diff: str, signals: Signals, rules: Rules = DEFAULT_RULES) -> None:
-    """Scan the added lines of a `git diff --unified=0` for risky code (not doc or test files)."""
-    path: str | None = None
-    number = 0
-    for raw in diff.splitlines():
-        if raw.startswith("+++ "):
-            target = raw[4:].split("\t")[0]
-            path = target[2:] if target.startswith("b/") else None
+def diff_lines(diff: str) -> Iterator[tuple[str, str, int, str]]:
+    """`(path, "+" or "-", line number in the new file, text)` of every changed line of a patch.
+
+    A hunk is read by the line counts of its header, so that its content is never taken for a
+    header of a file. Only `\\n` separates lines. Anything that cannot be read is a SoloError.
+    """
+    lines = diff.removesuffix("\n").split("\n") if diff else []
+    old_path = path = None
+    old = new = number = 0  # lines left in the hunk, and the line of the new file
+    for raw in lines:
+        if raw.startswith("\\"):  # "\\ No newline at end of file"
+            continue
+        if old or new:
+            # diff.suppressBlankEmpty leaves an empty context line
+            sign = raw[:1] or " "
+            if sign == "+" and new:
+                yield path, sign, number, raw[1:]
+                new -= 1
+                number += 1
+            elif sign == "-" and old:
+                yield path, sign, number, raw[1:]
+                old -= 1
+            elif sign == " " and old and new:
+                old -= 1
+                new -= 1
+                number += 1
+            else:
+                raise SoloError("unreadable diff: a hunk does not match its header")
+        elif raw.startswith("diff --git "):
+            old_path = path = None
+        elif raw.startswith("--- "):
+            old_path = _header_path(raw[4:], "a/")
+        elif raw.startswith("+++ "):
+            path = _header_path(raw[4:], "b/") or old_path  # a deleted file
         elif raw.startswith("@@"):
-            m = re.search(r"\+(\d+)", raw)
-            number = int(m.group(1)) if m else 0
-        elif raw.startswith("+") and path is not None:
-            if not is_doc_or_test(path) and not is_dependency_file(path):
-                scan_added(path, number, raw[1:], signals, rules)
-            number += 1
+            m = HUNK_HEADER.match(raw)
+            if not m or path is None:
+                raise SoloError(f"unreadable diff: {raw[:80]!r}")
+            old, number, new = (int(x) if x else 1 for x in m.groups())
+        elif not raw.startswith(FILE_HEADERS):
+            raise SoloError(f"unreadable diff: {raw[:80]!r}")
+    if old or new:
+        raise SoloError("unreadable diff: a hunk is cut off")
+
+
+def _header_path(target: str, prefix: str) -> str | None:
+    """The path of a `---` / `+++` header; None for `/dev/null`."""
+    target = target.split("\t")[0]  # git ends a path that holds a space with a tab
+    if target == "/dev/null":
+        return None
+    # this also catches a quoted path (`"`, `\\` or a control character in the name)
+    if not target.startswith(prefix):
+        raise SoloError(f"unreadable diff: path {target[:80]!r}")
+    return target[len(prefix) :]
+
+
+def parse_diff(diff: str, signals: Signals, rules: Rules = DEFAULT_RULES) -> None:
+    """Scan the added lines of a patch for risky code (not doc or test files)."""
+    try:
+        for path, sign, number, text in diff_lines(diff):
+            if sign != "+" or is_doc_or_test(path) or is_dependency_file(path):
+                continue
+            scan_added(path, number, text, signals, rules)
+    except SoloError as exc:
+        signals.unknown = str(exc)
+
+
+def _git_diff(cfg: Config, *args: str, env: dict[str, str] | None = None) -> bytes:
+    # core.quotePath: a path outside ASCII stays readable in the headers of a patch
+    return solo_publish.git(
+        cfg.root, "-c", "core.quotePath=false", "diff", *args, env=env
+    ).stdout
+
+
+def _changed_names(
+    cfg: Config, base: str, env: dict[str, str] | None = None
+) -> list[str]:
+    out = _git_diff(
+        cfg,
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-relative",
+        SUBMODULES,
+        base,
+        env=env,
+    )
+    return [n for n in out.decode("utf-8", errors="surrogateescape").split("\0") if n]
+
+
+def _is_binary(cfg: Config, base: str, path: str, rules: Rules) -> bool:
+    """Whether the content (not an attribute) makes the file binary: a NUL near its start.
+
+    A file of a known language is never binary. A deleted file is judged by its old content.
+    """
+    if PurePosixPath(path).suffix.lower() in rules:
+        return False
+    file = cfg.root / path
+    if file.is_symlink() or file.is_dir():  # a link target or a submodule
+        return False
+    if file.exists():
+        try:
+            with file.open("rb") as f:
+                head = f.read(8000)
+        except OSError as exc:
+            raise SoloError(f"cannot read {path}: {exc}") from exc
+    else:
+        blob = solo_publish.git(
+            cfg.root, "cat-file", "blob", f"{base}:{path}", check=False
+        )
+        head = blob.stdout[:8000]
+    return b"\0" in head
+
+
+def _binary_paths(
+    cfg: Config,
+    base: str,
+    rules: Rules,
+    env: dict[str, str] | None = None,
+) -> list[str]:
+    names = _changed_names(cfg, base, env)
+    # An exclude pathspec also covers what is below it: a name that was a directory stays in the
+    # patch, or the files deleted from it would drop out too.
+    parents = {p.as_posix() for n in names for p in PurePosixPath(n).parents}
+    return [n for n in names if n not in parents and _is_binary(cfg, base, n, rules)]
+
+
+def _text_patch(
+    cfg: Config,
+    base: str,
+    context: int,
+    binaries: list[str],
+    paths: tuple[str, ...] = (":/",),
+    env: dict[str, str] | None = None,
+) -> bytes:
+    """The patch of everything but the binary files, with `--text`: no attribute hides a file."""
+    return _git_diff(
+        cfg,
+        "--text",
+        f"--unified={context}",
+        *PATCH_OPTIONS,
+        base,
+        "--",
+        *paths,
+        *(f":(exclude,top,literal){p}" for p in binaries),
+        env=env,
+    )
+
+
+def _change_lines(cfg: Config, base: str, rules: Rules) -> str:
+    patch = _text_patch(cfg, base, 0, _binary_paths(cfg, base, rules))
+    return patch.decode("utf-8", errors="surrogateescape")
 
 
 def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
@@ -415,28 +578,15 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
     ]
     try:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
-        names = (
-            solo_publish.git(
-                cfg.root,
-                "diff",
-                "--name-only",
-                "-z",
-                "--no-renames",
-                SUBMODULES,
-                base,
-            )
-            .stdout.decode("utf-8", errors="surrogateescape")
-            .split("\0")
-        )
-        diff = solo_publish.git(
-            cfg.root, "diff", "--unified=0", "--no-color", "--no-renames", base
-        ).stdout.decode("utf-8", errors="replace")
+        rules = build_rules(cfg.security_patterns)
+        names = _changed_names(cfg, base)
+        diff = _change_lines(cfg, base, rules)
         entries = solo_branch.dirty_entries(cfg)
     except SoloError as exc:
         signals.unknown = str(exc)
         return signals
     untracked = [p for s, p in entries if s == "?"]
-    changed = sorted({n for n in names if n} | set(untracked))
+    changed = sorted(set(names) | set(untracked))
     changed = [p for p in changed if not _is_backlog_file(cfg, p)]
     signals.changed = len(changed)
     globs = sensitive_globs(cfg, modules)
@@ -445,13 +595,14 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
     for path in changed:
         if (
             is_owner_path(path)
+            # it decides how git shows the other files
+            or PurePosixPath(path).name.lower() == ".gitattributes"
             or solo_publish.is_parent_of_protected(path, guarded)
             or any(matches_glob(path, g) for g in globs)
         ):
             signals.paths.append(path)
         if is_dependency_file(path):
             signals.deps.append(path)
-    rules = build_rules(cfg.security_patterns)
     parse_diff(diff, signals, rules)
     signals.lines = [x for x in signals.lines if not _is_backlog_line(cfg, x)]
     for path in untracked:
@@ -460,11 +611,11 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
         if is_doc_or_test(path) or is_dependency_file(path):
             continue
         try:
-            text = (cfg.root / path).read_text(encoding="utf-8")
+            text = (cfg.root / path).read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
             signals.unknown = f"cannot read {path}"
             continue
-        for number, line in enumerate(text.splitlines(), 1):
+        for number, line in enumerate(text.removesuffix("\n").split("\n"), 1):
             scan_added(path, number, line, signals, rules)
     return signals
 
@@ -484,19 +635,14 @@ def _is_backlog_line(cfg: Config, entry: str) -> bool:
 
 
 def changed_line_count(cfg: Config) -> int:
-    """Added plus deleted lines of the change against `origin/<default branch>` (backlog files left out)."""
+    """Added plus deleted lines of the change against `origin/<default branch>`.
+
+    Backlog files and binary files are left out. The lines are counted in the patch:
+    `--numstat` follows the attributes even with `--text`.
+    """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
-    out = solo_publish.git(
-        cfg.root, "diff", "--numstat", "-z", "--no-renames", base
-    ).stdout.decode("utf-8", errors="surrogateescape")
-    total = 0
-    for entry in out.split("\0"):
-        parts = entry.split("\t", 2)
-        if len(parts) != 3 or _is_backlog_file(cfg, parts[2]):
-            continue
-        if parts[0].isdigit() and parts[1].isdigit():  # binary files show `-`
-            total += int(parts[0]) + int(parts[1])
-    return total
+    diff = _change_lines(cfg, base, build_rules(cfg.security_patterns))
+    return sum(not _is_backlog_file(cfg, path) for path, *_ in diff_lines(diff))
 
 
 def review_report(cfg: Config) -> list[str]:
@@ -551,16 +697,10 @@ def change_diff(cfg: Config) -> str:
                 *untracked[i : i + 200],
                 env={**env, "GIT_LITERAL_PATHSPECS": "1"},
             )
-        out = solo_publish.git(
-            cfg.root,
-            "diff",
-            "--no-color",
-            "--no-renames",
-            SUBMODULES,
-            base,
-            "--",
-            ".",
-            f":(exclude,literal){backlog}",
-            env=env,
-        ).stdout
+        binaries = _binary_paths(cfg, base, build_rules(cfg.security_patterns), env)
+        paths = (".", f":(exclude,literal){backlog}")
+        out = _text_patch(cfg, base, 3, binaries, paths, env)
+        shown = [f":(top,literal){p}" for p in binaries if not _is_backlog_file(cfg, p)]
+        if shown:  # without --text: only "Binary files ... differ"
+            out += _git_diff(cfg, *PATCH_OPTIONS, base, "--", *shown, env=env)
     return out.decode("utf-8", errors="replace")

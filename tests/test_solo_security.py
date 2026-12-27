@@ -541,3 +541,145 @@ def test_ignore_settings_of_submodules_do_not_hide_a_gitlink_from_the_diff(repo)
     )
     commit_all(repo)
     assert "Subproject commit" in ss.change_diff(repo.cfg)
+
+
+# --- the diff does not depend on its content, on attributes or on the user's git settings ---
+
+
+def test_an_added_line_starting_with_plus_plus_does_not_hide_the_lines_after_it(repo):
+    write(repo, "src/x.py", "x = 1\n++ y\nimport subprocess\n")
+    s = signals(repo)
+    assert s.lines == ["src/x.py:3: subprocess"]
+    assert not s.unknown
+
+
+def test_removed_lines_that_look_like_headers_are_counted_as_content(repo):
+    push_to_main(repo, {"src/q.sql": "-- a\n-- b\n"})
+    git(repo.work, "merge", "-q", "origin/main")
+    write(repo, "src/q.sql", "++ /dev/null\nchmod\n")
+    assert ss.changed_line_count(repo.cfg) == 4
+    assert signals(repo).lines == ["src/q.sql:2: chmod"]
+
+
+def test_only_newline_separates_the_lines_of_a_diff(repo):
+    write(repo, "src/x.py", "x = 1\na = 2\x0c@@ \u2028+++ b\nimport pickle\n")
+    s = signals(repo)
+    assert s.lines == ["src/x.py:3: pickle"]
+    assert not s.unknown
+    assert ss.changed_line_count(repo.cfg) == 2
+
+
+@pytest.mark.parametrize("name", ["src/é.py", "src/a b.py"])
+def test_a_path_that_git_would_quote_or_pad_is_scanned(repo, name):
+    write(repo, name, "import subprocess\n")
+    git(repo.work, "add", "-A")
+    s = signals(repo)
+    assert s.lines == [f"{name}:1: subprocess"]
+
+
+def test_a_header_that_cannot_be_read_runs_the_review(repo):
+    write(repo, 'src/a"b.py', "import subprocess\n")
+    git(repo.work, "add", "-A")
+    s = signals(repo)
+    assert s.unknown
+    assert s.verdict("interactive")[0]
+    assert ss.review_report(repo.cfg)[-1].startswith("run: ")
+
+
+@pytest.mark.parametrize(
+    "diff",
+    [
+        "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ broken @@\n+a\n",
+        "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,2 @@\n+a\n",
+        "diff --git a/x b/x\nBinary files a/x and b/x differ\n",
+    ],
+)
+def test_an_unreadable_diff_is_an_error(diff):
+    with pytest.raises(sc.SoloError):
+        list(ss.diff_lines(diff))
+
+
+@pytest.mark.parametrize("where", [".gitattributes", "info/attributes"])
+def test_a_diff_attribute_does_not_hide_a_source_file(repo, where):
+    if where == ".gitattributes":
+        # on origin already, so that the attributes file is not a signal of its own
+        push_to_main(repo, {where: "*.py -diff\n"})
+        git(repo.work, "merge", "-q", "origin/main")
+    else:
+        write(repo, ".git/info/attributes", "*.py binary\n")
+    write(repo, "src/a.py", "import subprocess\n\0\n")
+    commit_all(repo)
+    s = signals(repo)
+    assert s.paths == []
+    assert s.lines == ["src/a.py:1: subprocess"]
+    assert ss.changed_line_count(repo.cfg) == 2
+    assert "+import subprocess" in ss.change_diff(repo.cfg)
+
+
+def test_a_real_binary_file_stays_out_of_the_line_count_and_the_diff(repo):
+    (repo.work / "img.png").write_bytes(b"\x89PNG\0\ntoken\nchmod\n")
+    write(repo, "src/a.py", "a = 1\n")
+    for committed in (False, True):
+        if committed:
+            commit_all(repo)
+            assert ss.changed_line_count(repo.cfg) == 1
+        out = ss.change_diff(repo.cfg)
+        assert "+a = 1" in out
+        assert "Binary files" in out and "+chmod" not in out
+
+
+def test_a_deleted_binary_file_is_not_counted(repo):
+    (repo.seed / "img.png").write_bytes(b"\0\na\nb\n")
+    push_to_main(repo, {})
+    git(repo.work, "merge", "-q", "origin/main")
+    (repo.work / "img.png").unlink()
+    assert ss.changed_line_count(repo.cfg) == 0
+    assert signals(repo).lines == []
+    assert "Binary files" in ss.change_diff(repo.cfg)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"diff.noprefix": "true"},
+        {"diff.mnemonicPrefix": "true"},
+        {"diff.external": "true"},
+        {"diff.context": "0", "diff.suppressBlankEmpty": "true"},
+        {"diff.x.textconv": "true", "core.quotePath": "true"},
+    ],
+)
+def test_git_settings_of_the_user_do_not_change_the_result(repo, settings):
+    write(repo, ".git/info/attributes", "*.py diff=x\n")
+    push_to_main(repo, {"src/é.py": "a\n\nb\n"})
+    git(repo.work, "merge", "-q", "origin/main")
+    write(repo, "src/é.py", "a\n\nimport subprocess\n")
+    commit_all(repo)
+    before = (signals(repo), ss.changed_line_count(repo.cfg), ss.change_diff(repo.cfg))
+    for key, value in settings.items():
+        git(repo.work, "config", key, value)
+    after = (signals(repo), ss.changed_line_count(repo.cfg), ss.change_diff(repo.cfg))
+    assert before[0].lines == ["src/é.py:3: subprocess"]
+    assert before[1] == 2
+    assert after[:2] == before[:2]
+    for line in ("diff --git a/", "--- a/", "+++ b/", "+import subprocess", " a"):
+        assert line in after[2]
+
+
+@pytest.mark.parametrize("path", [".gitattributes", "src/sub/.GitAttributes"])
+def test_a_change_of_gitattributes_runs_the_review(repo, path):
+    write(repo, path, "*.md text\n")
+    s = signals(repo)
+    assert s.paths == [path]
+    assert s.verdict("interactive")[0]
+    commit_all(repo)
+    assert ss.review_report(repo.cfg)[-1].startswith("run: security signals")
+
+
+def test_a_binary_file_in_place_of_a_directory_does_not_hide_the_deleted_lines(repo):
+    push_to_main(repo, {"lib/a.py": "a = 1\nb = 2\n"})
+    git(repo.work, "merge", "-q", "origin/main")
+    git(repo.work, "rm", "-rq", "lib")
+    (repo.work / "lib").write_bytes(b"\0\n")
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) >= 2
+    assert "-b = 2" in ss.change_diff(repo.cfg)
