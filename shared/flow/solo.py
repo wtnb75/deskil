@@ -891,7 +891,7 @@ def cmd_loop(args: argparse.Namespace) -> int:
     if args.loop_command == "fail":
         reason = args.reason
         if args.reason_file:
-            reason = solo_loop.read_reason_file(cfg, Path(args.reason_file))
+            reason = solo_loop.read_fail_reason_file(cfg, Path(args.reason_file))
         print(
             solo_loop.fail_item(cfg, args.id, reason, args.run, datetime.datetime.now())
         )

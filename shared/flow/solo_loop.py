@@ -1050,6 +1050,15 @@ def read_reason_file(cfg: Config, path: Path) -> str:
     return clean_reason(read_cache_text(cfg, path, "reason", 20000))
 
 
+def read_fail_reason_file(cfg: Config, path: Path) -> str:
+    """The reason file of `loop fail`: a secret in it must not stop the failure being counted.
+
+    The text is returned unchecked and uncut: pass it to `fail_item`, whose `safe_reason`
+    looks at the whole of it before anything is recorded or published.
+    """
+    return read_cache_text(cfg, path, "reason", 20000, refuse_secret=False)
+
+
 # --- loop note ---
 
 NOTE_KINDS = ("skipped", "limit", "candidate")
