@@ -214,7 +214,9 @@ def start_run(
     overrides: list[str] | None = None,
     category: str | None = None,
 ) -> LoopRun:
-    """Create a run record, or refuse to start when the working tree has uncommitted changes.
+    """Create a run record, or refuse to start on unpublished backlog or config changes.
+
+    Other uncommitted changes are allowed: the items are implemented in their own worktrees.
 
     `overrides` are `key=value` words that replace numeric `[loop]` values for this run only;
     `max_minutes=N` and `until=HH:MM` among them set the deadline of the run instead.
@@ -231,16 +233,11 @@ def start_run(
         raise SoloError(
             f"loop.max_items must be between 1 and 100 (it is {cfg.loop.get('max_items')})"
         )
-    in_backlog, others = solo_branch.split_dirty(cfg)
+    in_backlog, _others = solo_branch.split_dirty(cfg)
     if in_backlog:
         raise SoloError(
             "the working tree has unpublished backlog changes "
             f"({', '.join(in_backlog[:3])}): run `deskil solo publish` first"
-        )
-    if others:
-        raise SoloError(
-            f"the working tree has uncommitted changes ({', '.join(others[:3])}): "
-            "commit or stash them first, the loop starts from a clean tree"
         )
     run_id = now.strftime("%Y%m%d-%H%M%S")
     existing = (
@@ -302,11 +299,12 @@ def origin_items(cfg: Config) -> list[solo_items.Item]:
 
 
 def finish(cfg: Config) -> str:
-    """Bring a clean checkout to `origin/<default branch>`, or change nothing and say why.
+    """Bring the checkout to `origin/<default branch>`, or change nothing and say why.
 
     An item branch is left by detaching (that works where `git switch <default>` does not, in a
     worktree while another checkout holds the default branch; the branch is kept). Any other
-    checkout is only fast-forwarded. Returns what happened.
+    checkout is only fast-forwarded. Uncommitted changes stay as they are: when git would have to
+    overwrite one, nothing is changed. Returns what happened.
     """
     try:
         branch: str | None = solo_branch.current_branch(cfg)
@@ -314,12 +312,22 @@ def finish(cfg: Config) -> str:
         branch = None
     name = branch or "a detached HEAD"
     default = solo_publish.default_branch(cfg.root)
-    # before the check of the tree: the report reads origin, whatever happens to the checkout
+    # before anything can fail: the report reads origin, whatever happens to the checkout
     solo_publish.git(cfg.root, "fetch", "origin")
-    if solo_branch.dirty_entries(cfg):
-        return f"stayed on {name}: uncommitted changes (commit or publish them first)"
     base = f"origin/{default}"
-    if branch and solo_branch.item_branch_re(cfg).match(branch):
+    item_branch = bool(branch and solo_branch.item_branch_re(cfg).match(branch))
+    if not item_branch:
+        if solo_branch.is_ancestor(cfg, base, "HEAD"):
+            return "up to date"
+        if not solo_branch.is_ancestor(cfg, "HEAD", base):
+            return f"stayed on {name}: HEAD and {base} have diverged"
+    deleted = solo_branch.deleted_overlap(cfg, base)
+    if deleted:
+        return (
+            f"stayed on {name}: moving to {base} would restore deleted files "
+            f"({', '.join(deleted[:3])})"
+        )
+    if item_branch:
         try:
             solo_branch.switch(cfg, f"cannot detach at {base}", "--detach", base)
         except SoloError as exc:
@@ -331,10 +339,6 @@ def finish(cfg: Config) -> str:
                 raise
             return f"stayed on {name}: {exc}"
         return f"detached at {base} (was {branch})"
-    if solo_branch.is_ancestor(cfg, base, "HEAD"):
-        return "up to date"
-    if not solo_branch.is_ancestor(cfg, "HEAD", base):
-        return f"stayed on {name}: HEAD and {base} have diverged"
     try:
         return solo_branch.fast_forward(cfg, base)
     except SoloError as exc:

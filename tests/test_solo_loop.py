@@ -135,11 +135,27 @@ def test_start_refuses_dirty_backlog_with_publish_guidance(repo):
         sl.start_run(cfg, NOW)
 
 
-def test_start_refuses_other_dirty_files_with_commit_guidance(repo):
+def test_start_allows_other_uncommitted_changes(repo):
     cfg = cfg_with(repo.work)
     settle(repo.work)
     (repo.work / "src/x.py").write_text("x = 2\n", encoding="utf-8")
-    with pytest.raises(sc.SoloError, match="commit"):
+    (repo.work / "notes.txt").write_text("wip\n", encoding="utf-8")
+    assert sl.start_run(cfg, NOW).id
+
+
+def test_start_refuses_a_changed_config(repo):
+    settle(repo.work)
+    cfg = cfg_with(repo.work, "[loop]\nmax_items = 2\n")
+    with pytest.raises(sc.SoloError, match="deskil solo publish"):
+        sl.start_run(cfg, NOW)
+
+
+def test_start_refuses_a_backlog_file_moved_out_of_the_backlog(repo):
+    cfg = cfg_with(repo.work)
+    (repo.work / "docs/backlog/B-009.md").write_text(item_text(), encoding="utf-8")
+    settle(repo.work)
+    git(repo.work, "mv", "docs/backlog/B-009.md", "moved.md")
+    with pytest.raises(sc.SoloError, match="docs/backlog/B-009.md"):
         sl.start_run(cfg, NOW)
 
 
@@ -1023,13 +1039,59 @@ def test_finish_works_where_another_checkout_has_the_default_branch(repo, tmp_pa
     assert head_branch(repo.work) == "main"
 
 
-def test_finish_leaves_a_dirty_tree_alone(repo):
-    git(repo.work, "switch", "-qc", "solo/B-009")
-    (repo.work / "src/x.py").write_text("x = 2\n", encoding="utf-8")
+def dirty(root: Path) -> dict[str, str]:
+    """An unstaged edit, a staged one and an untracked file."""
+    files = {"src/x.py": "x = 2\n", "staged.txt": "staged\n", "notes.txt": "wip\n"}
+    for path, text in files.items():
+        (root / path).write_text(text, encoding="utf-8")
+    git(root, "add", "staged.txt")
+    return files
+
+
+@pytest.mark.parametrize("branch", ["main", "solo/B-009"])
+def test_finish_moves_a_dirty_tree_and_keeps_the_changes(repo, branch):
+    if branch != "main":
+        git(repo.work, "switch", "-qc", branch)
+    files = dirty(repo.work)
+    status = git(repo.work, "status", "--porcelain")
+    push_to_main(repo, {"other.txt": "origin\n"})
     message = sl.finish(sc.load_config(repo.work))
-    assert message.startswith("stayed on solo/B-009") and "uncommitted" in message
-    assert head_branch(repo.work) == "solo/B-009"
-    assert (repo.work / "src/x.py").read_text(encoding="utf-8") == "x = 2\n"
+    assert not message.startswith("stayed")
+    assert git(repo.work, "rev-parse", "HEAD") == git(repo.seed, "rev-parse", "HEAD")
+    assert git(repo.work, "status", "--porcelain") == status
+    for path, text in files.items():
+        assert (repo.work / path).read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("branch", ["main", "solo/B-009"])
+@pytest.mark.parametrize("path", ["src/x.py", "staged.txt", "notes.txt"])
+def test_finish_changes_nothing_when_the_changes_overlap(repo, branch, path):
+    if branch != "main":
+        git(repo.work, "switch", "-qc", branch)
+    files = dirty(repo.work)
+    status = git(repo.work, "status", "--porcelain")
+    head = git(repo.work, "rev-parse", "HEAD")
+    push_to_main(repo, {path: "origin\n"})
+    message = sl.finish(sc.load_config(repo.work))
+    assert message.startswith(f"stayed on {branch}: ") and path in message
+    assert head_branch(repo.work) == branch
+    assert git(repo.work, "rev-parse", "HEAD") == head
+    assert git(repo.work, "status", "--porcelain") == status
+    for name, text in files.items():
+        assert (repo.work / name).read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("branch", ["main", "solo/B-009"])
+def test_finish_does_not_restore_a_deleted_file_that_origin_changed(repo, branch):
+    if branch != "main":
+        git(repo.work, "switch", "-qc", branch)
+    (repo.work / "src/x.py").unlink()
+    head = git(repo.work, "rev-parse", "HEAD")
+    push_to_main(repo, {"src/x.py": "origin\n"})
+    message = sl.finish(sc.load_config(repo.work))
+    assert message.startswith(f"stayed on {branch}: ") and "src/x.py" in message
+    assert git(repo.work, "rev-parse", "HEAD") == head
+    assert not (repo.work / "src/x.py").exists()
 
 
 @pytest.mark.parametrize(

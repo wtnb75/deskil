@@ -84,7 +84,7 @@ when = "The refine run ended without recording it as ready (dropped, still todo,
 goto = "report_none"
 
 [states.check_unpublished]
-prompt = """In `loop` mode choose `clean` at once: the loop starts only from a clean tree.
+prompt = """In `loop` mode choose `clean` at once: the loop starts only when no backlog change is unpublished, and the item's worktree is cut fresh from origin, so other uncommitted changes of the user's checkout are not in it.
 Otherwise run `deskil solo status` (it prints `clean`, or one line per changed file: `backlog …` for the backlog directory and the config, `other …` for the rest). Backlog changes that are not on the default branch yet (uncommitted files in the backlog
 directory) would be lost to the new branch or mixed into it. If there are none, choose `clean`.
 If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with

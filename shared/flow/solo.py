@@ -806,7 +806,11 @@ def cmd_wiki(args: argparse.Namespace) -> int:
         print(f"pushed: {solo_wiki.push(cfg)}")
         return 0
     if args.wiki_command == "enabled":
-        print("yes" if solo_wiki.wiki_enabled(cfg) else "no")
+        if not solo_wiki.wiki_enabled(cfg):
+            print("no")
+        else:
+            reason = solo_wiki.unclean_reason(cfg)
+            print(f"no: {reason}" if reason else "yes")
         return 0
     raise AssertionError(args.wiki_command)
 
@@ -1161,7 +1165,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     q.add_argument("page")
     wsub.add_parser("diff", help="what push would publish")
     wsub.add_parser("push", help="publish the committed pages (never forced)")
-    wsub.add_parser("enabled", help="yes or no: loop.update_wiki")
+    wsub.add_parser(
+        "enabled",
+        help="whether the loop updates the wiki (loop.update_wiki, clean checkout)",
+    )
     sub.add_parser("status", help="changed files: backlog changes and the rest")
     sub.add_parser(
         "sync",
@@ -1246,7 +1253,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     lsub = p.add_subparsers(
         dest="loop_command", metavar="<loop command>", required=True
     )
-    q = lsub.add_parser("start", help="create a run record (refuses on a dirty tree)")
+    q = lsub.add_parser(
+        "start",
+        help="create a run record (refuses on unpublished backlog or config changes)",
+    )
     q.add_argument(
         "--category",
         metavar="NAME",
@@ -1295,7 +1305,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
     lsub.add_parser(
         "finish",
         help=(
-            "bring a clean checkout to origin's default branch (leaving an item branch), "
+            "bring the checkout to origin's default branch (leaving an item branch), "
             "or change nothing"
         ),
     )

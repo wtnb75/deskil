@@ -53,20 +53,20 @@ def push_current_branch(cfg: Config) -> str:
 
 def dirty_entries(cfg: Config) -> list[tuple[str, str]]:
     """`(symbol, path)` of every changed file (untracked included), without `.solo/cache/`."""
+    # --no-renames: a rename must report both paths (a file moved out of the backlog counts)
     out = solo_publish.git(
-        cfg.root, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+        cfg.root,
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--no-renames",
+        "--untracked-files=all",
     ).stdout.decode("utf-8", errors="surrogateescape")
-    entries = out.split("\0")
     result: list[tuple[str, str]] = []
-    i = 0
-    while i < len(entries):
-        entry = entries[i]
-        i += 1
+    for entry in out.split("\0"):
         if len(entry) < 4:
             continue
         xy, path = entry[:2], entry[3:]
-        if xy[0] in "RC":
-            i += 1  # the original path of a rename follows
         if path.startswith(TOOL_STATE_DIRS):
             continue
         symbol = "?" if xy == "??" else (xy.strip() or " ")[0]
@@ -85,6 +85,24 @@ def split_dirty(cfg: Config) -> tuple[list[str], list[str]]:
     backlog = [p for _, p in entries if _is_backlog_path(cfg, p)]
     other = [p for _, p in entries if not _is_backlog_path(cfg, p)]
     return backlog, other
+
+
+def deleted_overlap(cfg: Config, base: str) -> list[str]:
+    """Files deleted in the working tree (not staged) that `base` has with another content.
+
+    git does not count such a deletion as a change to protect: moving to `base` restores the file.
+    """
+
+    def paths(*args: str) -> set[bytes]:
+        return set(solo_publish.git(cfg.root, *args).stdout.split(b"\0")) - {b""}
+
+    deleted = paths("ls-files", "--deleted", "-z")
+    if not deleted:
+        return []
+    changed = paths(
+        "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", "HEAD", base
+    )
+    return sorted(p.decode(errors="replace") for p in deleted & changed)
 
 
 def status_lines(cfg: Config) -> list[str]:

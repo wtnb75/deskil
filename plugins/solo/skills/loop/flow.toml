@@ -21,7 +21,7 @@ Run `deskil solo loop start` followed by those words (nothing when empty). It cr
 The words may include a wall-clock limit on the run (minutes from now, or a time of day). It then prints a second line `deadline: <date and time>`:
 show that line to the user before you go on.
 It rejects an unknown key, a key that cannot be overridden and a bad value: then choose `refused`.
-It refuses (and prints why) when the working tree has uncommitted changes: then choose `refused`."""
+It refuses (and prints why) when the backlog or `.solo/config.toml` has unpublished changes: then choose `refused`. Other uncommitted changes are allowed."""
 
 [[states.start.choices]]
 label = "started"
@@ -258,7 +258,8 @@ on_exceed = "finish"
 
 [states.wiki_check]
 prompt = """Run `deskil solo wiki enabled`. It prints `yes` when the settings say that the wiki is updated when the loop ends
-(`loop.update_wiki`), otherwise `no`."""
+(`loop.update_wiki`) and this checkout is a clean copy of origin's default branch, otherwise `no`. `no: <reason>` means that the update is
+skipped because the wiki worker would read sources that are not on origin (or older ones): keep that line for the report."""
 
 [[states.wiki_check.choices]]
 label = "yes"
@@ -267,7 +268,7 @@ goto = "update_wiki"
 
 [[states.wiki_check.choices]]
 label = "no"
-when = "It printed `no`, or failed"
+when = "It printed `no` or `no: ...`, or failed"
 goto = "report"
 
 [states.update_wiki]
@@ -285,8 +286,8 @@ on_exceed = "report"
 [states.finish]
 prompt = """Run `deskil solo loop finish`. The items were implemented in their own worktrees, so this checkout is still where it was: the command
 brings it to origin's default branch (fast-forward, or detaching when it is on an item branch), so that the wiki update, the report and a later
-`deskil solo publish` see what was merged. It changes nothing and prints `stayed on ...` with the reason when the tree has uncommitted changes,
-the checkout cannot be fast-forwarded, or moving would overwrite an ignored file. Whatever it prints, the loop goes on: keep its line for the
+`deskil solo publish` see what was merged. Uncommitted changes stay as they are. It changes nothing and prints `stayed on ...` with the reason when
+the checkout cannot be fast-forwarded, or moving would overwrite an uncommitted change, an untracked file or an ignored file. Whatever it prints, the loop goes on: keep its line for the
 report."""
 goto = "wiki_check"
 max_visits = 1
@@ -295,10 +296,10 @@ on_exceed = "report"
 [states.report]
 notes = ["run_id"]
 prompt = """Run `deskil solo loop report --run <record id>` and report its output as it is: the items merged, the items that failed and why,
-why the loop stopped, the `WIKI:` line of the wiki update if there was one, the line of `deskil solo loop finish` (if it says `stayed on ...`, tell why: a person has to look at that branch), and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
+why the loop stopped, the `WIKI:` line of the wiki update if there was one (or the `no: ...` line of `deskil solo wiki enabled`: the wiki was not updated), the line of `deskil solo loop finish` (if it says `stayed on ...`, tell why: a person has to look at that branch), and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
 end = true
 
 [states.report_cannot_start]
 prompt = """Tell the user why the loop did not start (the message of `deskil solo loop start`). If it names unpublished backlog changes,
-`deskil solo publish` carries them; if it names other uncommitted changes, they have to be committed first."""
+`deskil solo publish` carries them."""
 end = true

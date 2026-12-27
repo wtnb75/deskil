@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+import solo_branch
 import solo_publish
 from solo_config import (
     CONFIG_PATH,
@@ -69,6 +70,27 @@ def wiki_dir(cfg: Config) -> Path:
 
 def wiki_enabled(cfg: Config) -> bool:
     return bool(cfg.loop.get("update_wiki"))
+
+
+def unclean_reason(cfg: Config) -> str | None:
+    """Why the checkout is not a clean copy of origin's default branch, or None when it is.
+
+    The loop's wiki worker reads the sources from the working tree and publishes without asking,
+    so anything that is not on origin (uncommitted, untracked or unpushed) must not be there, and
+    an older checkout must not be recorded as the newer baseline.
+    """
+    default = solo_publish.default_branch(cfg.root)
+    solo_publish.git(cfg.root, "fetch", "origin")
+    head, base = (
+        solo_publish.git(cfg.root, "rev-parse", ref).stdout.strip()
+        for ref in ("HEAD", f"origin/{default}")
+    )
+    if head != base:
+        return f"HEAD is not origin/{default}"
+    dirty = [path for _symbol, path in solo_branch.dirty_entries(cfg)]
+    if dirty:
+        return f"uncommitted changes ({', '.join(dirty[:3])})"
+    return None
 
 
 # --- the clone ---
