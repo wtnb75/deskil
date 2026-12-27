@@ -1512,3 +1512,73 @@ def test_safe_reason_names_the_check_that_failed(repo, text, kept):
 def test_safe_reason_leaves_an_ordinary_reason_as_it_was(repo):
     text = "refused: test failed on the branch (exit 1):\n  1 failed"
     assert sl.safe_reason(cfg_with(repo.work), text) == sl.clean_reason(text)
+
+
+def cache_file(repo, name: str, text: str) -> Path:
+    path = repo.work / ".solo" / "cache" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def cli_fail(why: Path) -> int:
+    return solo.main(
+        ["loop", "fail", "B-012", "--run", "r1", "--reason-file", str(why)]
+    )
+
+
+@pytest.mark.parametrize("pr", ["open", "none"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"the log said {FAKE_TOKEN}\n",
+        # cut to length first, the token would no longer be recognized and would leak
+        "x" * 485 + f" {FAKE_TOKEN}\n",
+    ],
+    ids=["short", "across-the-length-limit"],
+)
+def test_cli_fail_counts_a_reason_file_that_holds_a_secret(
+    repo, fake_gh, monkeypatch, capsys, pr, text
+):
+    cfg = fail_setup(repo, fake_gh, pr=pr)
+    fake_gh.on("pr create", stdout="https://github.com/o/r/pull/10")
+    sl.save_run(cfg, fresh_run(cfg))
+    monkeypatch.chdir(repo.work)
+    assert cli_fail(cache_file(repo, "why.txt", text)) == 0
+    after = sl.load_run(cfg, "r1")
+    assert after.failed[0]["reason"] == f"the reason {sl.WITHHELD}"
+    assert after.tried == ["B-012"]
+    assert (after.consecutive_failures, after.processed) == (1, 1)
+    captured = capsys.readouterr()
+    recorded = json.dumps([after.failed, fake_gh.calls()])
+    for shown in (captured.out, captured.err, sl.report(cfg, after), recorded):
+        assert "ghp_" not in shown
+    verb = "comment" if pr == "open" else "create"
+    call = next(c for c in fake_gh.calls() if c[:2] == ["pr", verb])
+    assert sl.WITHHELD in call[call.index("--body") + 1]
+
+
+def test_cli_fail_refuses_a_reason_file_outside_the_cache(
+    repo, fake_gh, monkeypatch, capsys, tmp_path
+):
+    cfg = fail_setup(repo, fake_gh, pr="nobranch")
+    sl.save_run(cfg, fresh_run(cfg))
+    outside = tmp_path / "why.txt"
+    outside.write_text(f"{FAKE_TOKEN}\n", encoding="utf-8")
+    monkeypatch.chdir(repo.work)
+    assert cli_fail(outside) == 1
+    assert "inside .solo/cache/" in capsys.readouterr().err
+    assert sl.load_run(cfg, "r1").failed == []
+
+
+def test_cli_note_still_refuses_a_text_that_holds_a_secret(
+    repo, fake_gh, monkeypatch, capsys
+):
+    cfg = fail_setup(repo, fake_gh, pr="nobranch")
+    sl.save_run(cfg, fresh_run(cfg))
+    note = cache_file(repo, "note.txt", f"the log said {FAKE_TOKEN}\n")
+    monkeypatch.chdir(repo.work)
+    argv = ["loop", "note", "B-012", "--kind", "limit", "--run", "r1", "--file"]
+    assert solo.main([*argv, str(note)]) == 1
+    assert "looks like it holds a secret" in capsys.readouterr().err
+    assert sl.load_run(cfg, "r1").notes == []

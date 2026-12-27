@@ -766,14 +766,17 @@ def has_secret(text: str) -> bool:
     return any(rx.search(text) for rx in SECRET_RES)
 
 
-def read_cache_text(cfg: Config, path: Path, what: str, limit: int) -> str:
+def read_cache_text(
+    cfg: Config, path: Path, what: str, limit: int, *, refuse_secret: bool = True
+) -> str:
     """Text for the CLI from a file directly in `.solo/cache/` of the project, and nowhere else.
 
     The AI names the file; so that a file it names cannot be one that holds secrets (the text
     ends up in a pull request, a commit message, a wiki or a record), the path must resolve to a
     file directly inside the cache directory (not in a subdirectory such as the wiki clone with
     its `.git/config`), neither the file nor the cache directory may be a symlink, and the text
-    must not look like a secret.
+    must not look like a secret. A caller that passes `refuse_secret=False` has to withhold
+    the secret itself before the text goes anywhere.
     """
     root = cfg.root.resolve()
     for part in (root / ".solo", root / CACHE_DIR):
@@ -807,7 +810,7 @@ def read_cache_text(cfg: Config, path: Path, what: str, limit: int) -> str:
         raise SoloError(
             f"the {what} file is too long ({len(text)} > {limit} characters)"
         )
-    if has_secret(text):
+    if refuse_secret and has_secret(text):
         raise SoloError(
             f"the {what} file looks like it holds a secret (a token, a private key or a password in a URL)"
         )
