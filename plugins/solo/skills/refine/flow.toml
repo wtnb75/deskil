@@ -20,7 +20,15 @@ Then choose the items to work on. If the user named an item, use it: run `deskil
 (for example `done` or `dropped`), tell the user and do not refine it. If it is `todo` and has an open pull request (`show --origin` prints `open pull request:` with its URL),
 list them with `deskil solo prs <ID>` (one line per open pull request), ask the user whether to close them and wait for the answer:
 after a yes, close each one with `deskil solo prs <ID> --close <number>` and go on; if any of them stays open, do not refine the item.
-If the user named no item, use `deskil solo list --origin --status todo --unblocked` (it leaves out the items with an open
+If the user asked for one item per module (for example "one per module"), choose as follows. Run
+`deskil solo list --origin --status todo --unblocked` (all candidates, in priority order) and, for each `[modules.<name>]`
+of `.solo/config.toml`, `deskil solo list --origin --status todo --unblocked --module <name> --quiet`: the modules of an item are
+the lists it appears in. Go down the first list from the top and choose an item when at least one of its modules is not
+filled yet (even if another of its modules already is); then all of its modules are filled. So every module with a todo item
+gets the highest priority one. A module whose `path` is nested in another is counted separately. Skip a module with no such
+item. Here, do not choose a todo item without `modules` (it appears in no module list): tell the user
+how many there are and their ids. If the project declares no module or nothing is chosen, say so and choose `none`.
+If the user did not ask for one per module and named no item, use `deskil solo list --origin --status todo --unblocked` (it leaves out the items with an open
 implementation pull request): for a batch such as "top 10" or "P2 10" take that many of its items, highest priority first (P2 10 means
 ten P2 items), otherwise take the first one.
 If a command with `--origin` fails, do not read the local files instead: tell the user the error and choose `none`
@@ -35,7 +43,7 @@ goto = "investigate"
 
 [[states.pick.choices]]
 label = "none"
-when = "No item can be refined now: none is todo, the named item cannot be refined, or the sync or a command with `--origin` failed"
+when = "No item can be refined now: none is todo, the named item cannot be refined, one item per module chose nothing, or the sync or a command with `--origin` failed"
 goto = "report_none"
 
 [states.investigate]
@@ -79,9 +87,16 @@ prompt = """In the item's body write the decision (the chosen approach and why, 
 with the exact heading `## Acceptance`: `- [ ]` lines that a test or a command can verify (name the test or the command output
 where you can). Start a condition that only a person on a real device can check with `(manual)`.
 Then run `deskil solo set <ID> status ready`. Leave the priority as it is.
-When the project has `[modules.<name>]` and the item declares `modules`, decide whether the loop may implement it beside other items: only if every file it
-changes is inside the `path` of its modules (the item's own file, its `rejected/<ID>.md` and its plan do not count), run `deskil solo set <ID> parallel true`.
-When it may touch a shared file (the README, a lock file, a shared configuration) or you are not sure, leave the mark off: it is then implemented alone."""
+When the project has `[modules.<name>]`, first set the modules of the item from the files you found it changes, replacing
+what it had (in this judgment and the next one, the item's own file, its `rejected/<ID>.md` and its plan do not count).
+Only if every file it changes is inside the `path` of a module, run `deskil solo set <ID> modules <name>,<name>` with every
+module whose `path` holds one of them. If any file it changes, or may change, is outside every module (a root or shared file
+such as the README, a lock file, a shared configuration) or you are not sure, run `deskil solo set <ID> modules ''` (no
+modules): test and lint of an item with modules can leave out the top-level ones of the config.
+`unknown key: modules` means the installed deskil is old: tell the user to run `uv tool upgrade deskil`.
+Then decide whether the loop may implement it beside other items: only if it has `modules` and you are sure that it changes
+nothing else, run `deskil solo set <ID> parallel true`. Otherwise leave the mark off
+(run `deskil solo set <ID> parallel false` if the item already has it): it is then implemented alone."""
 
 [[states.write_ready.choices]]
 label = "next"
@@ -160,7 +175,8 @@ end = true
 [states.report_none]
 prompt = """Tell the user that there is no item to refine and why: nothing is todo, the named item does not exist, is not todo (for example
 `done` or `dropped` on origin) or has an open pull request that stays open, every todo item is blocked by an unfinished dependency or has
-an open pull request, `deskil solo sync` could not fast-forward the checkout, or a command with `--origin` failed. Give the error of a
+an open pull request, one item per module was asked for and no module is declared or no todo item has `modules` (give the
+number and ids of those without), `deskil solo sync` could not fast-forward the checkout, or a command with `--origin` failed. Give the error of a
 failed command. No item was edited."""
 end = true
 

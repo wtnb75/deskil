@@ -2114,3 +2114,67 @@ def test_impl_independent_review_prompt():
     assert "{{arg.mode}}" in prompt and "In `loop` mode choose `skip` at once" in prompt
     assert "Give it only two things: the diff and the acceptance criteria" in prompt
     assert "rejected/<ID>.md" in prompt
+
+
+# --- modules (B-211) -----------------------------------------------------------
+
+
+def test_idea_sets_modules_only_when_the_target_is_clear():
+    prompt = prompt_of("idea", "write")
+    assert "`deskil solo set <ID> modules <name>,<name>`" in prompt
+    assert "[modules.<name>]" in prompt
+    assert "it is clear" in prompt and "not sure, do not set it" in prompt
+
+
+@REFINE
+def test_refine_sets_modules_before_judging_parallel():
+    prompt = prompt_of("refine", "write_ready")
+    modules = prompt.index("`deskil solo set <ID> modules <name>,<name>`")
+    assert modules < prompt.index("deskil solo set <ID> parallel true")
+    assert "modules ''" in prompt and "parallel false" in prompt
+    assert "every module" in prompt
+
+
+@REFINE
+def test_refine_leaves_modules_off_an_item_that_reaches_outside_them():
+    prompt = prompt_of("refine", "write_ready")
+    assert "Only if every file it changes is inside the `path` of a module" in (
+        " ".join(prompt.split())
+    )
+    assert "outside every module" in prompt and "top-level ones" in prompt
+    # The exemption applies to the modules decision too.
+    assert prompt.index("do not count") < prompt.index("modules <name>,<name>")
+    assert "uv tool upgrade deskil" in prompt
+
+
+def test_idea_leaves_modules_off_an_item_that_reaches_outside_them():
+    prompt = prompt_of("idea", "write")
+    assert "changes a file outside every module" in " ".join(prompt.split())
+    assert "top-level ones" in prompt
+    assert "uv tool upgrade deskil" in prompt
+
+
+@REFINE
+def test_refine_takes_the_first_item_only_without_one_per_module():
+    prompt = prompt_of("refine", "pick")
+    assert "did not ask for one per module and named no item" in prompt
+
+
+@REFINE
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "one item per module",
+        "deskil solo list --origin --status todo --unblocked --module <name> --quiet",
+        "priority order",
+        "all of its modules are filled",
+        "at least one of its modules is not filled yet",
+        "even if another of its modules already is",
+        "nested in another is counted separately",
+        "Skip a module with no such item",
+        "do not choose a todo item without `modules`",
+        "how many there are and their ids",
+    ],
+)
+def test_refine_picks_one_item_per_module(rule):
+    assert rule in prompt_of("refine", "pick")
