@@ -88,17 +88,44 @@ def _text(res: subprocess.CompletedProcess[bytes]) -> str:
 
 
 def unmerged_commits(cfg: Config, base: str, ref: str) -> list[str]:
-    """Commits reachable from `ref` whose patch is not in `base` (`git cherry` lines starting `+`).
+    """Commits reachable from `ref` whose patch, whitespace included, is not in `base`.
 
-    An empty list means every commit of `ref` is already in `base` as an equivalent patch
-    (including a single commit squash-merged into `base`).
+    These are the `git cherry` lines starting `+`, and those starting `-` whose `--verbatim`
+    patch id no commit of `base` has: the patch ids of `git cherry` ignore whitespace. An empty
+    list means every commit of `ref` is already in `base` as an equivalent patch (including a
+    single commit squash-merged into `base`).
     """
     res = git(cfg.root, "cherry", base, ref)
-    return [
-        line[1:].strip()
-        for line in res.stdout.decode().splitlines()
-        if line.startswith("+")
-    ]
+    rows = [line.split() for line in res.stdout.decode().splitlines()]
+    found = [sha for sign, sha in rows if sign == "-"]
+    reindented: set[str] = set()
+    if found:
+        ours = commit_patch_ids(cfg, found)
+        upstream = git(cfg.root, "rev-list", "--no-merges", f"{ref}..{base}")
+        theirs = commit_patch_ids(cfg, upstream.stdout.decode().split())
+        merged = set(theirs.values())
+        # an empty commit has no patch id: what `git cherry` says about it stands
+        reindented = {sha for sha, pid in ours.items() if pid not in merged}
+    return [sha for sign, sha in rows if sign == "+" or sha in reindented]
+
+
+# plumbing output that the user's diff settings do not change
+PATCH_ARGS = ("-p", "--full-index", "--no-ext-diff", "--no-textconv")
+
+
+def verbatim_patch_ids(cfg: Config, patches: bytes) -> list[list[str]]:
+    """`[patch id, commit id]` of each of the `patches`, with whitespace kept."""
+    out = git(cfg.root, "patch-id", "--verbatim", input=patches).stdout
+    return [line.split() for line in out.decode().splitlines()]
+
+
+def commit_patch_ids(cfg: Config, commits: list[str]) -> dict[str, str]:
+    """Commit id -> verbatim patch id; a commit with an empty patch is left out."""
+    revs = "".join(f"{sha}\n" for sha in commits).encode()
+    # without --root, a commit without a parent prints no patch
+    args = ("diff-tree", "--stdin", "--root", *PATCH_ARGS)
+    patches = git(cfg.root, *args, input=revs).stdout
+    return {sha: pid for pid, sha in verbatim_patch_ids(cfg, patches)}
 
 
 # Everything under these can change what CI runs: the workflows and the local actions.

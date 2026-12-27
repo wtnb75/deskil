@@ -187,31 +187,23 @@ def switch(cfg: Config, failure: str, *args: str) -> None:
 def _is_squash_merged(cfg: Config, base: str) -> bool:
     """True when everything HEAD adds to the merge base is one patch of `base`.
 
-    `git cherry` compares commit by commit, so several commits squashed into one are only found
-    by comparing them as one patch. Its patch ids ignore whitespace, which would hide a later
-    commit that only reindents: the patch ids here are `--verbatim`.
+    `unmerged_commits` compares commit by commit, so several commits squashed into one are only
+    found by comparing them as one patch. The patch ids are `--verbatim`: ignoring whitespace
+    would hide a later commit that only reindents.
     """
     res = solo_publish.git(cfg.root, "merge-base", base, "HEAD", check=False)
     fork = res.stdout.decode().strip()
     if res.returncode != 0 or not fork:
         return False
-    combined = _patch_ids(cfg, "diff-tree", *_PATCH_ARGS, fork, "HEAD")
+    patches = solo_publish.git(
+        cfg.root, "diff-tree", *solo_publish.PATCH_ARGS, fork, "HEAD"
+    ).stdout
+    combined = solo_publish.verbatim_patch_ids(cfg, patches)
     if not combined:
         return False  # an empty patch says nothing about what `base` has
     commits = solo_publish.git(cfg.root, "rev-list", "--no-merges", f"{fork}..{base}")
-    merged = _patch_ids(cfg, "diff-tree", "--stdin", *_PATCH_ARGS, input=commits.stdout)
-    return combined[0] in merged
-
-
-# plumbing output that the user's diff settings do not change
-_PATCH_ARGS = ("-p", "--full-index", "--no-ext-diff", "--no-textconv")
-
-
-def _patch_ids(cfg: Config, *args: str, input: bytes | None = None) -> list[str]:
-    """Patch ids (whitespace kept) of the patches that the git command `args` prints."""
-    patches = solo_publish.git(cfg.root, *args, input=input).stdout
-    out = solo_publish.git(cfg.root, "patch-id", "--verbatim", input=patches).stdout
-    return [line.split()[0] for line in out.decode().splitlines()]
+    merged = solo_publish.commit_patch_ids(cfg, commits.stdout.decode().split())
+    return combined[0][0] in merged.values()
 
 
 def _used_by_worktree(cfg: Config, branch: str) -> bool:

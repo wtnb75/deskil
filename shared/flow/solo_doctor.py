@@ -16,14 +16,15 @@ from solo_proc import ProcError, run
 
 # Minimum versions, as tuples.
 # - gh 2.50.0: `gh pr checks --json name,bucket` (used by `merge` to wait for CI) needs it.
-# - git 2.23.0: `git switch` (2.23) is the newest feature in use. The other commands and options
-#   are older: `switch -c <name> <start> --no-track` and `switch --detach` (2.23),
+# - git 2.39.0: `git patch-id --verbatim` (2.39), used to tell merged commits apart, is the
+#   newest feature in use. The other commands and options are older:
+#   `switch -c <name> <start> --no-track` and `switch --detach` (2.23),
 #   `worktree add --detach` (2.5), `worktree remove` and `worktree prune` (2.17),
 #   `rev-parse --git-common-dir` (2.5), `merge-base --is-ancestor` (1.8), `ls-files -z`,
 #   `status --porcelain=v1 -z` and `symbolic-ref --short` (1.8 or older).
 MIN_VERSIONS: dict[str, tuple[int, int, int]] = {
     "gh": (2, 50, 0),
-    "git": (2, 23, 0),
+    "git": (2, 39, 0),
 }
 
 UPDATE_HINTS = {
