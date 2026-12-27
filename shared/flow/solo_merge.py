@@ -3,7 +3,8 @@
 Conditions (all checked here, in the CLI, not left to the AI): the item is `done` and every
 non-`(manual)` acceptance condition is marked; build, test and lint pass on the PR's branch;
 CI passes (when the project has CI for pull requests); the PR can be merged; the PR's head is the
-commit of origin's branch that is checked. The merge is pinned to that commit
+commit of origin's branch that is checked; the PR targets the default branch (looked at when it is
+picked and again after CI). The merge is pinned to that commit
 (`--match-head-commit`). With `check_only` the same conditions are checked and nothing is merged.
 """
 
@@ -86,6 +87,26 @@ def _find_pr(cfg: Config, item_id: str) -> dict:
             f"({default}): {others}"
         )
     return max(usable, key=lambda p: int(p["number"]))
+
+
+def _check_base_unchanged(cfg: Config, number: int) -> None:
+    """Refuse unless the pull request still targets the default branch.
+
+    It can be retargeted while it is checked, which `--match-head-commit` does not notice.
+    A list that cannot be read refuses too.
+    """
+    try:
+        prs = solo_loop.open_impl_prs(cfg)
+        default = solo_publish.default_branch(cfg.root)
+    except SoloError as exc:
+        raise MergeRefused(str(exc)) from exc
+    if not any(
+        int(p["number"]) == number and p.get("baseRefName") == default for p in prs
+    ):
+        raise MergeRefused(
+            f"pull request #{number} was closed or retargeted from the default branch "
+            f"({default}) while it was checked; check it again"
+        )
 
 
 def _default_modules(cfg: Config, item_id: str) -> list[str]:
@@ -617,6 +638,7 @@ def _merge(
     finally:
         solo_publish.cleanup(cfg, wt)
     _check_not_behind(cfg, int(pr["number"]), sleep)
+    _check_base_unchanged(cfg, int(pr["number"]))
     url = str(pr["url"])
     if check_only:
         _check_head_unchanged(cfg, branch, sha)
