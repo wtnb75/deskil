@@ -1326,3 +1326,19 @@ def test_a_refusal_that_holds_a_secret_is_not_recorded(
     recorded = sl.load_run(cfg, run.id).refusals["B-012"]
     assert recorded.startswith("refused: test failed on the branch (")
     assert "ghp_" not in recorded
+
+
+def test_a_secret_cut_by_the_output_limit_is_not_recorded(tmp_path, fake_gh, clock):
+    # One line longer than what is kept: the cut falls inside the token.
+    filler = sm.TAIL_BYTES + 10 - len(FAKE_TOKEN) - 2  # the space and the newline
+    command = (
+        f"printf '%s ' {FAKE_TOKEN}; head -c {filler} /dev/zero | tr '\\\\0' x; "
+        "echo; exit 1"
+    )
+    _repo, cfg = setup(tmp_path, fake_gh, config=f'[commands]\ntest = "{command}"\n')
+    run = start_loop_run(cfg)
+    with pytest.raises(sm.MergeRefused):
+        run_merge(cfg, clock, run.id)
+    recorded = sl.load_run(cfg, run.id).refusals["B-012"]
+    assert recorded.startswith("refused: test failed on the branch (")
+    assert "a" * 10 not in recorded

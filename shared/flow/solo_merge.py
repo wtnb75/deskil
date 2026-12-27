@@ -203,7 +203,13 @@ class _LocalChecks:
             raise MergeRefused(f"{name} timed out on the branch (over {limit}s)")
         out = tail_box[0].decode(errors="replace") if tail_box else ""
         if proc.returncode != 0:
-            tail = out.strip().splitlines()[-1:] or [""]
+            lines = out.splitlines()
+            if tail_box and len(tail_box[0]) >= TAIL_BYTES:
+                # The first line may be cut: what is left of a secret no longer looks like one.
+                lines = lines[1:]
+                if not "".join(lines).strip():
+                    lines = ["(the last line is too long to show)"]
+            tail = "\n".join(lines).strip().splitlines()[-1:] or [""]
             where = (
                 "" if cwd == self._wt else f" in {cwd.relative_to(self._wt).as_posix()}"
             )
