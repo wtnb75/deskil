@@ -199,6 +199,7 @@ def test_refuses_unmergeable_pr(tmp_path, fake_gh, clock):
 BEHIND = {"mergeable": "MERGEABLE", "mergeStateStatus": "BEHIND"}
 BEHIND_NEEDLES = (
     "Require branches to be up to date before merging",
+    "update the pull request's branch",
     "turn that rule off",
     "parallel = 1",
 )
@@ -245,6 +246,34 @@ def test_refuses_a_pr_that_fell_behind_while_it_was_checked(
             check_only=check_only,
         )
     assert merge_calls(fake_gh) == []
+
+
+def test_asks_again_while_the_state_after_ci_is_unknown(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    clean = {"mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"}
+    fake_gh.on("pr view", stdout=json.dumps(clean), replace=True)
+    fake_gh.on("pr view", stdout=json.dumps({"mergeStateStatus": "UNKNOWN"}))
+    fake_gh.on("pr view", stdout=json.dumps(BEHIND))
+    with pytest.raises(sm.MergeRefused, match="up to date before merging"):
+        sm.merge(
+            cfg,
+            "B-012",
+            None,
+            sleep=clock.sleep,
+            now=clock.now,
+            check_only=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "answer", [{"rc": 1, "stderr": "HTTP 502"}, {"stdout": "not json"}]
+)
+def test_an_unreadable_state_after_ci_does_not_refuse(tmp_path, fake_gh, clock, answer):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    fake_gh.on("pr view", stdout=json.dumps({"mergeable": "MERGEABLE"}), replace=True)
+    fake_gh.on("pr view", **answer)
+    assert run_merge(cfg, clock) == PR_URL
+    assert len(merge_calls(fake_gh)) == 1
 
 
 @pytest.mark.parametrize("status", ["CLEAN", "BLOCKED", "UNSTABLE", "UNKNOWN"])
