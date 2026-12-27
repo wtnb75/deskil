@@ -992,7 +992,15 @@ def _park_pr(
         return None, ["no pull request: there is no branch with changes"]
     name, local_only = branch
     if local_only:
-        pushed = solo_publish.git(cfg.root, "push", "origin", name, check=False)
+        # an error must not leave here: the failure is counted after this function
+        try:
+            solo_branch.check_no_copy_in_branch(cfg, name)
+        except (SoloError, OSError) as exc:
+            return None, [f"did not push {name}: {_shown(cfg, str(exc))}"]
+        ref = f"refs/heads/{name}"
+        pushed = solo_publish.git(
+            cfg.root, "push", "origin", f"{ref}:{ref}", check=False
+        )
         if pushed.returncode != 0:
             return None, [f"could not push {name}"]
     created = _gh_plain(
