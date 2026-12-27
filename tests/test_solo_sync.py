@@ -280,6 +280,20 @@ def test_a_partly_merged_branch_fails_and_changes_nothing(
     assert_sync_changes_nothing(repo, capsys, "diverged")
 
 
+def test_a_commit_that_differs_only_in_indentation_fails_and_changes_nothing(
+    repo, capsys
+):
+    commit_on_origin(repo, {"work.py": "if x:\n    a()\n"})
+    git(repo.work, "pull", "-q")
+    git(repo.work, "switch", "-qc", "solo/B-010")
+    write(repo, "work.py", "if x:\n    a()\n    b()\n")
+    git(repo.work, "commit", "-qam", "inside")
+    commit_on_origin(repo, {"work.py": "if x:\n    a()\nb()\n"})
+    git(repo.work, "fetch", "-q")
+    assert git(repo.work, "cherry", "origin/main", "HEAD").startswith("- ")
+    assert_sync_changes_nothing(repo, capsys, "diverged")
+
+
 def reindent(repo):
     write(repo, "work.py", "if x:\n    a()\nb()\n")
 

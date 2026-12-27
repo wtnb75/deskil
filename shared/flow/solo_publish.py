@@ -88,17 +88,66 @@ def _text(res: subprocess.CompletedProcess[bytes]) -> str:
 
 
 def unmerged_commits(cfg: Config, base: str, ref: str) -> list[str]:
-    """Commits reachable from `ref` whose patch is not in `base` (`git cherry` lines starting `+`).
+    """Commits reachable from `ref` whose patch is not in `base`.
 
-    An empty list means every commit of `ref` is already in `base` as an equivalent patch
-    (including a single commit squash-merged into `base`).
+    These are the `git cherry` lines starting `+`, and those starting `-` that no commit of `base`
+    matches once the whitespace of the changed lines counts: the patch ids of `git cherry` ignore
+    whitespace. Whitespace that differs only in the context lines is still ignored. An empty list
+    means every commit of `ref` is already in `base` as an equivalent patch (including a single
+    commit squash-merged into `base`).
     """
     res = git(cfg.root, "cherry", base, ref)
-    return [
-        line[1:].strip()
-        for line in res.stdout.decode().splitlines()
-        if line.startswith("+")
-    ]
+    rows = [line.split() for line in res.stdout.decode().splitlines()]
+    found = [sha for sign, sha in rows if sign == "-"]
+    reindented: set[str] = set()
+    if found:
+        ours = _commit_keys(cfg, found)
+        upstream = git(cfg.root, "rev-list", "--no-merges", f"{ref}..{base}")
+        merged = set(_commit_keys(cfg, upstream.stdout.decode().split()).values())
+        # an empty commit has no patch id: what `git cherry` says about it stands
+        reindented = {sha for sha, key in ours.items() if key not in merged}
+    return [sha for sign, sha in rows if sign == "+" or sha in reindented]
+
+
+def _commit_keys(cfg: Config, commits: list[str]) -> dict[str, tuple[str | None, str]]:
+    """Commit id -> what has to be equal for two commits to be the same change.
+
+    The first id covers the context lines and ignores whitespace, so it says where the change is.
+    The second keeps whitespace and covers only the changed lines (no context).
+    """
+    where = commit_patch_ids(cfg, commits, "--stable")
+    what = commit_patch_ids(cfg, commits, "--verbatim", "--unified=0")
+    return {sha: (where.get(sha), pid) for sha, pid in what.items()}
+
+
+# plumbing output that the user's diff settings do not change
+PATCH_ARGS = ("-p", "--full-index", "--no-ext-diff", "--no-textconv")
+
+
+def patch_ids(cfg: Config, patches: bytes, mode: str = "--verbatim") -> list[list[str]]:
+    """`[patch id, commit id]` of each of the `patches`.
+
+    `--verbatim` keeps whitespace, `--stable` ignores it.
+    """
+    res = git(cfg.root, "patch-id", mode, input=patches, check=False)
+    if res.returncode != 0:
+        first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
+        raise SoloError(
+            f"git patch-id {mode} failed (solo needs git 2.39 or newer): "
+            f"{first[0] if first else res.returncode}"
+        )
+    return [line.split() for line in res.stdout.decode().splitlines()]
+
+
+def commit_patch_ids(
+    cfg: Config, commits: list[str], mode: str = "--verbatim", *options: str
+) -> dict[str, str]:
+    """Commit id -> patch id (see `patch_ids`); a commit with an empty patch is left out."""
+    revs = "".join(f"{sha}\n" for sha in commits).encode()
+    # without --root, a commit without a parent prints no patch
+    args = ("diff-tree", "--stdin", "--root", *PATCH_ARGS, *options)
+    patches = git(cfg.root, *args, input=revs).stdout
+    return {sha: pid for pid, sha in patch_ids(cfg, patches, mode)}
 
 
 # Everything under these can change what CI runs: the workflows and the local actions.

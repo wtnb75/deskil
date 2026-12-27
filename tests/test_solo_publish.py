@@ -637,6 +637,111 @@ def test_unmerged_commits_lists_commits_not_in_base(repo):
     assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == [sha]
 
 
+INSIDE = "def f(x):\n    if x:\n        g()\n        h()\n"
+OUTSIDE = "def f(x):\n    if x:\n        g()\n    h()\n"
+
+
+def commit_file(tree, name, text):
+    (tree / name).write_text(text, encoding="utf-8")
+    git(tree, "add", name)
+    git(tree, "commit", "-qm", name)
+    return git(tree, "rev-parse", "HEAD").strip()
+
+
+def push_and_fetch(repo):
+    git(repo.seed, "push", "-q", "origin", "main")
+    git(repo.work, "fetch", "-q", "origin")
+
+
+def cherry_signs(repo, ref):
+    out = git(repo.work, "cherry", "origin/main", ref)
+    return [line[0] for line in out.splitlines()]
+
+
+def test_unmerged_commits_keeps_a_commit_that_differs_only_in_indentation(repo):
+    commit_file(repo.seed, "f.py", "def f(x):\n    if x:\n        g()\n")
+    push_and_fetch(repo)
+    git(repo.work, "switch", "-qc", "solo/B-009", "origin/main")
+    merged = commit_file(repo.work, "other.py", "a = 1\n")
+    indented = commit_file(repo.work, "f.py", INSIDE)
+    commit_file(repo.seed, "f.py", OUTSIDE)
+    commit_file(repo.seed, "other.py", "a = 1\n")
+    push_and_fetch(repo)
+    assert cherry_signs(repo, "solo/B-009") == ["-", "-"]  # git ignores whitespace
+    unmerged = sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009")
+    assert unmerged == [indented]
+    assert merged not in unmerged
+
+
+def test_unmerged_commits_ignores_a_merged_commit_whose_context_was_reindented(repo):
+    commit_file(repo.seed, "f.py", "if x:\n    a()\n")
+    push_and_fetch(repo)
+    git(repo.work, "switch", "-qc", "solo/B-009", "origin/main")
+    commit_file(repo.work, "f.py", "if x:\n    a()\nb()\n")
+    commit_file(repo.seed, "f.py", "if x:\n        a()\n")
+    commit_file(repo.seed, "f.py", "if x:\n        a()\nb()\n")
+    push_and_fetch(repo)
+    assert cherry_signs(repo, "solo/B-009") == ["-"]
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == []
+
+
+def test_unmerged_commits_is_not_fooled_by_the_same_line_added_elsewhere(repo):
+    tail = "\n\ndef k(x):\n    if x:\n        g2()\n"
+    base = "def f(x):\n    if x:\n        g()\n"
+    commit_file(repo.seed, "f.py", base + tail)
+    push_and_fetch(repo)
+    git(repo.work, "switch", "-qc", "solo/B-009", "origin/main")
+    sha = commit_file(repo.work, "f.py", INSIDE + tail)
+    commit_file(repo.seed, "f.py", OUTSIDE + tail)
+    commit_file(repo.seed, "f.py", OUTSIDE + tail + "        h()\n")
+    push_and_fetch(repo)
+    assert cherry_signs(repo, "solo/B-009") == ["-"]
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == [sha]
+
+
+def test_unmerged_commits_says_which_git_it_needs(repo, monkeypatch):
+    squash_branch(repo)
+    real = sp.git
+
+    def old_git(cwd, *args, **kwargs):
+        if args[:2] == ("patch-id", "--verbatim"):
+            usage = b"usage: git patch-id [--stable | --unstable]\n"
+            return subprocess.CompletedProcess(list(args), 129, b"", usage)
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(sp, "git", old_git)
+    with pytest.raises(sc.SoloError, match=r"git 2\.39 or newer.*usage: git patch-id"):
+        sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009")
+
+
+def test_unmerged_commits_ignores_commits_rebased_onto_an_advanced_base(repo):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    shas = [commit_file(repo.work, name, name + "\n") for name in ("a.txt", "b.txt")]
+    commit_file(repo.seed, "later.txt", "later\n")
+    git(repo.seed, "fetch", "-q", str(repo.work), "solo/B-009")
+    git(repo.seed, "cherry-pick", *shas)
+    push_and_fetch(repo)
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == []
+
+
+def test_unmerged_commits_checks_a_commit_without_a_parent_too(repo):
+    commit_file(repo.seed, "f.py", OUTSIDE)
+    push_and_fetch(repo)
+    git(repo.work, "switch", "-q", "--orphan", "solo/B-009")
+    sha = commit_file(repo.work, "f.py", INSIDE)
+    assert cherry_signs(repo, "solo/B-009") == ["-"]
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == [sha]
+
+
+def test_unmerged_commits_leaves_an_empty_commit_as_git_cherry_judges_it(repo):
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    git(repo.work, "commit", "-qm", "empty", "--allow-empty")
+    git(repo.seed, "commit", "-qm", "empty on main", "--allow-empty")
+    push_and_fetch(repo)
+    assert cherry_signs(repo, "solo/B-009") == ["-"]
+    assert sp.unmerged_commits(repo.cfg, "origin/main", "solo/B-009") == []
+
+
 def test_publish_from_a_squash_merged_branch_syncs(repo, fake_gh, monkeypatch, capsys):
     monkeypatch.chdir(repo.work)
     squash_branch(repo)

@@ -21,7 +21,7 @@ def fake(outputs):
 
 GOOD = {
     "gh": (0, "gh version 2.50.0 (2024-05-29)\n"),
-    "git": (0, "git version 2.23.0\n"),
+    "git": (0, "git version 2.39.0\n"),
 }
 
 
@@ -31,7 +31,7 @@ def patch(monkeypatch, outputs, platform="linux"):
 
 
 def test_minimum_versions_are_one_table():
-    assert solo_doctor.MIN_VERSIONS == {"gh": (2, 50, 0), "git": (2, 23, 0)}
+    assert solo_doctor.MIN_VERSIONS == {"gh": (2, 50, 0), "git": (2, 39, 0)}
 
 
 def test_parse_version():
@@ -63,10 +63,10 @@ def test_old_gh_fails_with_update_hint(monkeypatch, capsys):
 
 
 def test_old_git_fails_with_update_hint(monkeypatch, capsys):
-    patch(monkeypatch, {**GOOD, "git": (0, "git version 2.22.9\n")})
+    patch(monkeypatch, {**GOOD, "git": (0, "git version 2.38.9\n")})
     assert solo.main(["doctor"]) == 1
     out = capsys.readouterr().out
-    assert "git: version 2.22.9 is too old; need 2.23.0 or newer" in out
+    assert "git: version 2.38.9 is too old; need 2.39.0 or newer" in out
     assert "brew upgrade git" in out
 
 

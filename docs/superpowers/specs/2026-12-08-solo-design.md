@@ -177,9 +177,9 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 | `check <ID> <番号>` | 受け入れ条件に印を付ける |
 | `pending` | `done` のうち、未確認の `(manual)` 条件がある項目（実機で試すときに見る） |
 | `lint` | 形式、必須項目、依存先の実在と循環を検査する |
-| `doctor` | `gh`（2.50 以上）と `git`（2.23 以上）の有無とバージョン、対応 OS を確かめる。足りなければ終了コード 1 と更新方法を出す（`init` が最初に呼ぶ） |
+| `doctor` | `gh`（2.50 以上）と `git`（2.39 以上）の有無とバージョン、対応 OS を確かめる。足りなければ終了コード 1 と更新方法を出す（`init` が最初に呼ぶ） |
 | `run <build\|test\|lint>` | 設定に従ってコマンドを実行する |
-| `sync` | origin を fetch し、手元を origin のデフォルトブランチに fast-forward する。取り込み済みのコミットだけを持つきれいなブランチからは、デフォルトブランチに切り替えて追従する（別の worktree が使っている場合は `origin/<デフォルトブランチ>` を detached で checkout し、その旨を出力する。元のブランチは残す）。取り込み済みは `git cherry` で判定し、ブランチ全体を 1 コミットにまとめた場合（squash merge）も、空白を無視しないパッチ ID（`git patch-id --verbatim`）で調べる。できなければ何も変えずに非 0 で終了する（stash、reset、rebase はしない） |
+| `sync` | origin を fetch し、手元を origin のデフォルトブランチに fast-forward する。取り込み済みのコミットだけを持つきれいなブランチからは、デフォルトブランチに切り替えて追従する（別の worktree が使っている場合は `origin/<デフォルトブランチ>` を detached で checkout し、その旨を出力する。元のブランチは残す）。取り込み済みは `git cherry` で判定し、`git cherry` が取り込み済みとしたコミットは確かめ直す。空白を無視するパッチ ID（`git patch-id --stable`）と、文脈行を除いた差分の空白を無視しないパッチ ID（`git diff-tree -U0` と `git patch-id --verbatim`）の両方が一致するコミットがデフォルトブランチ側にあれば、取り込み済みとする（変更した行の空白は区別し、文脈行だけの空白の違いは無視する）。ブランチ全体を 1 コミットにまとめた場合（squash merge）は、文脈行を含む `--verbatim` のパッチ ID で調べる。できなければ何も変えずに非 0 で終了する（stash、reset、rebase はしない） |
 | `publish` | バックログ、設定、`docs/attack-surface.md`（と `--include` の指定）の変更を、PR を作ってマージする（利用者の指示か `loop` の失敗記録で使う。後述） |
 | `loop start` / `loop next` | 実行の記録を作る／停止条件を調べ、「停止（理由）」か次に進める項目の ID（`parallel` が 2 以上なら複数）を返す |
 | `merge <ID>` | マージ条件を検査し、満たせばマージする |
