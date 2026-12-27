@@ -780,6 +780,16 @@ def test_every_line_is_new_when_a_binary_file_loses_its_junk(repo):
     assert "\x01" not in out
 
 
+def test_an_unchanged_line_is_scanned_when_a_binary_file_loses_its_junk(repo):
+    script = "chmod 777 x\necho ok\n"
+    on_main(repo, {"tool": JUNK * 10 + "\n" + script})
+    write(repo, "tool", script)
+    commit_all(repo)
+    s = ss.collect(repo.cfg)
+    assert not s.unknown
+    assert [x.split(": ")[0] for x in s.lines] == ["tool:1"]
+
+
 @pytest.mark.parametrize("new", [JUNK + "\nrm -rf y\n", "\0" * 8])
 def test_a_binary_new_side_stays_binary(repo, new):
     on_main(repo, {"data": JUNK * 2 + "\na\n"})

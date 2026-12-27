@@ -699,7 +699,10 @@ def collect(cfg: Config, modules: list[str] | None = None) -> Signals:
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         rules = build_rules(cfg.security_patterns)
         names = _changed_names(cfg, base)
-        diff = _patch(cfg, base, 0)  # binary files too: a hit in one runs the review
+        # Binary files too: a hit in one runs the review. A file that is not binary any more
+        # has every line of its new side scanned.
+        _, replaced = _binary_files(cfg, base, rules)
+        diff = "".join(_as_added(x, replaced) for x in _sections(_patch(cfg, base, 0)))
         entries = solo_branch.dirty_entries(cfg)
         links = _changed_links(cfg, base)
     except SoloError as exc:
