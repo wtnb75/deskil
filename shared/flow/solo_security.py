@@ -543,34 +543,89 @@ def _numstat_binaries(
     return {e[4:] for e in out.split("\0") if e.startswith("-\t-\t")}
 
 
-def _binary_header(section: str, binaries: set[str], rules: Rules) -> str | None:
-    """For a binary file, what replaces its section where its content is not wanted.
+# The share of printable characters, NULs left out, under which a side with a NUL is binary.
+TEXT_PRINTABLE_PERCENT = 70
+# A context larger than any file: each side of a hunk is then the whole old or new file.
+WHOLE_FILE = 1_000_000_000
+# What the input of the review shows for a NUL.
+NUL_MARK = "\u2400"
 
-    Binary means all of: git says so (the `diff` attribute makes it text), the extension is not
-    one of a known language, and the old or the new side of the hunks has a NUL near its start
-    (the `-diff` attribute alone does not make a source file binary).
+
+def _is_binary_content(sides: list[str]) -> bool:
+    """Whether the old and new content of a file make it binary (a NUL does not stop a script).
+
+    A side is binary when it has a NUL near its start and is not mostly printable apart from its
+    NULs. A side with nothing but NULs says nothing about the other; when no side has anything
+    else, the file is binary. Bytes that are not UTF-8 are surrogates here, not printable.
     """
-    head, found, body = section.partition("\n@@")
-    if not found:
-        return None
-    lines = head.split("\n")
+    has_nul = has_content = False
+    for side in sides:
+        rest = side.replace("\0", "")
+        has_content = has_content or bool(rest)
+        if b"\0" not in side.encode("utf-8", errors="surrogateescape")[:8000]:
+            continue
+        has_nul = True
+        printable = sum(c.isprintable() or c in "\t\n\r\f" for c in rest)
+        if printable * 100 < TEXT_PRINTABLE_PERCENT * len(rest):
+            return True
+    return has_nul and not has_content
+
+
+def _file_headers(section: str) -> tuple[str, str]:
+    """The `---` and `+++` headers of a section: a change of the file type has two per path."""
+    lines = section.partition("\n@@")[0].split("\n")
     old = next((x[4:] for x in lines if x.startswith("--- ")), "")
     new = next((x[4:] for x in lines if x.startswith("+++ ")), "")
-    try:
-        path = _header_path(new, "b/") or _header_path(old, "a/")
-    except SoloError:  # a quoted path: leave the section as it is
+    return old, new
+
+
+def _binary_files(
+    cfg: Config,
+    base: str,
+    rules: Rules,
+    paths: tuple[str, ...] = (":/",),
+    env: dict[str, str] | None = None,
+) -> set[tuple[str, str]]:
+    """The headers of the sections of binary files.
+
+    Binary means all of: git says so (the `diff` attribute makes it text), the extension is not
+    one of a known language, and the whole old or new content is binary (`_is_binary_content`).
+    The content is not read from the patch of the caller, whose context decides what it holds.
+    """
+    candidates = {
+        p
+        for p in _numstat_binaries(cfg, base, paths, env)
+        if PurePosixPath(p).suffix.lower() not in rules
+    }
+    if not candidates:
+        return set()
+    out = set()
+    for section in _sections(_patch(cfg, base, WHOLE_FILE, paths, env)):
+        old, new = _file_headers(section)
+        try:
+            path = _header_path(new, "b/") or _header_path(old, "a/")
+        except SoloError:  # a quoted path: leave the section as it is
+            continue
+        if path not in candidates:
+            continue
+        hunks = section.partition("\n@@")[2].split("\n")[1:]
+        sides = [
+            "\n".join(x[1:] for x in hunks if x.startswith(signs))
+            for signs in (("-", " "), ("+", " "))
+        ]
+        if _is_binary_content(sides):
+            out.add((old, new))
+    return out
+
+
+def _binary_header(section: str, binaries: set[tuple[str, str]]) -> str | None:
+    """For a binary file, what replaces its section where its content is not wanted."""
+    head, found, _ = section.partition("\n@@")
+    headers = _file_headers(section)
+    if not found or headers not in binaries:
         return None
-    if path not in binaries or PurePosixPath(path).suffix.lower() in rules:
-        return None
-    hunks = body.split("\n")[1:]
-    for signs in (("-", " "), ("+", " ")):
-        side = "\n".join(x[1:] for x in hunks if x.startswith(signs))
-        if b"\0" in side.encode("utf-8", errors="surrogateescape")[:8000]:
-            break
-    else:
-        return None
-    kept = [x for x in lines if not x.startswith(("--- ", "+++ "))]
-    names = [x.split("\t")[0] for x in (old, new)]
+    kept = [x for x in head.split("\n") if not x.startswith(("--- ", "+++ "))]
+    names = [x.split("\t")[0] for x in headers]
     return "\n".join([*kept, f"Binary files {names[0]} and {names[1]} differ", ""])
 
 
@@ -658,11 +713,11 @@ def changed_line_count(cfg: Config) -> int:
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
     rules = build_rules(cfg.security_patterns)
-    binaries = _numstat_binaries(cfg, base)
+    binaries = _binary_files(cfg, base, rules)
     return sum(
         not _is_backlog_file(cfg, path)
         for section in _sections(_patch(cfg, base, 0))
-        if _binary_header(section, binaries, rules) is None
+        if _binary_header(section, binaries) is None
         for path, *_ in diff_lines(section)
     )
 
@@ -693,7 +748,7 @@ def change_diff(cfg: Config) -> str:
     Untracked files are part of it: they are marked as intent-to-add in a copy of the index, so
     that the real index stays as it is. Left out: ignored files, the state of the tools, untracked
     nested repositories, and the backlog (its items hold the decision and the rejected findings,
-    which the reviewer must not see).
+    which the reviewer must not see). A NUL in the content that is shown becomes `NUL_MARK`.
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
     index = cfg.root / solo_publish.git(
@@ -727,11 +782,13 @@ def change_diff(cfg: Config) -> str:
             if _is_attributes_file(p) and solo_branch._is_backlog_path(cfg, p)
         )
         patch = _patch(cfg, base, 3, paths, env)
-        binaries = _numstat_binaries(cfg, base, paths, env)
+        binaries = _binary_files(
+            cfg, base, build_rules(cfg.security_patterns), paths, env
+        )
         if paths_of_attributes:
             patch += _patch(cfg, base, 3, paths_of_attributes, env)
-    rules = build_rules(cfg.security_patterns)
-    out = "".join(_binary_header(x, binaries, rules) or x for x in _sections(patch))
+    out = "".join(_binary_header(x, binaries) or x for x in _sections(patch))
+    out = out.replace("\0", NUL_MARK)
     return out.encode("utf-8", errors="surrogateescape").decode(
         "utf-8", errors="replace"
     )
