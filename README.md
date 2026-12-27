@@ -80,11 +80,12 @@ file per item under `docs/backlog/`. Then:
 | `impl` | Implement a ready item on a branch and open a pull request (never merges). |
 | `triage` | File the rejected review findings that are valid. |
 | `verify` | Work through the unchecked `(manual)` criteria and record the results. |
-| `loop` | Implement and merge the ready items one after another without asking. |
+| `loop` | Implement and merge the ready items without asking. |
 
 There are also `full-review`, `design-review` and `wiki`. The skills that only edit the backlog leave their
 changes uncommitted; `deskil solo publish` carries them to the default branch.
 
+With `parallel` in `[loop]`, items marked `parallel = true` in separate modules are implemented at the same time.
 The loop implements and reviews each item in its own git worktree under `.solo/cache/loop/`, and brings
 your checkout up to date when it ends.
 

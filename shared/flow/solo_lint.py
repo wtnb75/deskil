@@ -126,6 +126,8 @@ def _lint_item(
         else:
             for msg in dependency_problems(item.id, deps, ids):
                 add(at("depends"), msg)
+    if "parallel" in item.meta and not isinstance(item.meta["parallel"], bool):
+        add(at("parallel"), "parallel must be true or false")
     if "modules" in item.meta:
         names = item.meta["modules"]
         if not isinstance(names, list) or not all(isinstance(m, str) for m in names):

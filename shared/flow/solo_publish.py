@@ -6,15 +6,18 @@ uncommitted work of the main working tree are never touched. `cfg.root` must be 
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 import solo_proc
+from atomic import file_lock
 from solo_config import CONFIG_PATH, Config, SoloError
 from solo_items import Item, parse_item
 
@@ -35,6 +38,28 @@ class Change:
     )
 
 
+REMOTE_LOCK_TIMEOUT = 600
+
+
+@contextlib.contextmanager
+def _remote_lock(cwd: Path, args: tuple[str, ...]) -> Iterator[None]:
+    """Fetches and pushes of all worktrees run one at a time.
+
+    They share the remote-tracking refs and `.git/config`, so git fails on its lock files when
+    two of them run together.
+    """
+    common = None
+    if args[:1] in (("fetch",), ("push",)):
+        res = solo_proc.run_git(cwd, "rev-parse", "--git-common-dir")
+        out = res.stdout.decode().strip()
+        common = cwd / out if res.returncode == 0 and out else None
+    if common is None:
+        yield
+        return
+    with file_lock(common / "solo" / "git-remote.lock", REMOTE_LOCK_TIMEOUT):
+        yield
+
+
 def git(
     cwd: Path,
     *args: str,
@@ -43,7 +68,13 @@ def git(
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run git. A failure becomes a SoloError carrying the first line of stderr."""
-    res = solo_proc.run_git(cwd, *args, input=input, env=env)
+    try:
+        with _remote_lock(cwd, args):
+            res = solo_proc.run_git(cwd, *args, input=input, env=env)
+    except OSError as exc:  # the lock: taken for too long, or it cannot be taken
+        if check:
+            raise SoloError(str(exc)) from exc
+        return subprocess.CompletedProcess(list(args), 1, b"", str(exc).encode())
     if check and res.returncode != 0:
         first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
         raise SoloError(

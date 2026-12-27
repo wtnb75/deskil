@@ -6,6 +6,7 @@ removed when it ends), by default in `<git common dir>/solo/loop/<id>.json`.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import math
@@ -14,15 +15,15 @@ import re
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import solo_branch
 import solo_items
 import solo_proc
 import solo_publish
-from atomic import write_atomic
+from atomic import file_lock, write_atomic
 from solo_config import (
     CONFIG_PATH,
     Config,
@@ -122,6 +123,26 @@ def load_run(cfg: Config, run_id: str | None) -> LoopRun:
         return LoopRun(**data)
     except (OSError, ValueError, TypeError) as exc:
         raise SoloError(f"corrupt loop record: {path} ({exc})") from exc
+
+
+RECORD_LOCK_TIMEOUT = 120
+
+
+@contextlib.contextmanager
+def record_lock(cfg: Config, run_id: str) -> Iterator[None]:
+    """Only one process at a time reads, changes and writes the record of a run."""
+    with file_lock(_runs_dir(cfg) / f"{run_id}.lock", RECORD_LOCK_TIMEOUT):
+        yield
+
+
+@contextlib.contextmanager
+def updating(cfg: Config, run_id: str | None) -> Iterator[LoopRun]:
+    """The record as it is now, saved after the block: hold it only for the change itself."""
+    run_id = load_run(cfg, run_id).id
+    with record_lock(cfg, run_id):
+        run = load_run(cfg, run_id)
+        yield run
+        save_run(cfg, run)
 
 
 def effective_config(cfg: Config, run: LoopRun) -> Config:
@@ -431,6 +452,11 @@ def report(cfg: Config, run: LoopRun) -> str:
     if run.merge_mode == "handoff" or run.handed_over:
         lines.append("handed over (pull requests left open for a person to merge):")
         lines += [f"  {h['id']}: {h['url']}" for h in run.handed_over] or ["  none"]
+    recorded = {*run.merged, *(h["id"] for h in run.handed_over)}
+    recorded |= {f["id"] for f in run.failed}
+    lost = [i for i in run.tried if i not in recorded]
+    if lost:
+        lines.append("no result recorded (or still running): " + ", ".join(lost))
     if run.failed:
         lines.append("failed:")
         lines += [
@@ -728,15 +754,28 @@ def next_item(
     warn: Callable[[str], object] = lambda m: sys.stderr.write(m + "\n"),
     module: str | None = None,
 ) -> tuple[str | None, str]:
-    """`(ID, "")` for the next item, or `(None, "<code>: <message>")` when the loop must stop.
+    """A wave of one item: `(ID, "")`, or `(None, "<code>: <message>")`."""
+    ids, message = next_wave(cfg, run, now, warn, module, limit=1)
+    return (ids[0] if ids else None), message
+
+
+def next_wave(
+    cfg: Config,
+    run: LoopRun,
+    now: float,
+    warn: Callable[[str], object] = lambda m: sys.stderr.write(m + "\n"),
+    module: str | None = None,
+    limit: int | None = None,
+) -> tuple[list[str], str]:
+    """`(IDs, "")` for the items to work on together, or `([], "<code>: <message>")` to stop.
 
     A stop is written to the run record. Anything uncertain (gh or git fails) stops the loop.
     """
 
-    def stop(code: str, message: str) -> tuple[None, str]:
+    def stop(code: str, message: str) -> tuple[list[str], str]:
         run.stop = f"{code}: {message}"
         save_run(cfg, run)
-        return None, run.stop
+        return [], run.stop
 
     loop = effective_config(cfg, run).loop
     if run.consecutive_failures >= int(loop["max_consecutive_failures"]):
@@ -800,13 +839,66 @@ def next_item(
         and solo_items.in_module(i, module)
         and solo_items.in_category(i, run.category)
     ]
+    if int(loop["parallel"]) > 1:
+        # nested paths count as overlapping an open pull request, the first item included
+        candidates = [i for i in candidates if not _overlaps(cfg, i.modules, avoided)]
     if not candidates:
         return stop("no-ready", "no ready item can be implemented now")
     candidates.sort(key=lambda i: (i.priority or "~", int(i.id.rsplit("-", 1)[1])))
-    chosen = candidates[0].id
-    run.tried.append(chosen)
+    size = min(
+        int(loop["parallel"]),
+        int(loop["max_open_prs"]) - len(prs),
+        int(loop["max_items"]) - run.processed,
+        *([] if limit is None else [limit]),
+    )
+    chosen = _wave(cfg, candidates, avoided, size)
+    run.tried += chosen
     save_run(cfg, run)
     return chosen, ""
+
+
+def _runs_beside(cfg: Config, item: solo_items.Item) -> bool:
+    """Marked `parallel` and inside declared modules; any other item is worked on alone."""
+    return (
+        item.parallel
+        and bool(item.modules)
+        and all(m in cfg.modules for m in item.modules)
+    )
+
+
+def _overlaps(cfg: Config, names: list[str], used: set[str]) -> bool:
+    """Whether a module of `names` is in `used`, or holds or is held by the path of one."""
+
+    def parts(name: str) -> tuple[str, ...]:
+        return PurePosixPath(cfg.modules[name].path).parts  # "." is (): it holds all
+
+    for a in names:
+        for b in used:
+            if a == b:
+                return True
+            if a in cfg.modules and b in cfg.modules:
+                x, y = parts(a), parts(b)
+                if x[: len(y)] == y[: len(x)]:
+                    return True
+    return False
+
+
+def _wave(
+    cfg: Config, candidates: list[solo_items.Item], avoided: set[str], size: int
+) -> list[str]:
+    """The first candidate (by priority), plus later ones that can run beside it."""
+    head = candidates[0]
+    chosen = [head.id]
+    if not _runs_beside(cfg, head):
+        return chosen
+    used = avoided | set(head.modules)
+    for item in candidates[1:]:
+        if len(chosen) >= size:
+            break
+        if _runs_beside(cfg, item) and not _overlaps(cfg, item.modules, used):
+            chosen.append(item.id)
+            used |= set(item.modules)
+    return chosen
 
 
 # --- loop fail ---
@@ -940,9 +1032,8 @@ def add_note(
     cleaned = clean_reason(text)
     if not cleaned:
         raise SoloError("the note is empty")
-    run = load_run(cfg, run_id)
-    run.notes.append({"id": item_id, "kind": kind, "text": cleaned})
-    save_run(cfg, run)
+    with updating(cfg, run_id) as run:
+        run.notes.append({"id": item_id, "kind": kind, "text": cleaned})
 
 
 def _notes_lines(run: LoopRun) -> list[str]:
@@ -987,12 +1078,12 @@ def fail_item(
     default = solo_publish.default_branch(cfg.root)
     solo_publish.git(cfg.root, "fetch", "origin", check=False)
     url, notes = _park_pr(cfg, item_id, reason, default)
-    if item_id not in run.tried:
-        run.tried.append(item_id)
-    run.failed.append({"id": item_id, "reason": reason, "pr": url or ""})
-    run.consecutive_failures += 1
-    run.processed += 1
-    save_run(cfg, run)
+    with updating(cfg, run.id) as fresh:
+        if item_id not in fresh.tried:
+            fresh.tried.append(item_id)
+        fresh.failed.append({"id": item_id, "reason": reason, "pr": url or ""})
+        fresh.consecutive_failures += 1
+        fresh.processed += 1
     out = [f"failed: {item_id}: {reason}"]
     if url:
         out.append(f"draft pull request: {url}")

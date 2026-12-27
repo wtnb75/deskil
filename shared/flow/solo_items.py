@@ -63,6 +63,11 @@ class Item:
         return value if isinstance(value, str) else None
 
     @property
+    def parallel(self) -> bool:
+        """Whether the item may be implemented beside others (`parallel = true`)."""
+        return self.meta.get("parallel") is True
+
+    @property
     def modules(self) -> list[str]:
         """The `modules` of the item (names of `[modules.<name>]`); [] when it has none."""
         value = self.meta.get("modules")
@@ -229,6 +234,7 @@ SETTABLE_KEYS = (
     "created",
     "closed",
     "category",
+    "parallel",
 )
 STATUS_VALUES = ("todo", "ready", "done", "dropped")
 PRIORITY_VALUES = ("P1", "P2", "P3")
@@ -248,6 +254,10 @@ def _render(key: str, value: str) -> str:
             return datetime.date.fromisoformat(value).isoformat()
         except ValueError:
             raise SoloError(f"{key} must be a date (YYYY-MM-DD): {value}") from None
+    if key == "parallel":
+        if value not in ("true", "false"):
+            raise SoloError(f"parallel must be true or false: {value}")
+        return value
     if key == "depends":
         ids = [v.strip() for v in value.split(",") if v.strip()]
         return "[" + ", ".join(_toml_string(v) for v in ids) + "]"

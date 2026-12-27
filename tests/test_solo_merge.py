@@ -1072,3 +1072,19 @@ def test_protected_paths_come_from_the_config_of_origin(tmp_path, fake_gh, clock
     with pytest.raises(sm.MergeRefused, match="protected path"):
         run_merge(sc.load_config(repo.work), clock)
     assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_local_checks_see_a_default_branch_that_moved_on(
+    tmp_path, fake_gh, clock, moved
+):
+    repo, cfg = setup(
+        tmp_path, fake_gh, config='[commands]\ntest = "test -f new.txt"\n'
+    )
+    if not moved:  # the branch alone does not hold the file
+        with pytest.raises(sm.MergeRefused, match="test failed"):
+            run_merge(cfg, clock)
+        return
+    git(repo.work, "switch", "-q", "main")
+    push_to_main(repo, {"new.txt": "x\n"})
+    assert run_merge(cfg, clock) == PR_URL

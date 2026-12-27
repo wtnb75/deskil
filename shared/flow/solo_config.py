@@ -15,6 +15,7 @@ COMMAND_NAMES = ("build", "test", "lint")
 LOOP_DEFAULTS: dict[str, object] = {
     "max_items": 10,
     "max_open_prs": 3,
+    "parallel": 1,
     "max_consecutive_failures": 3,
     "min_remaining_5h": 20,
     "min_remaining_weekly": 20,
@@ -44,6 +45,7 @@ LOOP_DEFAULTS: dict[str, object] = {
 LOOP_INT_RANGES: dict[str, tuple[int, int]] = {
     "max_items": (1, 100),
     "max_open_prs": (1, 100),
+    "parallel": (1, 100),
     "max_consecutive_failures": (1, 100),
     "min_remaining_5h": (0, 100),
     "min_remaining_weekly": (0, 100),
@@ -107,6 +109,7 @@ SCHEMA_DESCRIPTIONS = {
     "loop": "Limits and behaviour of the unattended loop and of `merge`.",
     "loop.max_items": "Items one run of the loop implements at most.",
     "loop.max_open_prs": "Stop when this many implementation pull requests are open.",
+    "loop.parallel": "The most items implemented at the same time (items marked parallel, with disjoint modules).",
     "loop.max_consecutive_failures": "Stop after this many failures in a row.",
     "loop.min_remaining_5h": "Stop below this remaining share (%) of the 5 hour limit.",
     "loop.min_remaining_weekly": "Stop below this remaining share (%) of the weekly limit.",
