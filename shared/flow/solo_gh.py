@@ -39,7 +39,8 @@ def open_impl_prs(cfg: Config) -> list[dict]:
 
     Each entry gets an `item` key with the item id. `solo/backlog-*` pull requests are not
     implementations and are left out. So are pull requests from forks: solo pushes its branches
-    to origin, and anyone can name a fork's branch like one of them.
+    to origin, and anyone can name a fork's branch like one of them. Pull requests to any base
+    branch are listed (the work on their branch is taken); `merge` looks at the base itself.
     """
     pattern = re.compile(rf"^solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?$")
     found = []
@@ -50,7 +51,7 @@ def open_impl_prs(cfg: Config) -> list[dict]:
         "--state",
         "open",
         "--json",
-        "number,headRefName,headRefOid,isCrossRepository,isDraft,url,title",
+        "number,headRefName,baseRefName,headRefOid,isCrossRepository,isDraft,url,title",
         "--limit",
         "200",
     ):

@@ -61,6 +61,7 @@ def pr_entry(repo, **changes):
         "headRefName": "solo/B-012",
         "headRefOid": sha,
         "isCrossRepository": False,
+        "baseRefName": "main",
         "isDraft": False,
         "url": PR_URL,
         **changes,
@@ -654,6 +655,77 @@ def test_refuses_a_pr_whose_head_is_not_the_checked_commit(
     after = sl.load_run(cfg, run.id)
     assert after.handed_over == [] and after.processed == 0
     assert after.refusals["B-012"].count("refused: ") == 1
+
+
+@pytest.mark.parametrize("check_only", [False, True])
+@pytest.mark.parametrize("base", ["release", None], ids=["other branch", "no base"])
+def test_refuses_a_pr_that_does_not_target_the_default_branch(
+    tmp_path, fake_gh, clock, check_only, base
+):
+    repo, cfg = setup(tmp_path, fake_gh)
+    list_prs(fake_gh, pr_entry(repo, baseRefName=base))
+    run = start_loop_run(cfg)
+    with pytest.raises(sm.MergeRefused) as refused:
+        sm.merge(
+            cfg,
+            "B-012",
+            run.id,
+            sleep=clock.sleep,
+            now=clock.now,
+            check_only=check_only,
+        )
+    assert "default branch (main)" in str(refused.value)
+    assert f"#7 targets {base or 'an unknown branch'}" in str(refused.value)
+    assert merge_calls(fake_gh) == []
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [] and after.processed == 0
+
+
+@pytest.mark.parametrize("check_only", [False, True])
+@pytest.mark.parametrize("later", ["retargeted", "gone", "unreadable"], ids=lambda v: v)
+def test_refuses_a_pr_whose_base_cannot_be_confirmed_after_the_checks(
+    tmp_path, fake_gh, clock, check_only, later
+):
+    repo, cfg = setup(tmp_path, fake_gh)
+    run = start_loop_run(cfg)
+    list_prs(fake_gh, pr_entry(repo))  # the answer when the pull request is picked
+    if later == "unreadable":
+        fake_gh.on("pr list", rc=1, stderr="HTTP 502")
+    else:
+        entries = [pr_entry(repo, baseRefName="release")]
+        fake_gh.on("pr list", stdout=json.dumps([] if later == "gone" else entries))
+    reason = "HTTP 502" if later == "unreadable" else "while it was checked"
+    with pytest.raises(sm.MergeRefused, match=reason):
+        sm.merge(
+            cfg,
+            "B-012",
+            run.id,
+            sleep=clock.sleep,
+            now=clock.now,
+            check_only=check_only,
+        )
+    assert merge_calls(fake_gh) == []
+    after = sl.load_run(cfg, run.id)
+    assert after.handed_over == [] and after.processed == 0
+
+
+def test_a_newer_pr_to_another_branch_is_not_taken_for_the_item(
+    tmp_path, fake_gh, clock
+):
+    repo, cfg = setup(tmp_path, fake_gh)
+    other = pr_entry(repo, number=9, baseRefName="release", url="other")
+    list_prs(fake_gh, pr_entry(repo), other)
+    assert run_merge(cfg, clock) == PR_URL
+    assert merge_calls(fake_gh)[0][2] == "7"
+
+
+def test_the_pr_list_asks_for_the_base_and_keeps_every_base(tmp_path, fake_gh):
+    # `list` and `impl` must still see a pull request to another branch.
+    repo, cfg = setup(tmp_path, fake_gh)
+    list_prs(fake_gh, pr_entry(repo, baseRefName="release"))
+    assert [p["number"] for p in sl.open_impl_prs(cfg)] == [7]
+    listed = next(c for c in fake_gh.calls() if c[:2] == ["pr", "list"])
+    assert "baseRefName" in listed[listed.index("--json") + 1].split(",")
 
 
 # --- the pull request cannot choose its own CI ---
