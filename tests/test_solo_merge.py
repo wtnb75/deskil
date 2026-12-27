@@ -1224,6 +1224,19 @@ def test_refuses_a_pr_that_changes_a_protected_path(tmp_path, fake_gh, clock, pa
     assert no_leftover_worktrees(repo)
 
 
+@pytest.mark.parametrize("entry", ["./Taskfile.yml", "././Taskfile.yml"])
+def test_a_leading_dot_slash_in_protected_paths_is_ignored(
+    tmp_path, fake_gh, clock, entry
+):
+    config = f'[security]\nprotected_paths = ["{entry}"]\n'
+    _repo, cfg = setup(
+        tmp_path, fake_gh, config=config, pr_files={"Taskfile.yml": "x\n"}
+    )
+    with pytest.raises(sm.MergeRefused, match="protected path.*Taskfile.yml"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+
+
 @pytest.mark.parametrize("path", ["taskfile.yml", "CI/run.sh"])
 def test_protected_paths_ignore_case(tmp_path, fake_gh, clock, path):
     repo, cfg = setup(tmp_path, fake_gh, config=PROTECTED)

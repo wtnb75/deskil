@@ -639,6 +639,13 @@ def config_problems(root: Path) -> list[str]:
     return problems or _problems(raw)
 
 
+def _strip_dot_slash(path: str) -> str:
+    """`path` without its leading `./`; git names no path with it, so it would protect nothing."""
+    while path.startswith("./") and path != "./":
+        path = path[2:]
+    return path
+
+
 def load_config(root: Path) -> Config:
     return _build(root, *_read(root))
 
@@ -670,7 +677,10 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         loop=loop,
         wiki_remote=raw.get("wiki", {}).get("remote", ""),
         sensitive_paths=list(raw.get("security", {}).get("sensitive_paths", [])),
-        protected_paths=list(raw.get("security", {}).get("protected_paths", [])),
+        protected_paths=[
+            _strip_dot_slash(p)
+            for p in raw.get("security", {}).get("protected_paths", [])
+        ],
         security_patterns=dict(raw.get("security", {}).get("patterns", {})),
         skills=dict(raw.get("skills", {})),
         modules=_build_modules(raw.get("modules", {})),

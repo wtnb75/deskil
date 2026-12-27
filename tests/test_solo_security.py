@@ -509,6 +509,14 @@ def test_an_unrelated_link_is_not_signal_1(repo, path, mode):
     assert signals(repo).paths == []
 
 
+def test_a_leading_dot_slash_in_protected_paths_guards_the_parents(repo):
+    set_config(repo, '[security]\nprotected_paths = ["./ci/scripts/"]\n')
+    repo.cfg = sc.load_config(repo.work)
+    commit_all(repo)
+    add_link(repo, "ci", "120000")
+    assert signals(repo).paths == ["ci"]
+
+
 def test_an_edit_below_a_guarded_path_is_not_signal_1_by_itself(repo):
     write(repo, ".github/workflows/x.yml", "on: push\n")
     write(repo, "ci/scripts/x.cfg", "a\n")
