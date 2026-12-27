@@ -167,9 +167,34 @@ def _check_no_copy_in_commits(cfg: Config) -> None:
     Only a commit made by hand can: a later commit that deletes the file does not take it out
     of the history that a push sends.
     """
-    copied = set(included_paths(cfg.root))
+    found = _copies_in_commits(cfg, set(included_paths(cfg.root)), "HEAD")
+    if found:
+        raise SoloError(
+            f"a commit of the branch holds a file copied by {INCLUDE_FILE}: "
+            f"{', '.join(found)} (`solo commit` without `--follow-up` squashes "
+            "it away; a commit that was already pushed stays on origin)"
+        )
+
+
+def check_no_copy_in_branch(cfg: Config, branch: str) -> None:
+    """Refuse when a commit of `branch` that is not on the default branch touches a file
+    that this checkout would copy into a worktree.
+
+    For a caller outside the worktree of the branch: the record of the copies may be gone,
+    so the list is computed again. A file that the checkout no longer has is not noticed.
+    """
+    found = _copies_in_commits(cfg, set(_included_files(cfg)), f"refs/heads/{branch}")
+    if found:
+        raise SoloError(
+            f"a commit of the branch holds a file copied by {INCLUDE_FILE}: "
+            f"{', '.join(found)}"
+        )
+
+
+def _copies_in_commits(cfg: Config, copied: set[str], tip: str) -> list[str]:
+    """The paths of `copied` that a commit of `tip`, not on the default branch, touches."""
     if not copied:
-        return
+        return []
     default = solo_publish.default_branch(cfg.root)
     out = solo_publish.git(
         cfg.root,
@@ -180,15 +205,9 @@ def _check_no_copy_in_commits(cfg: Config) -> None:
         "--name-only",
         "-z",
         "--format=",
-        f"origin/{default}..HEAD",
+        f"origin/{default}..{tip}",
     ).stdout
-    found = copied & {os.fsdecode(p).lstrip("\n") for p in out.split(b"\0")}
-    if found:
-        raise SoloError(
-            f"a commit of the branch holds a file copied by {INCLUDE_FILE}: "
-            f"{', '.join(sorted(found))} (`solo commit` without `--follow-up` squashes "
-            "it away; a commit that was already pushed stays on origin)"
-        )
+    return sorted(copied & {os.fsdecode(p).lstrip("\n") for p in out.split(b"\0")})
 
 
 # --- working tree state ---

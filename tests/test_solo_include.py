@@ -249,6 +249,76 @@ def test_follow_up_and_push_refuse_a_commit_that_holds_a_copy(
     assert solo.main(["-C", str(wt), "push"]) == 0
 
 
+# --- the push of `loop fail` ---
+
+
+def park(repo, fake_gh, run: str) -> str:
+    fake_gh.on("pr list", stdout="[]")
+    fake_gh.on("pr create", stdout=PR_URL + "\n")
+    cfg = sc.load_config(repo.work)
+    return sl.fail_item(cfg, "B-001", "tests did not pass", run, NOW)
+
+
+def assert_not_parked(repo, fake_gh, run: str, out: str) -> None:
+    assert git(repo.work, "ls-remote", "origin", "refs/heads/solo/B-001") == ""
+    assert not any(c[:2] == ["pr", "create"] for c in fake_gh.calls())
+    record = sl.load_run(sc.load_config(repo.work), run)
+    assert record.tried == ["B-001"] and record.failed[0]["pr"] == ""
+    assert (record.consecutive_failures, record.processed) == (1, 1)
+    assert "failed: B-001: tests did not pass" in out
+    assert "did not push solo/B-001" in out and "TOKEN-VALUE" not in out
+
+
+@pytest.mark.parametrize("worktree_removed", [False, True])
+@pytest.mark.parametrize("deleted_again", [False, True])
+def test_fail_does_not_push_a_commit_that_holds_a_copy(
+    repo,
+    fake_gh,
+    deleted_again,
+    worktree_removed,
+):
+    run, wt = on_branch(repo)
+    git(wt, "add", "-f", ".env")
+    git(wt, "commit", "-qm", "by hand")
+    if deleted_again:
+        git(wt, "rm", "-q", "--cached", ".env")
+        git(wt, "commit", "-qm", "remove it")
+    if worktree_removed:
+        # the record of the copies goes with it: the list is computed again
+        git(repo.work, "worktree", "remove", "--force", str(wt))
+    out = park(repo, fake_gh, run)
+    assert_not_parked(repo, fake_gh, run, out)
+    assert ".env" in out
+
+
+def test_fail_pushes_a_branch_that_leaves_the_copies_alone(repo, fake_gh):
+    run, wt = on_branch(repo)
+    write(wt, "src/x.py", "x = 2\n")
+    assert commit(wt) == 0
+    out = park(repo, fake_gh, run)
+    assert git(repo.work, "ls-remote", "origin", "refs/heads/solo/B-001")
+    create = next(c for c in fake_gh.calls() if c[:2] == ["pr", "create"])
+    assert "--draft" in create
+    assert f"draft pull request: {PR_URL}" in out
+
+
+def test_fail_does_not_push_when_the_copies_cannot_be_listed(
+    repo,
+    fake_gh,
+    monkeypatch,
+):
+    run, wt = on_branch(repo)
+    write(wt, "src/x.py", "x = 2\n")
+    assert commit(wt) == 0
+
+    def broken(_cfg):
+        raise sc.SoloError("git ls-files failed")
+
+    monkeypatch.setattr(solo_branch, "_included_files", broken)
+    out = park(repo, fake_gh, run)
+    assert_not_parked(repo, fake_gh, run, out)
+
+
 # --- a failed copy ---
 
 
