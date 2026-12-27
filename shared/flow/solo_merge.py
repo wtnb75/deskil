@@ -66,6 +66,7 @@ def _first_line(res: subprocess.CompletedProcess[str]) -> str:
 def _find_pr(cfg: Config, item_id: str) -> dict:
     try:
         prs = solo_loop.open_impl_prs(cfg)
+        default = solo_publish.default_branch(cfg.root)
     except SoloError as exc:
         raise MergeRefused(str(exc)) from exc
     mine = [p for p in prs if p["item"] == item_id and not p.get("isDraft")]
@@ -73,7 +74,18 @@ def _find_pr(cfg: Config, item_id: str) -> dict:
         raise MergeRefused(
             f"no open pull request for {item_id} (drafts are not merged)"
         )
-    return max(mine, key=lambda p: int(p["number"]))
+    # The checks compare against the default branch: a merge into another one was not checked.
+    usable = [p for p in mine if p.get("baseRefName") == default]
+    if not usable:
+        others = ", ".join(
+            f"#{p['number']} targets {p.get('baseRefName') or 'an unknown branch'}"
+            for p in mine
+        )
+        raise MergeRefused(
+            f"no open pull request for {item_id} targets the default branch "
+            f"({default}): {others}"
+        )
+    return max(usable, key=lambda p: int(p["number"]))
 
 
 def _default_modules(cfg: Config, item_id: str) -> list[str]:
