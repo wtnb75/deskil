@@ -457,6 +457,10 @@ def cmd_set(args: argparse.Namespace) -> int:
         print(f"{it.id}: {args.key} set")
         return 0
     if args.key == "modules":
+        if args.value.strip().startswith("["):
+            raise SoloError(
+                "modules takes comma separated names, not an array: use `a,b`"
+            )
         names = list(
             dict.fromkeys(v.strip() for v in args.value.split(",") if v.strip())
         )
@@ -466,8 +470,11 @@ def cmd_set(args: argparse.Namespace) -> int:
             raise SoloError(
                 f"unknown module: {', '.join(unknown)} (declared: {declared})"
             )
+        if not names and "modules" not in it.meta_lines:
+            print(f"{it.id}: no modules to remove")
+            return 0
         _write(it.path, solo_items.set_modules(it, names))
-        print(f"{it.id}: {args.key} set")
+        print(f"{it.id}: modules {'set' if names else 'removed'}")
         return 0
     if args.key == "category" and args.value == "":
         # An empty value removes the category: the item is uncategorized again.

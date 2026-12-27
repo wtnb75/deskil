@@ -107,7 +107,7 @@ closed = 2026-12-10
 
 - front matter のキーは英語で、**1 キー 1 行**（配列もインライン）。CLI が行単位で安全に書き換えられるようにするためで、`lint` で検査する。
 - `status`: `todo` / `ready` / `done` / `dropped`。`priority`: `P1` / `P2` / `P3`（`todo` / `ready` では必須）。`closed` は `done` / `dropped` のときだけ。
-- `category`（任意、1 つ）は `[categories] names` の名前（表がなければ既定の一覧）、`modules`（任意、配列）は `[modules.<name>]` で宣言した名前だけを書ける。詳しくは `README.md` の「Solo development」の Categories と `[modules]` の説明を参照する。`modules` は `deskil solo set <ID> modules <名前,...>`（空の値で消す）で設定する。idea は対象が明らかな項目に付け、refine は `ready` にするときに調べた変更先で付け直す。
+- `category`（任意、1 つ）は `[categories] names` の名前（表がなければ既定の一覧）、`modules`（任意、配列）は `[modules.<name>]` で宣言した名前だけを書ける。詳しくは `README.md` の「Solo development」の Categories と `[modules]` の説明を参照する。`modules` は `deskil solo set <ID> modules <名前,...>`（空の値で消す）で設定する。idea は対象が明らかな項目に付け、refine は `ready` にするときに調べた変更先で付け直す。どのモジュールにも入らないファイル（ルートや共有ファイル）も変える項目には、どちらも付けない（付けるとトップレベルの test / lint が走らなくなることがある。項目のファイル、`rejected/<ID>.md`、計画は数えない）。
 - `parallel`（任意、`true` / `false`）は、loop がほかの項目と並列に実装してよいという印（「loop」の節）。
 - 本文は自由な markdown で、言語は設定の `docs.language` に従う。
 - 例外として、受け入れ条件の見出しだけは **`## Acceptance` に固定**する（CLI が言語に依存せず読むため。**私の判断**）。`ready` には 1 件以上のチェック項目が必須。実機でしか確認できない条件は `(manual)` を付ける。

@@ -45,7 +45,9 @@ with `status = "todo"`, `priority = "P2"`, `created` today and a body template; 
 the background (why it matters, or why it is not done now), what to do, and what is still undecided.
 When `.solo/config.toml` declares `[modules.<name>]` and it is clear which modules the item changes, run
 `deskil solo set <ID> modules <name>,<name>` (every one of them). When you are not sure, do not set it: refine sets it
-after looking at the code."""
+after looking at the code. Also leave it off when the item changes a file outside every module (a root or shared file; the
+item's own file does not count): test and lint of an item with modules can leave out the top-level ones of the config.
+`unknown key: modules` means the installed deskil is old: tell the user to run `uv tool upgrade deskil`."""
 goto = "lint"
 
 [states.lint]

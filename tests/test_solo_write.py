@@ -275,10 +275,19 @@ def test_cli_set_modules_rejects_an_undeclared_name(modules_project, capsys, val
     assert "unknown module: c (declared: a, b)" in capsys.readouterr().err
 
 
-def test_cli_set_empty_modules_removes_the_key(modules_project):
+def test_cli_set_empty_modules_removes_the_key(modules_project, capsys):
     before = modules_project.read_bytes()
     assert solo.main(["set", "B-001", "modules", ""]) == 0
     assert modules_project.read_bytes() == before
+    assert "B-001: no modules to remove" in capsys.readouterr().out
     assert solo.main(["set", "B-001", "modules", "a"]) == 0
     assert solo.main(["set", "B-001", "modules", ""]) == 0
     assert modules_project.read_bytes() == before
+    assert "B-001: modules removed" in capsys.readouterr().out
+
+
+def test_cli_set_modules_rejects_an_array(modules_project, capsys):
+    before = modules_project.read_bytes()
+    assert solo.main(["set", "B-001", "modules", '["a"]']) == 1
+    assert modules_project.read_bytes() == before
+    assert "comma separated names, not an array" in capsys.readouterr().err

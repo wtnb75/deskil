@@ -2136,11 +2136,36 @@ def test_refine_sets_modules_before_judging_parallel():
 
 
 @REFINE
+def test_refine_leaves_modules_off_an_item_that_reaches_outside_them():
+    prompt = prompt_of("refine", "write_ready")
+    assert "Only if every file it changes is inside the `path` of a module" in (
+        " ".join(prompt.split())
+    )
+    assert "outside every module" in prompt and "top-level ones" in prompt
+    # The exemption applies to the modules decision too.
+    assert prompt.index("do not count") < prompt.index("modules <name>,<name>")
+    assert "uv tool upgrade deskil" in prompt
+
+
+def test_idea_leaves_modules_off_an_item_that_reaches_outside_them():
+    prompt = prompt_of("idea", "write")
+    assert "changes a file outside every module" in " ".join(prompt.split())
+    assert "top-level ones" in prompt
+    assert "uv tool upgrade deskil" in prompt
+
+
+@REFINE
+def test_refine_takes_the_first_item_only_without_one_per_module():
+    prompt = prompt_of("refine", "pick")
+    assert "did not ask for one per module and named no item" in prompt
+
+
+@REFINE
 @pytest.mark.parametrize(
     "rule",
     [
         "one item per module",
-        "deskil solo list --origin --status todo --unblocked --module <name>",
+        "deskil solo list --origin --status todo --unblocked --module <name> --quiet",
         "priority order",
         "all of its modules are filled",
         "at least one of its modules is not filled yet",
