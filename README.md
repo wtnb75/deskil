@@ -93,8 +93,9 @@ checkout is left as it is.
 
 If your checkout has a `.worktreeinclude` file (`.gitignore` syntax), the files that it lists and that git ignores
 (such as `.env`) are copied into the item worktrees and into the worktree where `merge` checks a pull request.
-They are left out of the commits. Note that the code of the pull request runs in the check worktree and can read
-the copied files, so list only what you are willing to give it.
+`solo commit` leaves them out, and `solo push` refuses a branch whose commits hold one. Note that the code of
+the pull request runs in the check worktree and can read the copied files, so list only what you are willing to
+give it. When files were copied, the output of a failing check is not part of the refusal reason.
 
 The loop merges pull requests in your repository, so set branch protection on the default branch first. See
 [Usage-Solo](https://github.com/wtnb75/deskil/wiki/Usage-Solo),

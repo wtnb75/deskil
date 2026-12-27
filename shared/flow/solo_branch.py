@@ -50,6 +50,7 @@ def push_current_branch(cfg: Config) -> str:
         raise SoloError(
             f"{branch} is not an item branch (solo/{cfg.id_prefix}-NNN or solo/{cfg.id_prefix}-NNN-N)"
         )
+    _check_no_copy_in_commits(cfg)
     ref = f"refs/heads/{branch}"
     solo_publish.git(cfg.root, "push", "--set-upstream", "origin", f"{ref}:{ref}")
     return branch
@@ -121,7 +122,7 @@ def copy_included(cfg: Config, wt: Path) -> None:
 
     What the worktree already has is never overwritten, and nothing is written through a
     symlink of the worktree. The list is recorded first, so that these files stay out of
-    every commit of `wt`, whatever its `.gitignore` says later.
+    the commits that solo makes in `wt`, whatever its `.gitignore` says later.
     """
     try:
         wanted = [
@@ -158,6 +159,36 @@ def _unstage_included(cfg: Config) -> None:
         "--pathspec-file-nul",
         input=b"".join(os.fsencode(p) + b"\0" for p in copied),
     )
+
+
+def _check_no_copy_in_commits(cfg: Config) -> None:
+    """Refuse when a commit that is not on the default branch touches a copied file.
+
+    Only a commit made by hand can: a later commit that deletes the file does not take it out
+    of the history that a push sends.
+    """
+    copied = set(included_paths(cfg.root))
+    if not copied:
+        return
+    default = solo_publish.default_branch(cfg.root)
+    out = solo_publish.git(
+        cfg.root,
+        "log",
+        "-c",  # a merge commit too
+        "--no-show-signature",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        "--format=",
+        f"origin/{default}..HEAD",
+    ).stdout
+    found = copied & {os.fsdecode(p).lstrip("\n") for p in out.split(b"\0")}
+    if found:
+        raise SoloError(
+            f"a commit of the branch holds a file copied by {INCLUDE_FILE}: "
+            f"{', '.join(sorted(found))} (`solo commit` without `--follow-up` squashes "
+            "it away; a commit that was already pushed stays on origin)"
+        )
 
 
 # --- working tree state ---
@@ -500,6 +531,8 @@ def squash_commit(cfg: Config, message_file: Path, follow_up: bool = False) -> s
         .stdout.decode()
         .strip()
     )
+    if follow_up:
+        _check_no_copy_in_commits(cfg)  # the existing commits are kept
     _stage_all(cfg)
     tree = solo_publish.git(cfg.root, "write-tree").stdout.decode().strip()
     base_tree = (

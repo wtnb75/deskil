@@ -10,6 +10,7 @@ that neither `.gitattributes` nor the git settings of the user change what they 
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import shutil
 import tempfile
@@ -747,8 +748,9 @@ def change_diff(cfg: Config) -> str:
 
     Untracked files are part of it: they are marked as intent-to-add in a copy of the index, so
     that the real index stays as it is. Left out: ignored files, the state of the tools, untracked
-    nested repositories, and the backlog (its items hold the decision and the rejected findings,
-    which the reviewer must not see). A NUL in the content that is shown becomes `NUL_MARK`.
+    nested repositories, the files of `.worktreeinclude` (even when staged or committed), and the
+    backlog (its items hold the decision and the rejected findings, which the reviewer must not
+    see). A NUL in the content that is shown becomes `NUL_MARK`.
     """
     base = f"origin/{solo_publish.default_branch(cfg.root)}"
     index = cfg.root / solo_publish.git(
@@ -773,6 +775,18 @@ def change_diff(cfg: Config) -> str:
                 "--",
                 *untracked[i : i + 200],
                 env={**env, "GIT_LITERAL_PATHSPECS": "1"},
+            )
+        # a copy that was staged or committed by hand: in neither the index nor base, no diff
+        copied = solo_branch.included_paths(cfg.root)
+        if copied:
+            solo_publish.git(
+                cfg.root,
+                "update-index",
+                "--force-remove",
+                "-z",
+                "--stdin",
+                env=env,
+                input=b"".join(os.fsencode(p) + b"\0" for p in copied),
             )
         paths = (".", f":(exclude,literal){backlog}")
         # the pathspec above also leaves these out, and the reviewer has to see them

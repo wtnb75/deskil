@@ -9,6 +9,7 @@ import solo
 import solo_branch
 import solo_config as sc
 import solo_loop as sl
+import solo_merge
 import solo_publish
 import solo_security
 from solo_helpers import git, make_repo, push_to_main
@@ -214,7 +215,106 @@ def test_the_review_diff_leaves_the_copies_out(repo):
     assert ".gitignore" in diff and "TOKEN-VALUE" not in diff
 
 
+@pytest.mark.parametrize("committed_by_hand", [False, True])
+def test_the_review_diff_leaves_out_a_copy_added_by_hand(repo, committed_by_hand):
+    _run, wt = on_branch(repo)
+    write(wt, "src/x.py", "x = 2\n")
+    git(wt, "add", "-f", ".env", "src/x.py")
+    if committed_by_hand:
+        git(wt, "commit", "-qm", "by hand")
+    staged = git(wt, "ls-files", "-s")
+    diff = solo_security.change_diff(sc.load_config(wt))
+    assert "x = 2" in diff and "TOKEN-VALUE" not in diff
+    assert git(wt, "ls-files", "-s") == staged
+
+
+@pytest.mark.parametrize("deleted_again", [False, True])
+def test_follow_up_and_push_refuse_a_commit_that_holds_a_copy(
+    repo, capsys, deleted_again
+):
+    _run, wt = on_branch(repo)
+    git(wt, "add", "-f", ".env")
+    git(wt, "commit", "-qm", "by hand")
+    if deleted_again:
+        git(wt, "rm", "-q", "--cached", ".env")
+        git(wt, "commit", "-qm", "remove it")
+    write(wt, "src/x.py", "x = 2\n")
+    head = git(wt, "rev-parse", "HEAD")
+    assert commit(wt, "--follow-up") != 0
+    assert git(wt, "rev-parse", "HEAD") == head
+    assert solo.main(["-C", str(wt), "push"]) != 0
+    assert git(repo.work, "ls-remote", "origin", "refs/heads/solo/B-001") == ""
+    assert ".env" in capsys.readouterr().err
+    assert commit(wt) == 0
+    assert solo.main(["-C", str(wt), "push"]) == 0
+
+
+# --- a failed copy ---
+
+
+def fail_copy(monkeypatch, root: Path) -> None:
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", str(root / ".env"))
+
+    monkeypatch.setattr(solo_branch.shutil, "copy", refuse)
+
+
+def worktrees(root: Path) -> int:
+    return git(root, "worktree", "list", "--porcelain").count("worktree ")
+
+
+def test_a_failed_copy_removes_the_item_worktree(repo, monkeypatch):
+    write(repo.work, ".env")
+    write(repo.work, ".worktreeinclude", ".env\n")
+    fail_copy(monkeypatch, repo.work)
+    with pytest.raises(sc.SoloError) as caught:
+        add(repo)
+    assert ".worktreeinclude" in str(caught.value)
+    assert str(repo.work) not in str(caught.value)
+    assert worktrees(repo.work) == 1
+    assert list((repo.work / ".solo/cache/loop").glob("*/B-001")) == []
+
+
+def test_a_failed_copy_refuses_the_merge(tmp_path, fake_gh, clock, monkeypatch):  # noqa: F811
+    repo, cfg = setup(tmp_path, fake_gh)
+    write(repo.work, ".git/info/exclude", ".env\n")
+    write(repo.work, ".env")
+    write(repo.work, ".worktreeinclude", ".env\n")
+    fail_copy(monkeypatch, repo.work)
+    with pytest.raises(solo_merge.MergeRefused, match="cannot copy"):
+        run_merge(cfg, clock)
+    assert worktrees(repo.work) == 1
+    assert not any(c[:2] == ["pr", "merge"] for c in fake_gh.calls())
+
+
 # --- the check worktree of merge ---
+
+
+@pytest.mark.parametrize("copied", [False, True])
+def test_the_output_of_a_failed_check_is_withheld_when_files_were_copied(
+    tmp_path,
+    fake_gh,
+    clock,  # noqa: F811
+    copied,
+):
+    command = "cat .env 2>/dev/null || echo LAST-LINE; exit 1"
+    repo, cfg = setup(
+        tmp_path,
+        fake_gh,
+        config=f"[commands]\ntest = {json.dumps(command)}\n",
+    )
+    write(repo.work, ".git/info/exclude", ".env\n")
+    write(repo.work, ".env", "PASSWORD=plain-value\n")
+    if copied:
+        write(repo.work, ".worktreeinclude", ".env\n")
+    run = sl.start_run(cfg, NOW).id
+    with pytest.raises(solo_merge.MergeRefused) as caught:
+        solo_merge.merge(cfg, "B-012", run, sleep=clock.sleep, now=clock.now)
+    recorded = sl.load_run(cfg, run).refusals["B-012"]
+    for text in (str(caught.value), recorded):
+        assert "test failed" in text and "plain-value" not in text
+        assert ("output withheld" in text) is copied
+        assert ("LAST-LINE" in text) is not copied
 
 
 def test_check_worktree_gets_the_files_of_the_checkout(tmp_path, fake_gh, clock):  # noqa: F811
