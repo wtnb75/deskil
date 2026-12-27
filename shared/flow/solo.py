@@ -811,11 +811,13 @@ def cmd_loop(args: argparse.Namespace) -> int:
             print(f"deadline: {solo_loop.format_deadline(run.deadline)}")
         return 0
     if args.loop_command == "next":
-        run = solo_loop.load_run(cfg, args.run)
-        item, message = solo_loop.next_item(
-            cfg, run, time.time(), module=_module_arg(cfg, args)
-        )
-        print(f"next {item}" if item else f"stop {message}")
+        run_id = solo_loop.load_run(cfg, args.run).id
+        with solo_loop.record_lock(cfg, run_id):
+            run = solo_loop.load_run(cfg, run_id)
+            ids, message = solo_loop.next_wave(
+                cfg, run, time.time(), module=_module_arg(cfg, args)
+            )
+        print("\n".join(f"next {i}" for i in ids) if ids else f"stop {message}")
         return 0
     if args.loop_command == "fail":
         reason = args.reason
@@ -1190,7 +1192,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "and max_minutes=N or until=HH:MM (local time) to start no item after that"
         ),
     )
-    q = lsub.add_parser("next", help="print `next <ID>` or `stop <code>: <message>`")
+    q = lsub.add_parser(
+        "next",
+        help="print `next <ID>` lines (the items to work on together) or `stop <code>: <message>`",
+    )
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     q.add_argument("--module", metavar="NAME", help="only pick items of this module")
     q = lsub.add_parser(
@@ -1331,7 +1336,7 @@ def main(argv: list[str] | None = None, prog: str = "deskil solo") -> int:
     try:
         with where:
             return COMMANDS[args.command](args)
-    except SoloError as exc:
+    except (SoloError, OSError) as exc:
         sys.stderr.write(f"solo: {exc}\n")
         return 1
 

@@ -108,6 +108,7 @@ closed = 2026-12-10
 - front matter のキーは英語で、**1 キー 1 行**（配列もインライン）。CLI が行単位で安全に書き換えられるようにするためで、`lint` で検査する。
 - `status`: `todo` / `ready` / `done` / `dropped`。`priority`: `P1` / `P2` / `P3`（`todo` / `ready` では必須）。`closed` は `done` / `dropped` のときだけ。
 - `category`（任意、1 つ）は `[categories] names` の名前（表がなければ既定の一覧）、`modules`（任意、配列）は `[modules.<name>]` で宣言した名前だけを書ける。詳しくは `README.md` の「Solo development」の Categories と `[modules]` の説明を参照する。
+- `parallel`（任意、`true` / `false`）は、loop がほかの項目と並列に実装してよいという印（「loop」の節）。
 - 本文は自由な markdown で、言語は設定の `docs.language` に従う。
 - 例外として、受け入れ条件の見出しだけは **`## Acceptance` に固定**する（CLI が言語に依存せず読むため。**私の判断**）。`ready` には 1 件以上のチェック項目が必須。実機でしか確認できない条件は `(manual)` を付ける。
 - 依存先が `done` でない項目は「ブロック中」で、実装の対象にしない。
@@ -134,6 +135,7 @@ lint  = { run = "golangci-lint run", image = "golangci/golangci-lint:v2" }
 [loop]
 max_items = 10
 max_open_prs = 3
+parallel = 1                 # 同時に実装する項目の上限（loop の節）
 max_consecutive_failures = 3
 min_remaining_5h = 20        # percent
 min_remaining_weekly = 20
@@ -179,7 +181,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 | `run <build\|test\|lint>` | 設定に従ってコマンドを実行する |
 | `sync` | origin を fetch し、手元を origin のデフォルトブランチに fast-forward する。できなければ何も変えずに非 0 で終了する（stash、reset、rebase はしない） |
 | `publish` | バックログ、設定、`docs/attack-surface.md`（と `--include` の指定）の変更を、PR を作ってマージする（利用者の指示か `loop` の失敗記録で使う。後述） |
-| `loop start` / `loop next` | 実行の記録を作る／停止条件を調べ、「停止（理由）」か次の項目の ID を返す |
+| `loop start` / `loop next` | 実行の記録を作る／停止条件を調べ、「停止（理由）」か次に進める項目の ID（`parallel` が 2 以上なら複数）を返す |
 | `merge <ID>` | マージ条件を検査し、満たせばマージする |
 | `statusline [-- <cmd…>]` | status line の入力から利用枠の値を保存する |
 
@@ -271,10 +273,18 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 `loop` 自体の flow は短く、次を繰り返す。
 
-1. `deskil solo loop next` で、停止か次の項目かを受け取る。
-2. その項目の `impl` を、**サブエージェントに任せて**別の run として実行する（会話の文脈がたまらないようにするため。**私の判断**）。flow の `delegate` を使い、エージェントは `plugins/solo/agents/` に定義する。
-3. PR ができたら `deskil solo merge <ID>`。
-4. 失敗なら記録して次へ。
+1. `deskil solo loop next` で、停止か次の項目の組かを受け取る。
+2. 組の項目ごとに `impl` を、**サブエージェントに任せて**別の run として実行する（会話の文脈がたまらないようにするため。**私の判断**）。エージェントは `plugins/solo/agents/` に定義する。親がまとめて起動して全員を待つ。worker は loop の `next` も記録も扱わない（flow の `delegate` を使うのは wiki の更新だけ）。
+3. PR ができたら、独立レビューと指摘の修正を組の中で並列に行い、`deskil solo merge <ID>` は優先順に 1 件ずつ実行する。
+4. 失敗は記録して次へ。1 件の失敗で、同じ組の残りは止めない。
+
+**並列実行**（B-208）:
+
+- `[loop] parallel`（既定 1）が組の上限。`max_open_prs` − 開いている実装 PR の数、`max_items` − 処理済みの数も超えない。停止条件は組の境目で判定する。
+- 組に入れるのは、front matter に `parallel = true` があり、`modules` を持ち、組の中と開いている PR のモジュール（`path` が入れ子のものを含む）に重ならない項目だけ。印は refine が、modules の中で完結する項目に付ける。優先順の先頭が単独実行の項目なら、それだけを組にする。
+- loop の記録の更新はファイルロックで直列にする。worktree は ref と config を共有するので、`solo` の `fetch` と `push` もリポジトリ単位のロックで直列にする。
+- PR の土台が origin のデフォルトブランチより古いとき、`merge` のローカル検査は両方を合わせたツリー（commit も push もしない）で行い、衝突すれば拒否する。
+- 制限: ブランチ保護で「最新であること」を必須にすると、組の 2 件目以降は拒否される（自動リベースはしない。B-209）。
 
 `loop` の中の `impl` は利用者に質問しない。仕様が足りないときは失敗にする。`impl` には flow の `[args]` で `mode=loop` を渡し、質問する分岐を失敗の分岐に切り替える（**私の判断**）。
 

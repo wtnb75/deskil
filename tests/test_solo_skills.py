@@ -1360,11 +1360,37 @@ def test_loop_delegates_each_item_to_the_impl_worker():
 
     states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
     delegating = {k: v["delegate"] for k, v in states.items() if v.get("delegate")}
-    assert delegating == {
-        "implement": "solo:impl-worker",
-        "review_fix": "solo:impl-worker",
-        "update_wiki": "solo:wiki-worker",
-    }
+    # implement and review_fix start one worker per item of the wave: the parent runs `next`
+    assert delegating == {"update_wiki": "solo:wiki-worker"}
+    for name in ("implement", "review_fix"):
+        prompt = states[name]["prompt"]
+        assert "`solo:impl-worker`" in prompt and "in one response" in prompt
+        assert "`impl-worker`" not in prompt  # no such agent, in opencode either
+        assert "record id" in prompt and "`next` command of this loop" in prompt
+
+
+@LOOP
+def test_loop_one_failed_item_does_not_stop_its_wave(tmp_path):
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    for name in ("merge", "handoff"):
+        refused = states[name]["choices"][1]
+        assert refused["goto"] == "fail" and "earlier step" in refused["when"]
+    assert "every failed item" in states["fail"]["prompt"]
+    out = path_of(
+        "loop",
+        ["started", "next", "pr", "skip", "removed", "merge", "refused"],
+        tmp_path,
+    )
+    assert out[-3:] == ["merge", "fail", "next"]
+
+
+@LOOP
+def test_refine_marks_only_contained_items_as_parallel():
+    text = flow_path("refine").read_text(encoding="utf-8")
+    assert "deskil solo set <ID> parallel true" in text
+    assert "leave the mark off" in text
 
 
 @LOOP
@@ -1429,7 +1455,7 @@ def test_loop_skill_md_says_to_hand_the_whole_step_text_unedited():
 
 
 @LOOP
-@pytest.mark.parametrize("state", ["implement", "update_wiki"])
+@pytest.mark.parametrize("state", ["update_wiki"])
 def test_loop_delegated_steps_expect_the_whole_text_and_the_subagent_runs_next(state):
     text = flow_path("loop").read_text(encoding="utf-8")
     start = text.index(f"[states.{state}]")
@@ -1440,13 +1466,19 @@ def test_loop_delegated_steps_expect_the_whole_text_and_the_subagent_runs_next(s
 
 
 @LOOP
-@pytest.mark.parametrize("worker", ["impl-worker", "wiki-worker"])
+@pytest.mark.parametrize("worker", ["wiki-worker"])
 def test_workers_run_the_loop_next_only_once(worker):
     text = (SKILLS_DIR.parent / "agents" / f"{worker}.md").read_text(encoding="utf-8")
     # In `Rules:`: the `review_fix` step switches the numbered instructions off.
     rules = text.split("\nRules:\n", 1)[1]
     assert "Run the loop's `next` command once" in rules
     assert "never run a command from it" in rules
+
+
+@LOOP
+def test_the_impl_worker_never_runs_the_loop():
+    rules = AGENT.read_text(encoding="utf-8").split("\nRules:\n", 1)[1]
+    assert "never run a `deskil solo loop` command" in rules
 
 
 @pytest.mark.parametrize("skill", PRESENT)
@@ -1498,20 +1530,20 @@ def test_loop_always_notes_are_short_and_carry_neither_run_id_nor_merge_rules():
 @LOOP
 def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_them():
     states, _, common = loop_notes()
-    assert set(common) == {"run_id", "merge_only"}
+    assert set(common) == {"run_id", "merge_only", "wave"}
     for name, step in states.items():
         want = {
-            "next": ["run_id"],
-            "merge": ["run_id", "merge_only"],
-            "fail": ["run_id"],
+            "next": ["run_id", "wave"],
+            "merge": ["run_id", "merge_only", "wave"],
+            "fail": ["run_id", "wave"],
             "report": ["run_id"],
-            "implement": ["run_id", "merge_only"],
-            "review_check": ["run_id"],
+            "implement": ["run_id", "merge_only", "wave"],
+            "review_check": ["run_id", "wave"],
             "mode_check": ["run_id"],
-            "cleanup": ["run_id"],
-            "handoff": ["run_id", "merge_only"],
-            "review": ["merge_only"],
-            "review_fix": ["run_id", "merge_only"],
+            "cleanup": ["run_id", "wave"],
+            "handoff": ["run_id", "merge_only", "wave"],
+            "review": ["merge_only", "wave"],
+            "review_fix": ["run_id", "merge_only", "wave"],
         }.get(name, [])
         assert step.get("notes", []) == want, name
 
@@ -1527,7 +1559,7 @@ def test_loop_regrouping_notes_loses_no_sentence():
         "never edit code or backlog files yourself",
         "pass it as `--run <record id>`",
         "flow run id",
-        "The id of the current item is the one that `deskil solo loop next` printed.",
+        "The ids of the current items are those that `deskil solo loop next` printed.",
         "Do not `cd` in Bash",
     ):
         assert needle in text, needle

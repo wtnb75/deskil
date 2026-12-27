@@ -38,6 +38,7 @@
 - `push` の検査: 作業ブランチだけを push し、デフォルトブランチへの push と force push を拒否する（`solo_branch.py` の `push_current_branch`）。
 - `.solo/cache/` の読み込み: ディレクトリの直下のファイルだけ、symlink は拒否、秘密らしい文字列（トークン、秘密鍵、URL のパスワード）を含むと拒否する（`solo_config.py`）。
 - `full-review` のメモ: `solo areas build` が run の初めに空にする。メモのファイルや `.solo`、`.solo/cache` が symlink なら拒否する（`solo_areas.py`）。run の途中の AI による追記は、この検査を通らない。
+- 並列実行のロック（`shared/flow/atomic.py` の `file_lock`）: loop の記録は `<保存先>/loop/<run>.lock`、`fetch` と `push` は git の共通ディレクトリの `solo/git-remote.lock` を `flock` する。どちらも待ち時間に上限があり、超えれば失敗する。同じ利用者のほかのプロセスがロックを持ち続ければ、この上限まで待たされる。並列の worker は同じ権限で別の worktree で動き、互いを隔離しない（build / test / lint が共有する資源の競合も防がない）。
 - 項目の worktree（`solo loop worktree add` / `remove`）: run の記録と項目 ID の形式を検査し、`.solo/cache/loop/<run>/<ID>` の経路上の symlink は拒否する。削除の前の WIP commit は、git がそのディレクトリ自身を作業ツリーと認識する場合にだけ行い、hook は実行しない（`--no-verify`）。このコマンドは push しないが、失敗の記録（`loop fail`）は PR のないブランチを push して draft PR にするので、WIP commit の内容（無視されていない未追跡ファイルを含む）が origin に送られることがある。`solo -C <dir>` は、`.solo/config.toml` を持ち、カレントと同じ git リポジトリ（common dir が同じ）のディレクトリだけを受け付ける（`run` がそのディレクトリの設定のコマンドを実行するため）（`solo_loop.py`、`solo.py`）。
 - マージ: 検査したコミットに固定する。`.github/workflows` などを変更する pull request は、利用者が許可しない限り拒否する（`solo_merge.py`）。
 - マージの検査の設定: 作業ツリーではなく `origin/<デフォルトブランチ>` の `.solo/config.toml` から読む（項目のブランチはチェックアウトされたままなので、PR が自分の検査を弱められないようにする）。PR が `.solo/config.toml` や `.claude/`（hooks を含む）を変更したら、許可の設定なしで拒否する。人が手で merge する（`solo_merge.py`）。

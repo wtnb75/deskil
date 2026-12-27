@@ -77,7 +77,10 @@ goto = "write_deferred"
 prompt = """In the item's body write the decision (the chosen approach and why, the rejected approaches in a line each) and a section
 with the exact heading `## Acceptance`: `- [ ]` lines that a test or a command can verify (name the test or the command output
 where you can). Start a condition that only a person on a real device can check with `(manual)`.
-Then run `deskil solo set <ID> status ready`. Leave the priority as it is."""
+Then run `deskil solo set <ID> status ready`. Leave the priority as it is.
+When the project has `[modules.<name>]` and the item declares `modules`, decide whether the loop may implement it beside other items: only if every file it
+changes is inside the `path` of its modules (the item's own file, its `rejected/<ID>.md` and its plan do not count), run `deskil solo set <ID> parallel true`.
+When it may touch a shared file (the README, a lock file, a shared configuration) or you are not sure, leave the mark off: it is then implemented alone."""
 
 [[states.write_ready.choices]]
 label = "next"

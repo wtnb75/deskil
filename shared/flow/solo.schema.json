@@ -154,6 +154,13 @@
           "minimum": 1,
           "maximum": 100
         },
+        "parallel": {
+          "description": "The most items implemented at the same time (items marked parallel, with disjoint modules).",
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 100
+        },
         "max_consecutive_failures": {
           "description": "Stop after this many failures in a row.",
           "type": "integer",

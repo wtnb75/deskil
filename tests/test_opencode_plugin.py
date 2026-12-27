@@ -162,11 +162,11 @@ def test_loop_agents_deny_gh_and_git_push():
     shell = {("shell", "gh *"), ("shell", "git *push*")}
     ask = {("question", "*"), ("subagent", "*")}
     assert denied(agents["solo-loop"]) == shell
-    # Only the loop itself merges: a worker must not.
+    # Only the loop itself merges and drives its record: a worker must not.
     merge = {
         ("shell", f"deskil solo {where}{command}*")
         for where in ("", "-C* ")
-        for command in ("merge", "publish")
+        for command in ("merge", "publish", "loop")
     }
     for agent_id in WORKERS:
         assert denied(agents[agent_id]) == shell | ask | merge

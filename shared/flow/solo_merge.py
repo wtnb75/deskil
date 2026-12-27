@@ -13,11 +13,13 @@ import dataclasses
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import solo_branch
 import solo_items
 import solo_loop
 import solo_proc
@@ -246,8 +248,43 @@ def _check_ci_and_commands(
         local.stop()
 
 
+def _combine_with_base(cfg: Config, wt: Path, base: str, sha: str) -> None:
+    """When `base` moved on since the branch was cut, check the branch merged with it.
+
+    The merge stays uncommitted in the temporary worktree: nothing is pushed.
+    """
+    try:
+        if solo_branch.is_ancestor(cfg, base, sha):
+            return
+        res = solo_publish.git(
+            wt,
+            "-c",
+            "user.name=solo",
+            "-c",
+            "user.email=solo@localhost",
+            "merge",
+            "--no-commit",
+            "--no-ff",
+            base,
+            check=False,
+        )
+    except SoloError as exc:
+        raise MergeRefused(str(exc)) from exc
+    if res.returncode == 0:
+        return
+    unmerged = solo_publish.git(wt, "ls-files", "--unmerged", check=False)
+    if unmerged.stdout.strip():
+        raise MergeRefused("the pull request conflicts with the default branch")
+    lines = res.stderr.decode(errors="replace").strip().splitlines()
+    raise MergeRefused(
+        "cannot merge the default branch into the pull request: "
+        + (lines[0] if lines else f"git exited {res.returncode}")
+    )
+
+
 def _check_mergeable(cfg: Config, number: int, sleep: Callable[[float], None]) -> None:
-    for attempt in range(5):
+    # about a minute: right after another merge GitHub takes a while to answer
+    for attempt in range(30):
         res = _gh(
             cfg, "pr", "view", str(number), "--json", "mergeable,mergeStateStatus"
         )
@@ -469,8 +506,13 @@ def merge(
         except SoloError:
             run = None  # merge used outside a loop run
         if run is not None:
-            run.refusals[item_id] = solo_loop.clean_reason(str(exc))
-            solo_loop.save_run(cfg, run)
+            try:
+                with solo_loop.updating(cfg, run.id) as fresh:
+                    fresh.refusals[item_id] = solo_loop.clean_reason(
+                        solo_loop._shown(cfg, exc)
+                    )
+            except OSError as lock_error:  # the refusal itself must still be reported
+                _warn_record(lock_error)
         raise
 
 
@@ -500,6 +542,7 @@ def _merge(
         base = f"origin/{solo_publish.default_branch(cfg.root)}"
         _check_workflows_untouched(cfg, base, sha)
         _check_item(cfg, wt, item_id)
+        _combine_with_base(cfg, wt, base, sha)
         modules = _default_modules(cfg, item_id)
         _check_mergeable(cfg, int(pr["number"]), sleep)
         _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
@@ -547,23 +590,30 @@ def _check_head_unchanged(cfg: Config, branch: str, sha: str) -> None:
         )
 
 
+def _warn_record(error: OSError) -> None:
+    sys.stderr.write(f"solo: warning: could not update the run record: {error}\n")
+
+
 def _record_success(
     cfg: Config, item_id: str, run_id: str | None, handed_over_url: str | None = None
 ) -> None:
     """Count the item as processed: handed over when a URL is given, else merged."""
     try:
-        run = solo_loop.load_run(cfg, run_id)
+        run_id = solo_loop.load_run(cfg, run_id).id
     except SoloError:
         return  # merge used outside a loop run
-    # A check can be repeated on the still open pull request: count the item once.
-    repeated = False
-    if handed_over_url is None:
-        run.merged.append(item_id)
-    else:
-        others = [h for h in run.handed_over if h["id"] != item_id]
-        repeated = len(others) != len(run.handed_over)
-        run.handed_over = [*others, {"id": item_id, "url": handed_over_url}]
-    if not repeated:
-        run.processed += 1
-    run.consecutive_failures = 0
-    solo_loop.save_run(cfg, run)
+    try:
+        with solo_loop.updating(cfg, run_id) as run:
+            # A check can be repeated on the still open pull request: count the item once.
+            repeated = False
+            if handed_over_url is None:
+                run.merged.append(item_id)
+            else:
+                others = [h for h in run.handed_over if h["id"] != item_id]
+                repeated = len(others) != len(run.handed_over)
+                run.handed_over = [*others, {"id": item_id, "url": handed_over_url}]
+            if not repeated:
+                run.processed += 1
+            run.consecutive_failures = 0
+    except OSError as error:  # the merge happened: never report it as a failure
+        _warn_record(error)

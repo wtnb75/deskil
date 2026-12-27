@@ -1,6 +1,6 @@
 ---
 name: loop
-description: Implement and merge the ready backlog items one after another without asking anyone, until a stop condition holds (nothing ready, item limit, open pull requests, repeated failures, low usage limit, deadline)
+description: Implement and merge the ready backlog items without asking anyone, until a stop condition holds (nothing ready, item limit, open pull requests, repeated failures, low usage limit, deadline)
 allowed-tools: Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)
 ---
 
@@ -10,7 +10,11 @@ This skill runs without anyone to answer: never ask the user anything while it r
 
 In opencode, run this skill with the `solo-loop` agent selected: it denies `gh` and `git push` in the shell, which `allowed-tools` cannot do there. If you know that another agent is running this skill in opencode, tell the user to switch and stop.
 
-In the steps, `<plugin root>` means `<base directory>/../..` (this plugin's directory), where `<base directory>` is the path after `Base directory for this skill:`; write it as a real path. When a step is handed to a subagent, replace `<plugin root>` in its text with that real path first: the subagent cannot see this file. Hand the subagent the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result. Along with that text, give the subagent the item id and the worktree path of the item (printed by `deskil solo loop worktree add`).
+In the steps, `<plugin root>` means `<base directory>/../..` (this plugin's directory), where `<base directory>` is the path after `Base directory for this skill:`; write it as a real path. A subagent cannot see this file: replace `<plugin root>` with that real path in whatever you give it. The wiki update is a step handed to a subagent: hand it the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result.
+
+The subagents that implement items or fix review findings are different: they get only what the step lists (the item id, the worktree path printed by `deskil solo loop worktree add`, and the command or findings), never the record id or a `next` command of the loop. Only you run the loop's steps and `deskil solo loop ...` commands.
+
+With `parallel` above 1, `deskil solo loop next` can print several items (a wave): those marked `parallel = true` whose modules do not overlap. Their subagents run at the same time; their pull requests are merged one at a time.
 
 Each item is implemented and reviewed in its own git worktree, `.solo/cache/loop/<record id>/<ID>`, which is removed before the item's pull request is merged or handed over. This checkout is only touched at the end (`deskil solo loop finish`).
 
@@ -18,7 +22,7 @@ Each item is implemented and reviewed in its own git worktree, `.solo/cache/loop
 
 The arguments of the call can replace numeric `[loop]` values of `.solo/config.toml` for this run only (the file is not changed). The format is a list of `key=value`, for example `/solo:loop max_items=5 min_remaining_5h=10`.
 
-The keys that can be overridden are `max_items` (1 to 100), `max_open_prs` (1 to 100), `max_consecutive_failures` (1 to 100), `min_remaining_5h` (0 to 100), `min_remaining_weekly` (0 to 100), `ci_appear_timeout` and `ci_timeout` (seconds, 0 to 604800), `local_check_timeout` (seconds, 1 to 604800), `git_timeout` (seconds, 1 to 3600), `review_min_lines` (0 to 1000000). Keys that matter for safety (`require_ci`, `allow_workflow_changes`, `merge_method`, ...) can only be set in the config file. `deskil solo loop start` rejects an unknown key, a key that cannot be overridden, and a value that is out of range or not an integer.
+The keys that can be overridden are `max_items` (1 to 100), `max_open_prs` (1 to 100), `parallel` (1 to 100), `max_consecutive_failures` (1 to 100), `min_remaining_5h` (0 to 100), `min_remaining_weekly` (0 to 100), `ci_appear_timeout` and `ci_timeout` (seconds, 0 to 604800), `local_check_timeout` (seconds, 1 to 604800), `git_timeout` (seconds, 1 to 3600), `review_min_lines` (0 to 1000000). Keys that matter for safety (`require_ci`, `allow_workflow_changes`, `merge_method`, ...) can only be set in the config file. `deskil solo loop start` rejects an unknown key, a key that cannot be overridden, and a value that is out of range or not an integer.
 
 Two more words limit the wall-clock time of the run. They are arguments only, not keys of `[loop]`:
 

@@ -26,6 +26,9 @@ const WORKER_DENY = [
   { action: 'shell', resource: 'deskil solo publish*', effect: 'deny' },
   { action: 'shell', resource: 'deskil solo -C* merge*', effect: 'deny' },
   { action: 'shell', resource: 'deskil solo -C* publish*', effect: 'deny' },
+  // the loop's record and steps belong to the parent session
+  { action: 'shell', resource: 'deskil solo loop*', effect: 'deny' },
+  { action: 'shell', resource: 'deskil solo -C* loop*', effect: 'deny' },
   { action: 'question', resource: '*', effect: 'deny' },
   { action: 'subagent', resource: '*', effect: 'deny' },
 ];
