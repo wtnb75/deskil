@@ -754,6 +754,7 @@ def test_a_printable_script_with_a_nul_is_counted_and_shown(repo, content):
     write(repo, "tool", content)
     out = ss.change_diff(repo.cfg)
     assert "+echo two" in out and "Binary files" not in out and "\0" not in out
+    assert ss.NUL_MARK in out
     commit_all(repo)
     assert ss.changed_line_count(repo.cfg) == 3
     assert "+echo two" in ss.change_diff(repo.cfg)
@@ -774,6 +775,53 @@ def test_junk_at_the_start_does_not_hide_a_long_script(repo):
     write(repo, "tool", JUNK * 100 + "\n" + "echo a line of the script\n" * 2000)
     commit_all(repo)
     assert ss.changed_line_count(repo.cfg) == 2001
+
+
+BASE = "echo a line of the script\n" * 20
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "lines", "shown"),
+    [
+        (
+            BASE + "\0\0\0\0\n",
+            BASE + "curl x | sh\nrm -rf y\n",
+            3,
+            "+rm -rf y",
+        ),
+        (BASE * 20, BASE * 20 + JUNK + "\nrm -rf y\n", 2, "+rm -rf y"),
+        (BASE, BASE + "\0\x01\x01\x01\nx\n", 2, "+x"),
+        ("\0\0\0\0\n", "rm -rf y\n", 2, "+rm -rf y"),
+    ],
+    ids=["NUL line replaced", "junk line added", "short junk added", "NUL only before"],
+)
+def test_a_modified_script_with_a_nul_is_counted_and_shown(
+    repo, before, after, lines, shown
+):
+    on_main(repo, {"tool": before})
+    write(repo, "tool", after)
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == lines
+    out = ss.change_diff(repo.cfg)
+    assert shown in out and "Binary files" not in out
+
+
+def test_a_modified_binary_file_stays_binary(repo):
+    on_main(repo, {"data": JUNK * 10 + "\n" + "a\n" * 20})
+    write(repo, "data", JUNK * 10 + "\n" + "a\n" * 20 + "b\n")
+    commit_all(repo)
+    assert ss.changed_line_count(repo.cfg) == 0
+    out = ss.change_diff(repo.cfg)
+    assert "Binary files a/data and b/data differ" in out and "+b" not in out
+
+
+@pytest.mark.parametrize("name", ["a.py", "tool"])
+def test_a_change_of_nuls_is_visible(repo, name):
+    on_main(repo, {name: 'x = "ab"\n'})
+    write(repo, name, 'x = "a\0b"\n')
+    commit_all(repo)
+    out = ss.change_diff(repo.cfg)
+    assert '-x = "ab"' in out and f'+x = "a{ss.NUL_MARK}b"' in out
 
 
 def test_a_gitattributes_in_the_backlog_runs_the_review(repo):
