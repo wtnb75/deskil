@@ -91,6 +91,11 @@ your checkout up to date when it ends. Uncommitted work may stay in your checkou
 unpublished backlog and config changes stop it from starting); if updating would overwrite some of it, the
 checkout is left as it is.
 
+If your checkout has a `.worktreeinclude` file (`.gitignore` syntax), the files that it lists and that git ignores
+(such as `.env`) are copied into the item worktrees and into the worktree where `merge` checks a pull request.
+They are left out of the commits. Note that the code of the pull request runs in the check worktree and can read
+the copied files, so list only what you are willing to give it.
+
 The loop merges pull requests in your repository, so set branch protection on the default branch first. See
 [Usage-Solo](https://github.com/wtnb75/deskil/wiki/Usage-Solo),
 [the loop](https://github.com/wtnb75/deskil/wiki/Usage-Solo-Loop),

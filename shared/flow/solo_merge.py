@@ -633,6 +633,11 @@ def _merge(
         _check_item(cfg, wt, item_id)
         _combine_with_base(cfg, wt, base, sha)
         modules = _default_modules(cfg, item_id)
+        # after the merge with base: git must not meet these files while it merges
+        try:
+            solo_branch.copy_included(cfg, wt)
+        except SoloError as exc:
+            raise MergeRefused(str(exc)) from exc
         _check_mergeable(cfg, int(pr["number"]), sleep)
         _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
     finally:

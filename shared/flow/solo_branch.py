@@ -6,7 +6,10 @@ command itself, so no argument can be chosen by (or smuggled in through) the mod
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import stat
 from pathlib import Path
 
 import solo_gh
@@ -16,6 +19,10 @@ from solo_config import CONFIG_PATH, Config, SoloError, read_cache_text
 
 # Directories that the tools write into the project: they never belong in a commit.
 TOOL_STATE_DIRS = (".flow/", ".solo/cache/")
+# The ignored files of the checkout that its worktrees get too (gitignore syntax).
+INCLUDE_FILE = ".worktreeinclude"
+# In the git directory of a worktree: the files that were copied into it (NUL separated).
+INCLUDED_RECORD = "solo-included"
 
 
 def item_branch_re(cfg: Config) -> re.Pattern[str]:
@@ -48,6 +55,111 @@ def push_current_branch(cfg: Config) -> str:
     return branch
 
 
+# --- ignored files of the checkout in other worktrees ---
+
+
+def _record_path(root: Path) -> Path:
+    res = solo_publish.git(root, "rev-parse", "--git-dir")
+    return root / os.fsdecode(res.stdout.rstrip(b"\n")) / INCLUDED_RECORD
+
+
+def included_paths(root: Path) -> list[str]:
+    """The files that `copy_included` put into the worktree `root`."""
+    try:
+        data = _record_path(root).read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise SoloError(f"cannot read the list of copied files: {exc}") from exc
+    return [os.fsdecode(p) for p in data.split(b"\0") if p]
+
+
+def _through_link_or_file(root: Path, rel: str) -> bool:
+    """True when a parent of `rel` under `root` is a symlink or not a directory."""
+    current = root
+    for part in rel.split("/")[:-1]:
+        current = current / part
+        if current.is_symlink() or (current.exists() and not current.is_dir()):
+            return True
+    return False
+
+
+def _is_plain_file(path: Path) -> bool:
+    try:
+        return stat.S_ISREG(path.lstat().st_mode)
+    except OSError:
+        return False
+
+
+def _included_files(cfg: Config) -> list[str]:
+    """Untracked files of the checkout that `.worktreeinclude` lists and git ignores."""
+    listing = cfg.root / INCLUDE_FILE
+    if not _is_plain_file(listing):
+        return []
+
+    def ignored(exclude: str) -> set[bytes]:
+        res = solo_publish.git(
+            cfg.root, "ls-files", "--others", "--ignored", "-z", exclude
+        )
+        return set(res.stdout.split(b"\0"))
+
+    # one call with both options would list what matches either of them
+    both = ignored(f"--exclude-from={listing}") & ignored("--exclude-standard")
+    return [
+        rel
+        for rel in sorted(os.fsdecode(p) for p in both if p)
+        # `dir/` is a nested repository or another worktree
+        if not rel.endswith("/")
+        and not rel.startswith(TOOL_STATE_DIRS)
+        and not _through_link_or_file(cfg.root, rel)
+        and _is_plain_file(cfg.root / rel)
+    ]
+
+
+def copy_included(cfg: Config, wt: Path) -> None:
+    """Copy the files of `_included_files` into the new worktree `wt`.
+
+    What the worktree already has is never overwritten, and nothing is written through a
+    symlink of the worktree. The list is recorded first, so that these files stay out of
+    every commit of `wt`, whatever its `.gitignore` says later.
+    """
+    try:
+        wanted = [
+            rel
+            for rel in _included_files(cfg)
+            if not _through_link_or_file(wt, rel) and not os.path.lexists(wt / rel)
+        ]
+        if not wanted:
+            return
+        _record_path(wt).write_bytes(b"".join(os.fsencode(p) + b"\0" for p in wanted))
+        for rel in wanted:
+            dest = wt / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(cfg.root / rel, dest, follow_symlinks=False)
+    except OSError as exc:
+        raise SoloError(f"cannot copy the files of {INCLUDE_FILE}: {exc}") from exc
+
+
+def _unstage_included(cfg: Config) -> None:
+    """Give the copied files in the index the content of the merge base (none, as a rule)."""
+    copied = included_paths(cfg.root)
+    if not copied:
+        return
+    default = solo_publish.default_branch(cfg.root)
+    # not HEAD: a copy that was committed by hand has to leave the squashed commit too
+    base = solo_publish.git(cfg.root, "merge-base", "HEAD", f"origin/{default}")
+    solo_publish.git(
+        cfg.root,
+        "--literal-pathspecs",
+        "reset",
+        "-q",
+        base.stdout.decode().strip(),
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+        input=b"".join(os.fsencode(p) + b"\0" for p in copied),
+    )
+
+
 # --- working tree state ---
 
 
@@ -62,12 +174,13 @@ def dirty_entries(cfg: Config) -> list[tuple[str, str]]:
         "--no-renames",
         "--untracked-files=all",
     ).stdout.decode("utf-8", errors="surrogateescape")
+    copied = set(included_paths(cfg.root))
     result: list[tuple[str, str]] = []
     for entry in out.split("\0"):
         if len(entry) < 4:
             continue
         xy, path = entry[:2], entry[3:]
-        if path.startswith(TOOL_STATE_DIRS):
+        if path.startswith(TOOL_STATE_DIRS) or path in copied:
             continue
         symbol = "?" if xy == "??" else (xy.strip() or " ")[0]
         result.append((symbol, path))
@@ -315,6 +428,7 @@ def _stage_all(cfg: Config) -> None:
         *(d.rstrip("/") for d in TOOL_STATE_DIRS),
         check=False,
     )
+    _unstage_included(cfg)
 
 
 # --- item ids and branches ---
