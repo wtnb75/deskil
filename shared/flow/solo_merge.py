@@ -37,6 +37,10 @@ from solo_config import (
 TAIL_BYTES = 65536  # how much of the end of a local check's output is kept
 CI_POLL = 5.0  # seconds between two looks at the checks
 CI_SETTLE = 10.0  # seconds to wait after all checks passed, for late workflows
+# about a minute: right after another merge GitHub takes a while to answer
+MERGEABLE_ATTEMPTS = 30
+MERGEABLE_POLL = 2.0  # seconds between two looks at the mergeable state
+VIEW_FAILURES = 3  # failed views after CI before giving up: each may take `git_timeout`
 PULL_REQUEST_RE = re.compile(r"\bpull_request(_target)?\b")
 
 
@@ -282,26 +286,61 @@ def _combine_with_base(cfg: Config, wt: Path, base: str, sha: str) -> None:
     )
 
 
+# GitHub reports BEHIND when branch protection requires an up to date branch.
+BEHIND_REASON = (
+    "the pull request is behind the default branch and branch protection has "
+    "'Require branches to be up to date before merging'; update the pull request's "
+    "branch and check it again, or turn that rule off (to keep parallel waves from "
+    "causing this without turning it off, set parallel = 1 under [loop])"
+)
+
+
+def _view_mergeable(cfg: Config, number: int) -> tuple[object, object]:
+    """The `mergeable` and `mergeStateStatus` of the pull request."""
+    res = _gh(cfg, "pr", "view", str(number), "--json", "mergeable,mergeStateStatus")
+    if res.returncode != 0:
+        raise MergeRefused(f"cannot read the pull request: {_first_line(res)}")
+    try:
+        data = json.loads(res.stdout)
+        return data.get("mergeable"), data.get("mergeStateStatus")
+    except (ValueError, AttributeError):
+        raise MergeRefused("cannot read the pull request's mergeable state") from None
+
+
 def _check_mergeable(cfg: Config, number: int, sleep: Callable[[float], None]) -> None:
-    # about a minute: right after another merge GitHub takes a while to answer
-    for attempt in range(30):
-        res = _gh(
-            cfg, "pr", "view", str(number), "--json", "mergeable,mergeStateStatus"
-        )
-        if res.returncode != 0:
-            raise MergeRefused(f"cannot read the pull request: {_first_line(res)}")
-        try:
-            state = json.loads(res.stdout).get("mergeable")
-        except (ValueError, AttributeError):
-            raise MergeRefused(
-                "cannot read the pull request's mergeable state"
-            ) from None
-        if state == "MERGEABLE":
-            return
+    for _attempt in range(MERGEABLE_ATTEMPTS):
+        state, status = _view_mergeable(cfg, number)
         if state == "CONFLICTING":
             raise MergeRefused("the pull request has conflicts with the default branch")
-        sleep(2.0)  # UNKNOWN: GitHub is still computing it
+        if status == "BEHIND":
+            raise MergeRefused(BEHIND_REASON)
+        if state == "MERGEABLE":
+            return
+        sleep(MERGEABLE_POLL)  # UNKNOWN: GitHub is still computing it
     raise MergeRefused("GitHub could not tell whether the pull request is mergeable")
+
+
+def _check_not_behind(cfg: Config, number: int, sleep: Callable[[float], None]) -> None:
+    """Look once more after CI: another pull request may have been merged meanwhile.
+
+    Only BEHIND refuses here. An UNKNOWN or unreadable state is asked for again (a failing
+    view only a few times); when it stays so, the check passes (GitHub's branch protection
+    still guards the merge itself).
+    """
+    failures = 0
+    for _attempt in range(MERGEABLE_ATTEMPTS):
+        try:
+            _state, status = _view_mergeable(cfg, number)
+        except MergeRefused:
+            failures += 1
+            if failures >= VIEW_FAILURES:
+                return
+            status = "UNKNOWN"
+        if status == "BEHIND":
+            raise MergeRefused(BEHIND_REASON)
+        if status != "UNKNOWN":
+            return
+        sleep(MERGEABLE_POLL)
 
 
 def _ci_expected(cfg: Config, base: str) -> bool:
@@ -548,6 +587,7 @@ def _merge(
         _check_ci_and_commands(cfg, wt, base, int(pr["number"]), modules, sleep, now)
     finally:
         solo_publish.cleanup(cfg, wt)
+    _check_not_behind(cfg, int(pr["number"]), sleep)
     url = str(pr["url"])
     if check_only:
         _check_head_unchanged(cfg, branch, sha)
