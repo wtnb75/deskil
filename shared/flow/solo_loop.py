@@ -284,10 +284,16 @@ def _check_config_matches_origin(cfg: Config) -> None:
     solo_publish.git(cfg.root, "fetch", "origin")
     default = solo_publish.default_branch(cfg.root)
     path = CONFIG_PATH.as_posix()
-    # hash-object applies the same filters as `git add`, so line ending settings do not count
-    ours = solo_publish.git(cfg.root, "hash-object", "--", path).stdout.decode().strip()
+    # Same as the raw bytes, or as what `git add` would store: the first covers a config committed
+    # with CRLF (the filters turn it into LF), the second a checkout that converted LF to CRLF
+    ours = [
+        solo_publish.git(cfg.root, "hash-object", *opts, "--", path)
+        .stdout.decode()
+        .strip()
+        for opts in ([], ["--no-filters"])
+    ]
     # None (not on origin at all) differs too
-    if ours != solo_publish.blob_id(cfg.root, f"origin/{default}", f"./{path}"):
+    if solo_publish.blob_id(cfg.root, f"origin/{default}", f"./{path}") not in ours:
         raise SoloError(
             f"{path} differs from the one on origin/{default}: run `deskil solo sync` "
             "to bring this checkout up to date, or get your version onto "

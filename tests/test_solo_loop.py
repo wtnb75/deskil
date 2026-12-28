@@ -202,6 +202,24 @@ def test_start_refuses_a_config_that_origin_does_not_have(repo, monkeypatch, cap
     _assert_refused(repo, monkeypatch, capsys, ".solo/config.toml differs")
 
 
+@pytest.mark.parametrize("setting", ["autocrlf", "text=auto"])
+def test_start_allows_a_config_committed_with_crlf(repo, tmp_path, setting):
+    push_exact_path(
+        repo,
+        "main",
+        ".solo/config.toml",
+        "[loop]\r\nmax_items = 2\r\n",
+        tmp_path / "crlf-index",
+    )
+    if setting == "autocrlf":
+        git(repo.work, "config", "core.autocrlf", "true")
+    else:
+        (repo.work / ".git/info/attributes").write_text("* text=auto\n")
+    git(repo.work, "merge", "-q", "--ff-only", "origin/main")
+
+    assert sl.start_run(sc.load_config(repo.work), NOW).id
+
+
 def test_start_allows_other_files_that_differ_from_origin(repo):
     push_to_main(repo, {"src/x.py": "x = 3\n"})
     assert sl.start_run(sc.load_config(repo.work), NOW).id
