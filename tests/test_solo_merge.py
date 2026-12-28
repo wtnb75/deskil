@@ -1427,3 +1427,86 @@ def test_a_secret_cut_by_the_output_limit_is_not_recorded(tmp_path, fake_gh, clo
     recorded = sl.load_run(cfg, run.id).refusals["B-012"]
     assert recorded.startswith("refused: test failed on the branch (")
     assert "a" * 10 not in recorded
+
+
+# --- handoff and unreadable run records ---
+
+
+NEVER = '[loop]\nmerge = "never"\n'
+
+
+@pytest.mark.parametrize("check_only", [False, True])
+@pytest.mark.parametrize(
+    "run_id", ["20261213-000000", "broken", "../loop/broken", "a/b", ""]
+)
+def test_an_unreadable_run_is_refused(tmp_path, fake_gh, clock, run_id, check_only):
+    _repo, cfg = setup(tmp_path, fake_gh)
+    runs = sl.state_dir(cfg) / "loop"
+    runs.mkdir(parents=True)
+    (runs / "broken.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(sm.MergeRefused, match="run"):
+        sm.merge(
+            cfg,
+            "B-012",
+            run_id,
+            sleep=clock.sleep,
+            now=clock.now,
+            check_only=check_only,
+        )
+    assert merge_calls(fake_gh) == []
+
+
+def test_cli_refuses_an_unknown_run(tmp_path, fake_gh, monkeypatch, capsys):
+    repo, _cfg = setup(tmp_path, fake_gh)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["merge", "B-012", "--run", "20261213-000000"]) == 1
+    assert capsys.readouterr().out.startswith("refused: ")
+    assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize("mode", ["handoff", "Merge"])
+def test_a_run_that_does_not_merge_refuses_a_real_merge(tmp_path, fake_gh, clock, mode):
+    repo, cfg = setup(tmp_path, fake_gh)  # the config of origin says "auto"
+    run = start_loop_run(cfg)
+    run.merge_mode = mode
+    sl.save_run(cfg, run)
+    with pytest.raises(sm.MergeRefused, match="hands pull requests over"):
+        run_merge(cfg, clock, run.id)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+    after = sl.load_run(cfg, run.id)
+    assert "hands pull requests over" in after.refusals["B-012"]
+    assert after.merged == [] and after.processed == 0
+
+
+def test_merge_never_on_origin_refuses_a_run_that_says_merge(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh, config=NEVER)
+    run = start_loop_run(cfg)
+    run.merge_mode = "merge"
+    sl.save_run(cfg, run)
+    # The working tree says "auto": only the config of origin forbids the merge.
+    (repo.work / ".solo/config.toml").write_text(
+        '[loop]\nmerge = "auto"\n', encoding="utf-8"
+    )
+    cfg = sc.load_config(repo.work)
+    with pytest.raises(sm.MergeRefused, match="loop.merge"):
+        run_merge(cfg, clock, run.id)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+    assert "loop.merge" in sl.load_run(cfg, run.id).refusals["B-012"]
+
+
+def test_check_only_still_works_for_a_handoff_run(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, config=NEVER)
+    run = start_loop_run(cfg)
+    assert run.merge_mode == "handoff"
+    assert run_check(cfg, clock, run.id) == PR_URL
+    assert merge_calls(fake_gh) == []
+    assert sl.load_run(cfg, run.id).handed_over == [{"id": "B-012", "url": PR_URL}]
+
+
+def test_a_merge_by_hand_is_not_limited_by_handoff(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, config=NEVER)
+    start_loop_run(cfg)  # the latest record says "handoff"
+    assert run_merge(cfg, clock) == PR_URL
+    assert len(merge_calls(fake_gh)) == 1

@@ -296,6 +296,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 **マージ条件**（`merge` が CLI の中で検査する）:
 
+- `--run` を指定した `merge` は、実行の記録が読めなければ拒否する（`--check-only` も同じ）。実マージは、記録の `merge_mode` が `merge` でないか、origin のデフォルトブランチの設定が `loop.merge = "never"` なら拒否する。`--run` のない手動の `merge` は、この制限を受けない（B-180）。`loop` の flow は、`loop mode` が失敗したら merge せず失敗の分岐に進む。
 - `(manual)` 以外の受け入れ条件に、すべて印がある。
 - `deskil solo run` の build / test / lint が、PR のブランチで成功する。
 - CI があれば成功する（完了を待つ）。

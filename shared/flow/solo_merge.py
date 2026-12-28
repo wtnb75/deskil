@@ -580,6 +580,8 @@ def merge(
     A refusal is also written to the run record, so that `loop fail` can use it as the reason
     without the text passing through the AI (and through a shell).
     With `check_only` nothing is merged; success is recorded only when `run_id` is given.
+    With `run_id`, the record must be readable, and a real merge is refused when the record
+    or the config of origin's default branch hands pull requests over to a person.
     """
     overrides: dict[str, int] = {}
     try:
@@ -587,8 +589,15 @@ def merge(
             run = solo_loop.load_run(cfg, run_id)
             overrides = run.overrides
             cfg = solo_loop.effective_config(cfg, run)
-        except SoloError:
-            pass  # merge used outside a loop run
+        except SoloError as exc:
+            if run_id is not None:
+                raise MergeRefused(f"cannot use the loop run: {exc}") from exc
+            # merge used outside a loop run
+        else:
+            if run_id is not None and not check_only and run.merge_mode != "merge":
+                raise MergeRefused(
+                    "this loop run hands pull requests over; a person has to merge it"
+                )
         return _merge(cfg, item_id, run_id, sleep, now, overrides, check_only)
     except MergeRefused as exc:
         try:
@@ -627,6 +636,12 @@ def _merge(
     except SoloError as exc:
         raise MergeRefused(str(exc)) from exc
     try:
+        # A run can never merge what the owner's config leaves to a person.
+        if run_id is not None and not check_only and cfg.loop.get("merge") == "never":
+            raise MergeRefused(
+                'the config of the default branch sets loop.merge = "never", which '
+                "hands pull requests over; a person has to merge it"
+            )
         # The URL and CI belong to the pull request, the local checks to origin's branch.
         if pr.get("headRefOid") != sha:
             raise MergeRefused(
