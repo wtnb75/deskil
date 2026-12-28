@@ -61,7 +61,9 @@ goto = "find_legacy"
 
 [states.find_legacy]
 prompt = """Look for an existing backlog or TODO list: docs/BACKLOG.md, a TODO file, notes in README or CLAUDE.md, issue-like lists.
-Do not assume a format. Report what you found, with the number of items per state."""
+Do not assume a format. Report what you found, with the number of items per state.
+If you found one, ask the user whether to migrate it, and wait for the answer: the next step rewrites files, so never migrate without a yes.
+If you found nothing, do not ask."""
 
 [[states.find_legacy.choices]]
 label = "exists"

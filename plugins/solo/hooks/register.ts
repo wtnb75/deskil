@@ -22,7 +22,19 @@ export const register: Register = on => {
       } catch {
         // Without the id the limits are still saved; the reader ignores the cost.
       }
-      const text = rateLimitsFile(e.rateLimits, now, e.cost, sessionId ?? undefined)
+      let previous: string | null = null
+      try {
+        if (path !== null) previous = await $.fs.read(path)
+      } catch {
+        // No file yet: there is nothing to keep.
+      }
+      const text = rateLimitsFile(
+        e.rateLimits,
+        now,
+        e.cost,
+        sessionId ?? undefined,
+        previous,
+      )
       if (path !== null && text !== null) await $.fs.write(path, text)
     } catch {
       // Saving is never worth failing the session.
