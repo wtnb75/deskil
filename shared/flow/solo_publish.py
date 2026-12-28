@@ -300,7 +300,7 @@ def default_branch(root: Path) -> str:
     return name.removeprefix("origin/")
 
 
-def _blob(root: Path, rev: str, path: str) -> str | None:
+def blob_id(root: Path, rev: str, path: str) -> str | None:
     res = git(root, "rev-parse", "--verify", "-q", f"{rev}:{path}", check=False)
     return _text(res).strip() if res.returncode == 0 else None
 
@@ -310,7 +310,7 @@ def find_conflicts(cfg: Config, changes: list[Change], base: str) -> list[str]:
     return [
         c.path
         for c in changes
-        if _blob(cfg.root, "HEAD", c.path) != _blob(cfg.root, base, c.path)
+        if blob_id(cfg.root, "HEAD", c.path) != blob_id(cfg.root, base, c.path)
     ]
 
 

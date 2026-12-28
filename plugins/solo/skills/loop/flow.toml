@@ -21,7 +21,7 @@ Run `deskil solo loop start` followed by those words (nothing when empty). It cr
 The words may include a wall-clock limit on the run (minutes from now, or a time of day). It then prints a second line `deadline: <date and time>`:
 show that line to the user before you go on.
 It rejects an unknown key, a key that cannot be overridden and a bad value: then choose `refused`.
-It refuses (and prints why) when the backlog or `.solo/config.toml` has unpublished changes, or local commits that change them are not on origin: then choose `refused`. Other uncommitted changes are allowed."""
+It refuses (and prints why) when the backlog or `.solo/config.toml` has unpublished changes, or local commits that change them are not on origin, when `.solo/config.toml` differs from the default branch of origin, or when the fetch of origin fails: then choose `refused`. Other uncommitted changes are allowed."""
 
 [[states.start.choices]]
 label = "started"
@@ -310,5 +310,7 @@ end = true
 prompt = """Tell the user why the loop did not start (the message of `deskil solo loop start`). If it names unpublished backlog changes,
 `deskil solo publish` carries them.
 If it names local commits that are not on origin, `publish` does not carry them: the user decides whether to get them onto origin
-(for example through a pull request) or to drop them."""
+(for example through a pull request) or to drop them.
+If it says `.solo/config.toml` differs from origin's default branch, `deskil solo sync` brings a stale checkout up to date; a version
+that is only local has to get onto the default branch first."""
 end = true
