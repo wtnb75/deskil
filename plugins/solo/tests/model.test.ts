@@ -87,3 +87,58 @@ test('nothing is saved without usable limits', () => {
   expect(rateLimitsFile(undefined, 0)).toBeNull()
   expect(rateLimitsFile([{ kind: 'x' } as never], 0)).toBeNull()
 })
+
+const savedReading = JSON.stringify({
+  saved_at: 100,
+  rate_limits: { five_hour: { used_percentage: 85, resets_at: 999 } },
+  cost_usd: 1,
+  cost_saved_at: 100,
+  session_id: 'old',
+})
+
+test('a cost without limits keeps the saved limits and their time', () => {
+  for (const limits of [undefined, []]) {
+    const text = rateLimitsFile(limits, 500_000, { usd: 3 }, 'sess-2', savedReading)
+    expect(JSON.parse(text as string)).toEqual({
+      saved_at: 100,
+      rate_limits: { five_hour: { used_percentage: 85, resets_at: 999 } },
+      cost_usd: 3,
+      cost_saved_at: 500,
+      session_id: 'sess-2',
+    })
+  }
+})
+
+test('the old session id is not kept for a cost without one', () => {
+  const text = rateLimitsFile(undefined, 500_000, { usd: 3 }, undefined, savedReading)
+  expect(JSON.parse(text as string)).not.toHaveProperty('session_id')
+})
+
+test('new limits replace the saved ones', () => {
+  const limits = [{ kind: 'five_hour', percentUsed: 5 }]
+  const text = rateLimitsFile(limits, 500_000, { usd: 3 }, 'sess-2', savedReading)
+  const data = JSON.parse(text as string)
+  expect(data.saved_at).toBe(500)
+  expect(data.rate_limits).toEqual({ five_hour: { used_percentage: 5 } })
+})
+
+test('an unusable saved reading is not carried over', () => {
+  for (const previous of [
+    null,
+    '',
+    'not json',
+    'null',
+    '[]',
+    '{"saved_at": 1, "rate_limits": {}}',
+    '{"saved_at": 1, "rate_limits": []}',
+    '{"saved_at": "1", "rate_limits": {"five_hour": {}}}',
+  ]) {
+    const text = rateLimitsFile(undefined, 2_000, { usd: 1 }, undefined, previous)
+    expect(JSON.parse(text as string)).toEqual({
+      saved_at: 2,
+      rate_limits: {},
+      cost_usd: 1,
+      cost_saved_at: 2,
+    })
+  }
+})

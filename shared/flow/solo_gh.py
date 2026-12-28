@@ -13,6 +13,16 @@ class GhError(SoloError):
     """A gh call failed: callers that must not carry on blindly stop on this."""
 
 
+def item_branch_re(cfg: Config, item_id: str | None = None) -> re.Pattern[str]:
+    """`solo/<ID>` or `solo/<ID>-N` (not `solo/backlog-*`): of one item, or of any item of
+    this project's id prefix. Groups: `id`, and `n` (None without a suffix)."""
+    if item_id is None:
+        ident = rf"{re.escape(cfg.id_prefix)}-\d{{3,}}"
+    else:
+        ident = re.escape(item_id)
+    return re.compile(rf"^solo/(?P<id>{ident})(?:-(?P<n>\d+))?$")
+
+
 def gh_json(cfg: Config, *args: str) -> list[dict]:
     try:
         res = solo_proc.run_gh(cfg.root, *args)
@@ -42,7 +52,7 @@ def open_impl_prs(cfg: Config) -> list[dict]:
     to origin, and anyone can name a fork's branch like one of them. Pull requests to any base
     branch are listed (the work on their branch is taken); `merge` looks at the base itself.
     """
-    pattern = re.compile(rf"^solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?$")
+    pattern = item_branch_re(cfg)
     found = []
     for pr in gh_json(
         cfg,

@@ -25,11 +25,6 @@ INCLUDE_FILE = ".worktreeinclude"
 INCLUDED_RECORD = "solo-included"
 
 
-def item_branch_re(cfg: Config) -> re.Pattern[str]:
-    """`solo/<ID>` or `solo/<ID>-N` for this project's id prefix (not `solo/backlog-*`)."""
-    return re.compile(rf"^solo/{re.escape(cfg.id_prefix)}-\d{{3,}}(?:-\d+)?$")
-
-
 def current_branch(cfg: Config) -> str:
     res = solo_publish.git(
         cfg.root, "symbolic-ref", "--short", "-q", "HEAD", check=False
@@ -46,7 +41,7 @@ def push_current_branch(cfg: Config) -> str:
     default = solo_publish.default_branch(cfg.root)
     if branch == default:
         raise SoloError(f"refusing to push the default branch ({default})")
-    if not item_branch_re(cfg).match(branch):
+    if not solo_gh.item_branch_re(cfg).match(branch):
         raise SoloError(
             f"{branch} is not an item branch (solo/{cfg.id_prefix}-NNN or solo/{cfg.id_prefix}-NNN-N)"
         )
@@ -647,9 +642,9 @@ def create_branch(cfg: Config, item_id: str) -> str:
         .stdout.decode()
         .split()
     )
-    pattern = re.compile(rf"^solo/{re.escape(item_id)}(?:-(\d+))?$")
+    pattern = solo_gh.item_branch_re(cfg, item_id)
     taken = [
-        int(m.group(1) or 1)
+        int(m.group("n") or 1)
         for m in (pattern.match(r.removeprefix("origin/")) for r in refs)
         if m
     ]
@@ -665,12 +660,12 @@ def _require_item_branch(cfg: Config, item_id: str | None = None) -> tuple[str, 
     default = solo_publish.default_branch(cfg.root)
     if branch == default:
         raise SoloError(f"refusing to work on the default branch ({default})")
-    if not item_branch_re(cfg).match(branch):
+    if not solo_gh.item_branch_re(cfg).match(branch):
         raise SoloError(
             f"{branch} is not an item branch (solo/{cfg.id_prefix}-NNN or solo/{cfg.id_prefix}-NNN-N)"
         )
-    if item_id is not None and not re.fullmatch(
-        rf"solo/{re.escape(item_id)}(?:-\d+)?", branch
+    if item_id is not None and not solo_gh.item_branch_re(cfg, item_id).fullmatch(
+        branch
     ):
         raise SoloError(f"the checked-out branch {branch} is not a branch of {item_id}")
     return branch, default

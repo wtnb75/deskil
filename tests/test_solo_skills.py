@@ -2071,6 +2071,12 @@ def test_init_cleanup_gate_goes_on_after_a_no():
     assert "still run `next`" in prompt and "--approval" in prompt
 
 
+def test_init_find_legacy_asks_before_migrating():
+    prompt = flow_states(flow_path("init"))["find_legacy"]["prompt"]
+    assert "ask the user whether to migrate" in prompt
+    assert "wait for the answer" in prompt
+
+
 @WIKI
 def test_wiki_show_diff_passes_a_fixed_approval_in_loop_mode():
     prompt = flow_states(flow_path("wiki"))["show_diff"]["prompt"]

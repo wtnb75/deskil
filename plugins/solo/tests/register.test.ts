@@ -9,7 +9,11 @@ type Handler = (
 ) => Promise<unknown>
 
 // Runs the hook once with fakes and returns what it wrote (path -> text).
-async function run(session: () => Promise<string>): Promise<Record<string, string>> {
+async function run(
+  session: () => Promise<string>,
+  saved?: string,
+  limits: unknown[] = [{ kind: 'five_hour', percentUsed: 10, resetsAt: 'x' }],
+): Promise<Record<string, string>> {
   let handler: Handler | undefined
   ;(register as unknown as (on: (n: string, h: Handler) => void) => void)(
     (_name, h) => {
@@ -22,13 +26,17 @@ async function run(session: () => Promise<string>): Promise<Record<string, strin
     clock: { now: async () => 1_000 },
     session: { id: session },
     fs: {
+      read: async () => {
+        if (saved === undefined) throw new Error('missing')
+        return saved
+      },
       write: async (p: string, t: string) => {
         written[p] = t
       },
     },
   }
   const e = {
-    rateLimits: [{ kind: 'five_hour', percentUsed: 10, resetsAt: 'x' }],
+    rateLimits: limits,
     cost: { usd: 2 },
   }
   await handler?.($, e, x => x)
@@ -47,4 +55,16 @@ test('the limits are still saved when the session id cannot be read', async () =
   const data = JSON.parse(written['/c/rate-limits.json']!)
   expect(data.rate_limits.five_hour.used_percentage).toBe(10)
   expect(data).not.toHaveProperty('session_id')
+})
+
+test('a measurement without limits keeps the saved ones', async () => {
+  const saved = JSON.stringify({
+    saved_at: 0.5,
+    rate_limits: { five_hour: { used_percentage: 85 } },
+  })
+  const written = await run(async () => 'sess-1', saved, [])
+  const data = JSON.parse(written['/c/rate-limits.json']!)
+  expect(data.saved_at).toBe(0.5)
+  expect(data.rate_limits.five_hour.used_percentage).toBe(85)
+  expect(data.cost_usd).toBe(2)
 })

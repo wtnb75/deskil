@@ -1,6 +1,7 @@
 """`solo publish`: collecting changes, a temporary worktree, commit and push."""
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -187,12 +188,61 @@ def test_building_blocks_move_only_the_changes_and_leave_the_tree_alone(repo):
 
 
 def test_stale_worktrees_are_removed_on_prepare(repo):
-    old = sp.prepare_worktree(repo.cfg, "origin/main", "20261212-000001")
+    old = repo.work / ".solo/cache/publish-20261212-000001"
+    git(repo.work, "worktree", "add", "--detach", str(old), "origin/main")
     new = sp.prepare_worktree(repo.cfg, "origin/main", "20261212-000002")
     assert not old.exists() and new.exists()
     sp.cleanup(repo.cfg, new)
     assert not new.exists()
     assert "publish-" not in git(repo.work, "worktree", "list")
+
+
+def test_worktree_in_use_survives_another_prepare(repo):
+    held = sp.prepare_worktree(repo.cfg, "origin/main", "merge-1")
+    other = sp.prepare_worktree(repo.cfg, "origin/main", "20261212-000002")
+    assert held.exists() and other.exists()
+    sp.cleanup(repo.cfg, held)
+    sp.cleanup(repo.cfg, other)
+    assert not held.exists() and not other.exists()
+
+
+def test_same_stamp_does_not_take_over_a_worktree_in_use(repo):
+    first = sp.prepare_worktree(repo.cfg, "origin/main", "merge-1")
+    second = sp.prepare_worktree(repo.cfg, "origin/main", "merge-1")
+    assert first != second
+    assert first.exists() and second.exists()
+    sp.cleanup(repo.cfg, first)
+    sp.cleanup(repo.cfg, second)
+
+
+HOLD = """
+import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import solo_config, solo_publish
+cfg = solo_config.load_config(Path(sys.argv[2]))
+print(solo_publish.prepare_worktree(cfg, "origin/main", "merge-1"), flush=True)
+time.sleep(60)
+"""
+
+
+def test_worktree_of_another_process_is_removed_only_after_it_ends(repo):
+    engine = str(Path(sp.__file__).parent)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", HOLD, engine, str(repo.work)],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        held = Path(proc.stdout.readline().strip())
+        assert held.is_dir()
+        sp.cleanup(repo.cfg, sp.prepare_worktree(repo.cfg, "origin/main", "2"))
+        assert held.is_dir()
+    finally:
+        proc.kill()
+        proc.wait()
+    sp.cleanup(repo.cfg, sp.prepare_worktree(repo.cfg, "origin/main", "3"))
+    assert not held.exists()
 
 
 def test_apply_refuses_a_symlink_source(repo, tmp_path):
