@@ -998,6 +998,11 @@ def _find_branch(cfg: Config, item_id: str, default: str) -> tuple[str, bool] | 
     return None
 
 
+def _problem(cfg: Config, action: str, exc: Exception) -> str:
+    """A one-line note about a step of `loop fail` that raised."""
+    return f"could not {action}: {' '.join(_shown(cfg, exc).split())[:120]}"
+
+
 def _park_pr(
     cfg: Config, item_id: str, reason: str, default: str
 ) -> tuple[str | None, list[str]]:
@@ -1010,51 +1015,64 @@ def _park_pr(
     if mine:
         pr = max(mine, key=lambda p: int(p["number"]))
         number = str(pr["number"])
+        # a timeout must not leave here: the URL of the pull request is already known
         if not pr.get("isDraft"):
-            res = _gh_plain(cfg, "pr", "ready", number, "--undo")
-            if res.returncode != 0:
-                notes.append(
-                    f"could not make the pull request a draft: {(res.stderr or res.stdout).strip()[:120]}"
-                )
-        _gh_plain(
-            cfg,
-            "pr",
-            "comment",
-            number,
-            "--body",
-            f"The loop gave up on {item_id}: {reason}",
-        )
+            try:
+                res = _gh_plain(cfg, "pr", "ready", number, "--undo")
+                if res.returncode != 0:
+                    notes.append(
+                        f"could not make the pull request a draft: {(res.stderr or res.stdout).strip()[:120]}"
+                    )
+            except SoloError as exc:
+                notes.append(_problem(cfg, "make the pull request a draft", exc))
+        try:
+            _gh_plain(
+                cfg,
+                "pr",
+                "comment",
+                number,
+                "--body",
+                f"The loop gave up on {item_id}: {reason}",
+            )
+        except SoloError as exc:
+            notes.append(_problem(cfg, "comment on the pull request", exc))
         return str(pr["url"]), notes
     branch = _find_branch(cfg, item_id, default)
     if branch is None:
         return None, ["no pull request: there is no branch with changes"]
     name, local_only = branch
     if local_only:
-        # an error must not leave here: the failure is counted after this function
         try:
             solo_branch.check_no_copy_in_branch(cfg, name)
         except (SoloError, OSError) as exc:
             return None, [f"did not push {name}: {_shown(cfg, str(exc))}"]
         ref = f"refs/heads/{name}"
-        pushed = solo_publish.git(
-            cfg.root, "push", "origin", f"{ref}:{ref}", check=False
-        )
+        try:
+            pushed = solo_publish.git(
+                cfg.root, "push", "origin", f"{ref}:{ref}", check=False
+            )
+        except SoloError as exc:
+            return None, [_problem(cfg, f"push {name}", exc)]
         if pushed.returncode != 0:
             return None, [f"could not push {name}"]
-    created = _gh_plain(
-        cfg,
-        "pr",
-        "create",
-        "--draft",
-        "--base",
-        default,
-        "--head",
-        name,
-        "--title",
-        f"{item_id}: failed attempt",
-        "--body",
-        f"The loop gave up on {item_id}: {reason}",
-    )
+    try:
+        created = _gh_plain(
+            cfg,
+            "pr",
+            "create",
+            "--draft",
+            "--base",
+            default,
+            "--head",
+            name,
+            "--title",
+            f"{item_id}: failed attempt",
+            "--body",
+            f"The loop gave up on {item_id}: {reason}",
+        )
+    except SoloError as exc:  # the request may have reached GitHub before the timeout
+        action = f"create a draft pull request for {name} (it may exist anyway)"
+        return None, [_problem(cfg, action, exc)]
     if created.returncode != 0:
         return None, [
             f"could not create a draft pull request: {(created.stderr or created.stdout).strip()[:120]}"
@@ -1155,12 +1173,14 @@ def fail_item(
     run_id: str | None,
     now: datetime.datetime,
 ) -> str:
-    """Give up on an item: park its work as a draft PR and count the failure in the run.
+    """Give up on an item: count the failure in the run and park its work as a draft PR.
 
     The item file is not touched: it stays `ready` on the default branch, so it cannot
     conflict with the `done` version in the parked PR. `next_item` skips an item with an
     open PR, and the reason is on the PR (comment) and in the run record.
-    The run is updated whatever happens, so a failed item is not tried again in this run.
+    The run is updated before anything is parked, so that the failure is counted (and the
+    item is not tried again in this run) even when parking fails or is interrupted. An
+    error while parking becomes a note; the URL of the PR is added to the record afterwards.
     """
     run = load_run(cfg, run_id)
     # A recorded refusal is checked again: an older version may have written it unchecked.
@@ -1170,15 +1190,31 @@ def fail_item(
             f"no reason given for {item_id} and `merge` recorded no refusal for it "
             "(use --reason-file)"
         )
-    default = solo_publish.default_branch(cfg.root)
-    solo_publish.git(cfg.root, "fetch", "origin", check=False)
-    url, notes = _park_pr(cfg, item_id, reason, default)
     with updating(cfg, run.id) as fresh:
         if item_id not in fresh.tried:
             fresh.tried.append(item_id)
-        fresh.failed.append({"id": item_id, "reason": reason, "pr": url or ""})
+        fresh.failed.append({"id": item_id, "reason": reason, "pr": ""})
         fresh.consecutive_failures += 1
         fresh.processed += 1
+    url, notes = None, []
+    try:
+        default = solo_publish.default_branch(cfg.root)
+        try:
+            solo_publish.git(cfg.root, "fetch", "origin", check=False)
+        except SoloError as exc:  # like a failed fetch: park with the refs at hand
+            notes.append(_problem(cfg, "fetch origin", exc))
+        url, parked = _park_pr(cfg, item_id, reason, default)
+        notes += parked
+    except Exception as exc:  # noqa: BLE001 - the failure is recorded: always report it
+        notes.append(_problem(cfg, "park the work", exc))
+    if url:
+        try:
+            with updating(cfg, run.id) as fresh:
+                # other items of the wave may have failed meanwhile: find this one
+                entry = next(f for f in reversed(fresh.failed) if f["id"] == item_id)
+                entry["pr"] = url
+        except (SoloError, OSError) as exc:
+            notes.append(_problem(cfg, "add the pull request to the record", exc))
     out = [f"failed: {item_id}: {reason}"]
     if url:
         out.append(f"draft pull request: {url}")
