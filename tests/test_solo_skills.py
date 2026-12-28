@@ -587,7 +587,7 @@ def test_impl_security_review_prompts():
         "comment" in prompt and "claim" in prompt and "not as a verified fact" in prompt
     )
     assert "actual behavior" in prompt and "rejected/<ID>.md" in prompt
-    assert "B-110" in prompt
+    assert "note on its attack surface, read it" in prompt
     assert "no upstream" in prompt and "explicit baseline" in prompt
     assert states["simplify"]["choices"][1]["goto"] == "security_check"
     assert states["security_review"]["max_visits"] == 2
@@ -927,6 +927,36 @@ def test_full_review_points_forbid_repository_item_ids_in_distributed_skills():
     text = points.read_text(encoding="utf-8")
     flow_skill = text[text.index("- flow-skill (") : text.index("- docs (")]
     assert "item ID" in flow_skill and "distributed" in flow_skill
+
+
+def test_full_review_points_do_not_depend_on_this_repository():
+    points = SKILLS_DIR / "full-review" / "prompts" / "review-points.md"
+    text = points.read_text(encoding="utf-8")
+    for needle in (
+        "solo_merge",
+        "_ci_expected",
+        "docs/attack-surface.md",
+        "task test",
+        "task lint",
+    ):
+        assert needle not in text, needle
+
+
+def test_distributed_solo_plugin_has_no_repository_specific_values():
+    needles = (
+        "B-110",
+        "_ci_expected",
+        "3 minutes",
+        "three minutes",
+        "task test",
+        "task lint",
+    )
+    for path in (ROOT / "plugins" / "solo").rglob("*"):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        data = path.read_bytes()  # the plugin may hold binary files
+        for needle in needles:
+            assert needle.encode() not in data, f"{path}: {needle}"
 
 
 def test_full_review_points_table_covers_every_kind_and_is_referenced():
@@ -1957,6 +1987,11 @@ def test_impl_documents_that_flow_edits_do_not_reach_the_running_run_and_force_i
     for name in ("SKILL.md", "flow.toml"):
         assert "next run" in texts[name], name
         assert "does not affect the running run" in texts[name], name
+    # the agent is distributed: it keeps the exception without naming a path of this repository
+    agent = texts["impl-worker.md"]
+    assert "changes the definition of the running `impl` flow itself" in agent
+    assert "add `--force` to the `next` of that run" in agent
+    assert "plugins/solo/" not in agent
 
 
 @IMPL
