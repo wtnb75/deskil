@@ -26,6 +26,9 @@ CACHE_DIR = Path(".solo") / "cache"
 # The attack-surface memo that the `full-review` skill writes.
 SECURITY_MEMO_PATH = "docs/attack-surface.md"
 WORKTREE_PREFIX = "publish-"
+# Lock files of the temporary worktrees: not under the worktree (it would be committed), and not
+# matching `publish-*`.
+LOCK_DIR = "locks"
 DEFAULT_TITLE = "solo: update backlog"
 MAX_SUMMARY_ITEMS = 20
 
@@ -367,16 +370,64 @@ def _remove_worktree(cfg: Config, wt: Path) -> None:
         shutil.rmtree(wt, ignore_errors=True)
 
 
+# The locks of the worktrees that this process uses. The OS drops them when the process ends.
+_held_locks: dict[Path, contextlib.AbstractContextManager[None]] = {}
+
+
+def _lock_path(cache: Path, name: str) -> Path:
+    return cache / LOCK_DIR / f"{name}.lock"
+
+
+def _release_lock(wt: Path) -> None:
+    lock = _held_locks.pop(wt, None)
+    if lock is not None:
+        lock.__exit__(None, None, None)
+
+
+def _remove_stale_worktrees(cfg: Config, cache: Path) -> None:
+    """Remove the worktrees (and lock files) whose lock no process holds."""
+    names = {p.name for p in cache.glob(f"{WORKTREE_PREFIX}*")}
+    names |= {p.stem for p in (cache / LOCK_DIR).glob(f"{WORKTREE_PREFIX}*.lock")}
+    for name in sorted(names):
+        # TimeoutError: in use
+        with (
+            contextlib.suppress(TimeoutError),
+            file_lock(_lock_path(cache, name), 0),
+        ):
+            if os.path.lexists(cache / name):
+                _remove_worktree(cfg, cache / name)
+            _lock_path(cache, name).unlink(missing_ok=True)
+
+
 def prepare_worktree(cfg: Config, base: str, stamp: str) -> Path:
-    """A detached worktree of `base` at `.solo/cache/publish-<stamp>`; stale ones are removed."""
+    """A detached worktree of `base` at `.solo/cache/publish-<stamp>`; stale ones are removed.
+
+    The worktree is locked until `cleanup`, so that another process does not remove it.
+    `-1`, `-2`, ... is added to the name when a worktree in use has it.
+    """
     cache = cfg.root / CACHE_DIR
-    if cache.is_dir():
-        for old in cache.glob(f"{WORKTREE_PREFIX}*"):
-            _remove_worktree(cfg, old)
-    git(cfg.root, "worktree", "prune", check=False)
-    wt = cache / f"{WORKTREE_PREFIX}{stamp}"
-    cache.mkdir(parents=True, exist_ok=True)
-    git(cfg.root, "worktree", "add", "--detach", str(wt), base)
+    try:
+        # one at a time: lock files are created and removed only under this lock
+        with file_lock(cache / LOCK_DIR / "worktrees.lock", REMOTE_LOCK_TIMEOUT):
+            _remove_stale_worktrees(cfg, cache)
+            git(cfg.root, "worktree", "prune", check=False)
+            name = f"{WORKTREE_PREFIX}{stamp}"
+            for n in itertools.count(1):
+                wt = cache / name
+                if wt not in _held_locks and not os.path.lexists(wt):
+                    lock = file_lock(_lock_path(cache, name), 0)
+                    with contextlib.suppress(TimeoutError):
+                        lock.__enter__()
+                        break
+                name = f"{WORKTREE_PREFIX}{stamp}-{n}"
+            _held_locks[wt] = lock
+            try:
+                git(cfg.root, "worktree", "add", "--detach", str(wt), base)
+            except BaseException:
+                _release_lock(wt)
+                raise
+    except OSError as exc:  # TimeoutError too
+        raise SoloError(f"cannot prepare a worktree: {exc}") from exc
     return wt
 
 
@@ -519,7 +570,10 @@ def commit_and_push(wt: Path, branch: str, title: str, body: str = "") -> None:
 
 
 def cleanup(cfg: Config, wt: Path) -> None:
-    _remove_worktree(cfg, wt)
+    try:
+        _remove_worktree(cfg, wt)
+    finally:
+        _release_lock(wt)
 
 
 class PublishConflict(SoloError):

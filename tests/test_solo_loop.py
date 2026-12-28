@@ -510,6 +510,24 @@ def write_cost(usd, saved_at, limits=None, session="S1"):
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
+def test_limits_kept_by_a_cost_only_reading_are_still_used(monkeypatch):
+    # the file the solo mod writes for a measurement with a cost and no limits
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S1")
+    monkeypatch.delenv("OPENCODE_SESSION_ID", raising=False)
+    path = sl.rate_limits_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "saved_at": 1000.0,
+        "rate_limits": {"five_hour": {"used_percentage": 85}},
+        "cost_usd": 3,
+        "cost_saved_at": 1600.0,
+        "session_id": "S1",
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert sl.read_remaining(1700.0).five_hour == 15
+    assert sl.read_cost(1700.0) == (3.0, None)
+
+
 def cost_setup(repo, fake_gh, start_usd, loop_toml="[loop]\nmax_cost_usd = 5\n"):
     push_to_main(repo, {"docs/backlog/B-010.md": ready()})
     cfg = cfg_with(repo.work, loop_toml)
