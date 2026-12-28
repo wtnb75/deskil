@@ -1482,8 +1482,13 @@ def test_a_run_that_does_not_merge_refuses_a_real_merge(tmp_path, fake_gh, clock
 def test_merge_never_on_origin_refuses_a_run_that_says_merge(tmp_path, fake_gh, clock):
     repo, cfg = setup(tmp_path, fake_gh, config=NEVER)
     run = start_loop_run(cfg)
-    run.merge_mode = "merge"  # only the config of origin forbids it now
+    run.merge_mode = "merge"
     sl.save_run(cfg, run)
+    # The working tree says "auto": only the config of origin forbids the merge.
+    (repo.work / ".solo/config.toml").write_text(
+        '[loop]\nmerge = "auto"\n', encoding="utf-8"
+    )
+    cfg = sc.load_config(repo.work)
     with pytest.raises(sm.MergeRefused, match="loop.merge"):
         run_merge(cfg, clock, run.id)
     assert merge_calls(fake_gh) == []
