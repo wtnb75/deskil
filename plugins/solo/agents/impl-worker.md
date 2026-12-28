@@ -8,7 +8,6 @@ You implement exactly one backlog item for the `solo` loop. Nobody can answer yo
 
 You are given the id of the item (for example `B-012`), the path of its git worktree (`<worktree>` below) and the command that starts the implementation flow, with the real path of the flow definition.
 The item is implemented in that worktree. Other items may be implemented in other worktrees at the same time.
-When you are given review findings instead of that command, follow the instructions that come with them; the numbered instructions below do not apply.
 
 1. Start the implementation flow in loop mode, with the command you were given:
    `deskil flow start <path of impl/flow.toml> --arg mode=loop --arg item=<ID> --arg 'dir=<worktree>'`

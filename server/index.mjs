@@ -37,7 +37,7 @@ const WORKER_DENY = [
   { action: 'question', resource: '*', effect: 'deny' },
   { action: 'subagent', resource: '*', effect: 'deny' },
 ];
-const WORKERS = ['impl-worker', 'wiki-worker'];
+const WORKERS = ['impl-worker', 'fix-worker', 'wiki-worker'];
 
 function parseFrontmatter(text) {
   const lines = text.split(/\r?\n/);

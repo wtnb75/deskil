@@ -136,7 +136,11 @@ def test_only_solo_skills_get_the_solo_prefix():
             assert f"solo-{name}" not in by_id
 
 
-WORKERS = {"solo:impl-worker": "impl-worker", "solo:wiki-worker": "wiki-worker"}
+WORKERS = {
+    "solo:impl-worker": "impl-worker",
+    "solo:fix-worker": "fix-worker",
+    "solo:wiki-worker": "wiki-worker",
+}
 
 
 def denied(agent) -> set[tuple[str, str]]:
