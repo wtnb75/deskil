@@ -15,6 +15,11 @@
           "type": "string",
           "default": "docs/backlog"
         },
+        "default_parallel": {
+          "description": "Mark new items with `parallel = true`; refine then leaves the mark on unless there is a concrete reason not to.",
+          "type": "boolean",
+          "default": false
+        },
         "id_prefix": {
           "description": "Prefix of the item ids, upper-case letters.",
           "type": "string",

@@ -96,9 +96,13 @@ module whose `path` holds one of them. If any file it changes, or may change, is
 such as the README, a lock file, a shared configuration) or you are not sure, run `deskil solo set <ID> modules ''` (no
 modules): test and lint of an item with modules can leave out the top-level ones of the config.
 `unknown key: modules` means the installed deskil is old: tell the user to run `uv tool upgrade deskil`.
-Then decide whether the loop may implement it beside other items: only if it has `modules` and you are sure that it changes
+Then decide whether the loop may implement it beside other items. Read the key `project.default_parallel` in
+`.solo/config.toml`. When it is not set or `false`: only if it has `modules` and you are sure that it changes
 nothing else, run `deskil solo set <ID> parallel true`. Otherwise leave the mark off
-(run `deskil solo set <ID> parallel false` if the item already has it): it is then implemented alone."""
+(run `deskil solo set <ID> parallel false` if the item already has it): it is then implemented alone.
+When `project.default_parallel` is `true`: run `deskil solo set <ID> parallel true`, unless there is a concrete reason not to
+(the item has no `modules`, or it changes shared files outside its modules). Only with such a reason run
+`deskil solo set <ID> parallel false`."""
 
 [[states.write_ready.choices]]
 label = "next"

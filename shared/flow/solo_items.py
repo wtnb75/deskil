@@ -383,6 +383,7 @@ def new_item_text(
     today: datetime.date,
     language: str,
     category: str | None = None,
+    parallel: bool = False,
 ) -> str:
     """The text of a new `todo` item: front matter and a body template."""
     lines = [
@@ -395,6 +396,8 @@ def new_item_text(
         lines.append(f"category = {_toml_string(category)}")
     if deps:
         lines.append("depends = [" + ", ".join(_toml_string(d) for d in deps) + "]")
+    if parallel:
+        lines.append("parallel = true")
     lines += [f"created = {today.isoformat()}", "+++", ""]
     for heading in NEW_HEADINGS.get(language, NEW_HEADINGS["en"]):
         lines += [heading, "", ""]
