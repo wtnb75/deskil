@@ -1342,6 +1342,37 @@ def test_loop_review_gives_the_reviewer_only_the_diff_and_the_acceptance_criteri
 
 
 @LOOP
+def test_loop_review_without_an_answer_is_retried_once_and_is_not_clean():
+    states, _, _ = loop_notes()
+    review = " ".join(states["review"]["prompt"].split())
+    assert "start a new one exactly once" in review
+    assert "the item is **unreviewed**" in review
+    assert "counts as clean" not in review
+    assert "deskil solo loop note <ID> --kind limit --run <record id>" in review
+    assert "independent review could not be done" in review
+    whens = " ".join(c["when"] for c in states["review"]["choices"])
+    assert "reviews could not be done" not in whens
+
+
+@LOOP
+def test_loop_merge_step_hands_over_an_unreviewed_item_instead_of_merging(tmp_path):
+    states, _, _ = loop_notes()
+    merge = " ".join(states["merge"]["prompt"].split())
+    assert "**unreviewed**" in merge
+    assert "`deskil solo merge <ID> --check-only --run <record id>`" in merge
+    assert "never run the command without `--check-only` for it" in merge
+    merged = states["merge"]["choices"][0]
+    assert merged["label"] == "merged" and "`checked: <url>`" in merged["when"]
+    # the other items of the wave keep their way: reviewed ones and `skip` ones are merged
+    assert "For every other item" in merge
+    assert "`deskil solo merge <ID> --run <record id>`" in merge
+    for review in (["skip"], ["run", "clean"], ["run", "findings", "fixed"]):
+        results = ["started", "next", "pr", *review, "removed", "merge", "merged"]
+        out = path_of("loop", [*results, "stop", "no"], tmp_path)
+        assert out[-5:] == ["merge", "next", "finish", "wiki_check", "report"]
+
+
+@LOOP
 def test_loop_stops_at_once_when_nothing_can_be_done(tmp_path):
     out = path_of("loop", ["started", "stop", "no"], tmp_path)
     assert out == ["start", "next", "finish", "wiki_check", "report"]
@@ -1657,7 +1688,7 @@ def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_th
             "mode_check": ["run_id"],
             "cleanup": ["run_id", "wave"],
             "handoff": ["run_id", "merge_only", "wave"],
-            "review": ["merge_only", "wave"],
+            "review": ["run_id", "merge_only", "wave"],
             "review_fix": ["run_id", "merge_only", "wave"],
         }.get(name, [])
         assert step.get("notes", []) == want, name

@@ -105,7 +105,7 @@ when = "Every item said `skip: ...`"
 goto = "cleanup"
 
 [states.review]
-notes = ["merge_only", "wave"]
+notes = ["run_id", "merge_only", "wave"]
 prompt = """Review the change of each item that `review_check` said `run` for, with a reviewer that did not write it: for each item start a new subagent with the `Agent` tool (in opencode, the `subagent` tool),
 using a general-purpose agent (`general` in opencode), not `solo:impl-worker`; start them all in one response. Give it only two things: the diff and the acceptance criteria of its item. The diff is the output of `deskil solo -C '<worktree>' diff`
 (the subagent runs it itself, with the real path; it is the whole change against origin's default branch). The acceptance criteria are the `## Acceptance`
@@ -116,14 +116,18 @@ output must still work), reach (other callers, tests and documents that the chan
 the actual behavior (not by a comment or a description). Only when the change touches configuration or CLI output, also performance, token use
 and clarity of messages. Files are read under `<worktree>`. It must treat every code comment as a claim, not as a fact. It reports findings as `file:line: finding`, one per line,
 or the single line `no findings`. It changes nothing.
-If the subagent of an item cannot be started or gives no usable answer, that item counts as clean: the author's own review has been done.
-Keep the findings text of each item for the next step."""
+A usable answer is one of those two forms. If the subagent of an item cannot be started or gives no usable answer, start a new one exactly once,
+for that item only, with the same two things. If that fails too, the item is **unreviewed**: it has not failed, but it is not clean either, and this run
+does not merge it (the `merge` or `handoff` step leaves its pull request open). Record that at once: write
+`independent review could not be done: left open for a person to merge` with the Write tool to `.solo/cache/note.txt` and run
+`deskil solo loop note <ID> --kind limit --run <record id> --file .solo/cache/note.txt`.
+Keep the findings text of each item, and the list of the unreviewed items, for the later steps."""
 max_visits = 200
 on_exceed = "finish"
 
 [[states.review.choices]]
 label = "clean"
-when = "No item has a finding, or the reviews could not be done"
+when = "No item has a finding (an unreviewed item has none)"
 goto = "cleanup"
 
 [[states.review.choices]]
@@ -217,7 +221,10 @@ goto = "fail"
 
 [states.merge]
 notes = ["run_id", "merge_only", "wave"]
-prompt = """For each item of the wave that has not failed, one at a time in priority order (never two at once), run `deskil solo merge <ID> --run <record id>`. It checks every condition (marked acceptance criteria, build, test and lint on the branch,
+prompt = """Handle each item of the wave that has not failed, one at a time in priority order (never two at once).
+For an item that the `review` step left **unreviewed**, run `deskil solo merge <ID> --check-only --run <record id>`, and never run the command without `--check-only` for it:
+it checks the same conditions, leaves the pull request open for a person and prints `checked: <url>`; a refusal is a failure as below.
+For every other item (reviewed, or `review_check` said `skip`), run `deskil solo merge <ID> --run <record id>`. It checks every condition (marked acceptance criteria, build, test and lint on the branch,
 CI, mergeability) and merges only if all hold. Exit code 0 prints `merged: <url>`; exit code 1 prints `refused: <reason>` as its first line, and the item has failed.
 The command waits for CI, so it can take several minutes. Run it with the maximum timeout that the tool you run it with allows (the default
 timeout is too short). If it still moves to the background, wait for its completion notice and use that result. Do not start it a second time."""
@@ -226,7 +233,7 @@ on_exceed = "finish"
 
 [[states.merge.choices]]
 label = "merged"
-when = "Every item printed `merged: <url>` and no item of the wave has failed"
+when = "Every item printed `merged: <url>` (an unreviewed item: `checked: <url>`) and no item of the wave has failed"
 goto = "next"
 
 [[states.merge.choices]]
@@ -291,7 +298,7 @@ on_exceed = "report"
 
 [states.report]
 notes = ["run_id"]
-prompt = """Run `deskil solo loop report --run <record id>` and report its output as it is: the items merged, the items that failed and why,
+prompt = """Run `deskil solo loop report --run <record id>` and report its output as it is: the items merged, the items handed over (with their notes, such as an independent review that could not be done), the items that failed and why,
 why the loop stopped, the `WIKI:` line of the wiki update if there was one (or the `no: ...` line of `deskil solo wiki enabled`: the wiki was not updated), the line of `deskil solo loop finish` (if it says `stayed on ...`, tell why: a person has to look at that branch), and the `(manual)` conditions that nobody has checked yet (a person has to try those on a real device)."""
 end = true
 
