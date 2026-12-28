@@ -1081,6 +1081,25 @@ def test_publish_include_ignores_a_loosened_local_list(guarded, fake_gh, capsys)
     assert_refused(guarded, fake_gh, capsys, "Taskfile.yml")
 
 
+@pytest.mark.parametrize("include", ["o*", "CLAUDE.md"])
+def test_publish_include_ignores_a_moved_local_backlog_dir(
+    guarded, fake_gh, capsys, include
+):
+    write_work(guarded, ".solo/config.toml", '[project]\nbacklog_dir = "ops"\n')
+    write_work(guarded, "CLAUDE.md")
+    write_work(guarded, "ops/run.sh")
+    assert_refused(guarded, fake_gh, capsys, include)
+
+
+def test_publish_include_refuses_a_named_always_carried_protected_path(
+    tmp_path, fake_gh, monkeypatch, capsys
+):
+    repo = make_repo(tmp_path, '[security]\nprotected_paths = ["docs/backlog/"]\n')
+    monkeypatch.chdir(repo.work)
+    add_local_item(repo)
+    assert_refused(repo, fake_gh, capsys, "docs/backlog")
+
+
 def test_publish_include_reads_the_list_of_a_freshly_fetched_origin(
     repo, fake_gh, monkeypatch, capsys
 ):

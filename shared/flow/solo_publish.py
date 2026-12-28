@@ -245,8 +245,8 @@ def allowed_paths(cfg: Config, include: list[str]) -> list[str]:
     return paths
 
 
-def _protected_on(cfg: Config, base: str) -> tuple[str, ...]:
-    """`[security] protected_paths` of the config on `base`; empty when `base` has no config.
+def _config_on(cfg: Config, base: str) -> Config | None:
+    """The config on `base`; None when `base` has no config.
 
     Never read from the working tree, which could drop entries. A config that cannot be read
     is an error: there is no falling back.
@@ -254,10 +254,10 @@ def _protected_on(cfg: Config, base: str) -> tuple[str, ...]:
     path = CONFIG_PATH.as_posix()
     # a failure of git itself must not look like a missing file
     if not git(cfg.root, "ls-tree", base, "--", path).stdout:
-        return ()
+        return None
     try:
         text = git(cfg.root, "show", f"{base}:{path}").stdout.decode("utf-8")
-        return tuple(load_config_text(cfg.root, text).protected_paths)
+        return load_config_text(cfg.root, text)
     except (SoloError, UnicodeDecodeError) as exc:
         raise SoloError(f"cannot read {path} of {base}: {exc}") from exc
 
@@ -268,12 +268,16 @@ def _refuse_protected_include(
     """Stop `--include` from carrying a path that `merge` leaves to a person.
 
     Both the values as given and the changes found are checked (git expands directories and
-    wildcards). The changes of the paths that are always carried are not `--include`'s.
+    wildcards). The changes of the paths that are always carried are not `--include`'s; those
+    paths come from the config on `base` too, so that a local `backlog_dir` cannot hide any.
     """
     if not include:
         return
-    listed = _protected_on(cfg, base)
-    always = allowed_paths(cfg, [])
+    origin = _config_on(cfg, base)
+    if origin is None:
+        return
+    listed = tuple(origin.protected_paths)
+    always = allowed_paths(origin, [])
     found = [
         c.path
         for c in changes
