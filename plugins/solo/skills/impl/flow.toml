@@ -89,9 +89,9 @@ Otherwise run `deskil solo status` (it prints `clean`, or one line per changed f
 directory) would be lost to the new branch or mixed into it. If there are none, choose `clean`.
 If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with
 `deskil solo publish` (`publish_first`), and wait for the answer. Changes outside the backlog are the user's work in progress:
-do not touch them, and do not carry them.
+do not touch them, and do not carry them (the `prepare` step refuses to cut the branch while there are any).
 One exception: `publish` always carries `docs/attack-surface.md`, although `status` lists it as `other`. If it is listed, say in your
-question that `publish_first` publishes its changes too."""
+question that `publish_first` publishes its changes too, and that with `include` the `prepare` step will refuse to start."""
 notes = ["no_gate"]
 
 [[states.check_unpublished.choices]]
@@ -133,9 +133,8 @@ You are still on the default branch: change no file in this step and cut no bran
 If the decision or the acceptance criteria are not enough to implement the item,
 the specification is insufficient: in interactive mode ask the user, wait for the answer, and go on with `ok` once it is clear;
 in loop mode never ask, choose `insufficient` and give the reason.
-Otherwise turn the decision into a plan. Count the files the change touches, leaving out tests and documents:
-2 or fewer needs only a short list in your reply; 3 or more gets a plan file in the project's usual place for plans
-(if the superpowers:writing-plans skill is available, use it). Do not widen the scope beyond the item."""
+Otherwise turn the decision into a plan, given in your reply: in this step write no file, not even a plan file (`prepare` refuses
+to cut the branch while there are uncommitted files outside the backlog). Do not widen the scope beyond the item."""
 
 [[states.plan.choices]]
 label = "ok"
@@ -151,8 +150,11 @@ goto = "report_insufficient"
 prompt = """Run `deskil solo branch {{arg.item}}` (in interactive mode: `deskil solo branch <ID>`). It fetches origin, cuts the work branch
 `solo/<ID>` from the default branch of origin (not from the local one, without tracking), takes `solo/<ID>-2`, `-3`, ... when
 `solo/<ID>` already exists, and prints `branch: <name>`. Changes that you chose to carry (`include`) stay in the working tree through
-the switch. The plan is ready, so from here on you are on the work branch. If the command fails (for example the default branch cannot
-be found): in interactive mode stop and tell the user; in loop mode choose `failed` with the reason "cannot start: <what failed>"."""
+the switch. It refuses, without switching, when there are uncommitted changes outside the backlog (they would end up in the pull request).
+The plan is ready, so after it succeeds you are on the work branch. If the command fails (for that reason, or for example because the
+default branch cannot be found): in interactive mode tell the user the reason the command printed (with the file names) and choose
+`failed`; in loop mode choose `failed` with the reason "cannot start: <what failed>". Never commit, stash, move or delete the user's
+changes to get past the refusal."""
 
 [[states.prepare.choices]]
 label = "ok"
@@ -165,7 +167,9 @@ when = "The command failed and the work could not start"
 goto = "report_insufficient"
 
 [states.implement]
-prompt = """Implement the plan, writing each test first and watching it fail before the code
+prompt = """If the change touches 3 or more files, leaving out tests and documents, first write the plan to a plan file in the project's
+usual place for plans (if the superpowers:writing-plans skill is available, use it); for 2 or fewer the list in your reply is enough.
+Then implement the plan, writing each test first and watching it fail before the code
 (if the superpowers:test-driven-development skill is available, use it). Keep the change inside the scope of the item."""
 goto = "verify"
 

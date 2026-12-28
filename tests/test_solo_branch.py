@@ -129,6 +129,82 @@ def test_branch_keeps_uncommitted_changes(repo):
     ) == "changed\n"
 
 
+def modify_tracked(root):
+    (root / "src/x.py").write_text("x = 2\n", encoding="utf-8")
+    return "src/x.py"
+
+
+def stage_change(root):
+    modify_tracked(root)
+    git(root, "add", "src/x.py")
+    return "src/x.py"
+
+
+def delete_tracked(root):
+    (root / "src/x.py").unlink()
+    return "src/x.py"
+
+
+def add_untracked(root):
+    (root / "secret.txt").write_text("secret\n", encoding="utf-8")
+    return "secret.txt"
+
+
+def change_attack_surface(root):
+    (root / "docs/attack-surface.md").write_text("memo\n", encoding="utf-8")
+    return "docs/attack-surface.md"
+
+
+@pytest.mark.parametrize(
+    "dirty",
+    [
+        modify_tracked,
+        stage_change,
+        delete_tracked,
+        add_untracked,
+        change_attack_surface,
+    ],
+)
+def test_branch_refuses_changes_outside_the_backlog(repo, dirty):
+    path = dirty(repo.work)
+    before = git(repo.work, "status", "--porcelain")
+    with pytest.raises(sc.SoloError) as info:
+        sb.create_branch(repo.cfg, "B-012")
+    assert path in str(info.value) and "deskil solo publish" in str(info.value)
+    assert git(repo.work, "branch", "--show-current").strip() == "main"
+    assert git(repo.work, "branch", "--list", "solo/*") == ""
+    assert git(repo.work, "status", "--porcelain") == before
+
+
+def test_branch_refusal_shortens_a_long_list_of_files(repo):
+    for n in range(12):
+        (repo.work / f"f{n:02}.txt").write_text("x\n", encoding="utf-8")
+    with pytest.raises(sc.SoloError, match=r"f00\.txt.*and 2 more"):
+        sb.create_branch(repo.cfg, "B-012")
+
+
+def test_branch_cli_fails_on_changes_outside_the_backlog(repo, monkeypatch, capsys):
+    monkeypatch.chdir(repo.work)
+    add_untracked(repo.work)
+    assert solo.main(["branch", "B-012"]) == 1
+    assert "secret.txt" in capsys.readouterr().err
+
+
+def test_branch_carries_the_backlog_and_the_config(repo):
+    (repo.work / "docs/backlog/B-077.md").write_text(item_text(), encoding="utf-8")
+    (repo.work / ".solo/config.toml").write_text("# mine\n", encoding="utf-8")
+    assert sb.create_branch(repo.cfg, "B-012") == "solo/B-012"
+    assert (repo.work / "docs/backlog/B-077.md").is_file()
+
+
+def test_branch_is_not_stopped_by_ignored_files_and_tool_state(repo):
+    ignored_file(repo)
+    for rel in (".flow/runs/r1.json", ".solo/cache/pr-body.md"):
+        (repo.work / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo.work / rel).write_text("x", encoding="utf-8")
+    assert sb.create_branch(repo.cfg, "B-012") == "solo/B-012"
+
+
 @pytest.mark.parametrize("bad", ["B-12", "../x", "b-012", "B-012; rm", "X-012", ""])
 def test_branch_refuses_bad_ids(repo, bad):
     with pytest.raises(sc.SoloError, match="item id"):

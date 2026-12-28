@@ -693,6 +693,25 @@ def test_impl_plan_comes_before_prepare():
 
 
 @IMPL
+def test_impl_writes_the_plan_file_after_the_branch_is_cut():
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    plan = " ".join(states["plan"]["prompt"].split())
+    assert "write no file" in plan and "writing-plans" not in plan
+    implement = " ".join(states["implement"]["prompt"].split())
+    assert "plan file" in implement and "writing-plans" in implement
+
+
+@IMPL
+def test_impl_prepare_tells_the_user_why_the_branch_was_refused():
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    prepare = " ".join(states["prepare"]["prompt"].split())
+    assert "uncommitted changes outside the backlog" in prepare
+    assert "in interactive mode tell the user the reason" in prepare
+    assert "choose `failed`" in prepare
+    assert "Never commit, stash, move or delete" in prepare
+
+
+@IMPL
 def test_impl_prepare_failure_ends_in_report_insufficient(tmp_path):
     out = path_of("impl", ["found", "clean", "ok", "failed"], tmp_path)
     assert out[-1] == "report_insufficient" and "implement" not in out

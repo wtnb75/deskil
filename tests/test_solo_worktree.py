@@ -337,7 +337,9 @@ def test_remove_messages_never_hold_the_absolute_path(repo, capsys):
     assert solo.main(["loop", "worktree", "add", "B-001", "--run", run]) == 1
     (wt / "src/x.py").write_text("x = 3\n", encoding="utf-8")
     assert remove(run) == 1
+    git(wt, "restore", "src/x.py")  # `branch` refuses uncommitted changes
     assert solo.main(["-C", str(wt), "branch", "B-001"]) == 0
+    (wt / "src/x.py").write_text("x = 3\n", encoding="utf-8")
     assert remove(run) == 0
     assert remove(run) == 0
     seen = capsys.readouterr()

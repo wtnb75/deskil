@@ -1192,7 +1192,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "diff",
         help="the whole change of the checked-out branch against origin's default branch (untracked files too; ignored files and the backlog not)",
     )
-    p = sub.add_parser("branch", help="cut solo/<ID>[-N] from the default branch")
+    p = sub.add_parser(
+        "branch",
+        help="cut solo/<ID>[-N] from the default branch (refuses uncommitted changes outside the backlog)",
+    )
     p.add_argument("id")
     p = sub.add_parser("commit", help="squash the item branch into one commit")
     p.add_argument("--message-file", required=True, metavar="F")

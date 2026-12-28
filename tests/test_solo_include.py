@@ -145,6 +145,16 @@ def test_a_publish_worktree_gets_no_copies(repo):
     assert not (wt / ".env").exists()
 
 
+def test_a_copy_that_git_does_not_ignore_does_not_stop_the_branch(repo):
+    # the ignore rule is only in the checkout's uncommitted .gitignore
+    write(repo.work, ".gitignore", IGNORE + "mine.txt\n")
+    write(repo.work, "mine.txt")
+    write(repo.work, ".worktreeinclude", "mine.txt\n")
+    _run, wt = add(repo)
+    assert "?? mine.txt" in git(wt, "status", "--porcelain")
+    assert solo.main(["-C", str(wt), "branch", "B-001"]) == 0
+
+
 # --- copied files are never committed ---
 
 
