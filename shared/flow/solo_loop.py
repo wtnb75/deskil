@@ -250,6 +250,7 @@ def start_run(
             "Get them onto origin (for example through a pull request) or drop them, "
             "then start again"
         )
+    _check_config_matches_origin(cfg)
     run_id = now.strftime("%Y%m%d-%H%M%S")
     existing = (
         {p.stem for p in _runs_dir(cfg).glob("*.json")}
@@ -272,6 +273,26 @@ def start_run(
     )
     save_run(cfg, run)
     return run
+
+
+def _check_config_matches_origin(cfg: Config) -> None:
+    """Fetch, and refuse when the config file differs from the one on origin's default branch.
+
+    The loop takes its limits from this checkout, but the items and the checks of a merge from
+    origin: a run must not mix two versions of the config.
+    """
+    solo_publish.git(cfg.root, "fetch", "origin")
+    default = solo_publish.default_branch(cfg.root)
+    path = CONFIG_PATH.as_posix()
+    # hash-object applies the same filters as `git add`, so line ending settings do not count
+    ours = solo_publish.git(cfg.root, "hash-object", "--", path).stdout.decode().strip()
+    # None (not on origin at all) differs too
+    if ours != solo_publish.blob_id(cfg.root, f"origin/{default}", f"./{path}"):
+        raise SoloError(
+            f"{path} differs from the one on origin/{default}: run `deskil solo sync` "
+            "to bring this checkout up to date, or get your version onto "
+            f"{default} (for example through a pull request), then start again"
+        )
 
 
 def _bad_max_items(cfg: Config) -> bool:

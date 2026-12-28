@@ -8,12 +8,13 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import solo
 import solo_config as sc
 import solo_loop as sl
-from solo_helpers import git, item_text, make_repo, push_to_main
+from solo_helpers import git, item_text, make_repo, push_exact_path, push_to_main
 
 NOW = datetime.datetime(2026, 12, 13, 9, 0, 0)
 
@@ -31,17 +32,24 @@ def _state_env(monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "S1")
 
 
-def settle(root: Path) -> None:
+def settle(root: Path, config_on_main: bool = True) -> None:
     """Commit whatever is changed and push it (nothing to do when the tree is clean).
 
     Pushed, because `loop start` refuses backlog and config commits that are not on origin.
-    To a side branch: the default branch of origin and the local history stay as they are.
+    To a side branch: the local history stays as it is. The config also goes to origin's
+    main (nothing else does), because `loop start` wants the same config there.
     """
     if git(root, "status", "--porcelain").strip():
         git(root, "add", "-A")
         git(root, "commit", "-qm", "settle")
         head = git(root, "rev-parse", "HEAD").strip()
         git(root, "push", "-q", "origin", f"HEAD:refs/heads/settle/{head}")
+    path = ".solo/config.toml"
+    text = (root / path).read_text(encoding="utf-8")
+    if config_on_main and git(root, "show", f"origin/main:{path}") != text:
+        push_exact_path(
+            SimpleNamespace(work=root), "main", path, text, root.parent / "settle-index"
+        )
 
 
 def cfg_with(root: Path, loop_toml: str = "") -> sc.Config:
@@ -154,6 +162,54 @@ def test_start_refuses_a_changed_config(repo):
     cfg = cfg_with(repo.work, "[loop]\nmax_items = 2\n")
     with pytest.raises(sc.SoloError, match="deskil solo publish"):
         sl.start_run(cfg, NOW)
+
+
+def _assert_refused(repo, monkeypatch, capsys, *texts: str) -> None:
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "start"]) == 1
+    err = capsys.readouterr().err
+    for text in texts:
+        assert text in err
+    assert not list((sl.state_dir(sc.load_config(repo.work)) / "loop").glob("*.json"))
+
+
+def test_start_refuses_a_config_that_is_not_on_the_default_branch(
+    repo, monkeypatch, capsys
+):
+    cfg_with(repo.work, "[loop]\nmax_items = 2\n")
+    settle(repo.work, config_on_main=False)  # on a side branch of origin only
+    _assert_refused(
+        repo, monkeypatch, capsys, ".solo/config.toml", "origin/main", "solo sync"
+    )
+
+
+def test_start_fetches_and_refuses_a_stale_config(repo, monkeypatch, capsys):
+    (repo.seed / ".solo/config.toml").write_text(
+        '[loop]\nmerge = "never"\n', encoding="utf-8"
+    )
+    git(repo.seed, "commit", "-qam", "config")
+    git(repo.seed, "push", "-q", "origin", "main")  # `work` has not fetched
+    _assert_refused(repo, monkeypatch, capsys, "solo sync")
+
+    assert solo.main(["sync"]) == 0
+    assert sl.start_run(sc.load_config(repo.work), NOW).merge_mode == "handoff"
+
+
+def test_start_refuses_a_config_that_origin_does_not_have(repo, monkeypatch, capsys):
+    git(repo.seed, "rm", "-q", ".solo/config.toml")
+    git(repo.seed, "commit", "-qm", "drop config")
+    git(repo.seed, "push", "-q", "origin", "main")
+    _assert_refused(repo, monkeypatch, capsys, ".solo/config.toml differs")
+
+
+def test_start_allows_other_files_that_differ_from_origin(repo):
+    push_to_main(repo, {"src/x.py": "x = 3\n"})
+    assert sl.start_run(sc.load_config(repo.work), NOW).id
+
+
+def test_start_refuses_when_the_fetch_fails(repo, tmp_path, monkeypatch, capsys):
+    git(repo.work, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    _assert_refused(repo, monkeypatch, capsys, "git fetch failed", "gone.git")
 
 
 def test_start_refuses_a_backlog_file_moved_out_of_the_backlog(repo):
