@@ -60,7 +60,10 @@ when = "No ready and unblocked item exists, or the named item cannot be implemen
 goto = "report_none"
 
 [states.refine_todo]
-prompt = """(Only in interactive mode.) The item `<ID>` is a `todo`. Make it ready with the refine flow, as its own run (like the loop flow starts
+prompt = """(Only in interactive mode.) First run `deskil solo status`. If it lists any `other` line, the `prepare` step would refuse to cut the
+branch after the whole refine session: do not start the refine run, tell the user the file names (they have to commit them or move them
+out of the way; `deskil solo publish` publishes `docs/attack-surface.md`) and choose `not_ready`.
+The item `<ID>` is a `todo`. Make it ready with the refine flow, as its own run (like the loop flow starts
 this flow). Run `deskil flow start <base directory>/../refine/flow.toml` (`<base directory>` is the path after `Base directory for this skill:` of this `impl` skill).
 The refine flow brings this checkout up to date with the default branch of origin itself (`deskil solo sync`) and reads the item from
 origin, so do not compare the local item yourself. If it cannot, it ends without editing the item.
@@ -80,47 +83,58 @@ goto = "plan"
 
 [[states.refine_todo.choices]]
 label = "not_ready"
-when = "The refine run ended without recording it as ready (dropped, still todo, the checkout could not be brought up to date, or the flow failed)"
+when = "The refine run ended without recording it as ready (dropped, still todo, the checkout could not be brought up to date, or the flow failed), or it was not started because `status` lists `other` files"
 goto = "report_none"
 
 [states.check_unpublished]
 prompt = """In `loop` mode choose `clean` at once: the loop starts only when no backlog change is unpublished, and the item's worktree is cut fresh from origin, so other uncommitted changes of the user's checkout are not in it.
-Otherwise run `deskil solo status` (it prints `clean`, or one line per changed file: `backlog …` for the backlog directory and the config, `other …` for the rest). Backlog changes that are not on the default branch yet (uncommitted files in the backlog
+Otherwise run `deskil solo status` (it prints `clean`, or one line per changed file: `backlog …` for the backlog directory and the config, `other …` for the rest).
+First look at the `other` lines. They are the user's work in progress: do not touch them and do not carry them. The `prepare` step refuses
+to cut the branch while there are any, so deal with them now, before anything is planned:
+- If any file other than `docs/attack-surface.md` is listed as `other`, tell the user the file names (they have to commit them or move them out of the way) and choose `blocked`.
+- If `docs/attack-surface.md` is the only `other` file, ask the user, with or without backlog changes, whether to publish first
+(`publish_first`: `deskil solo publish` carries that file and the backlog changes) or to stop (`blocked`), and wait for the answer. Do not offer `include`.
+Otherwise look at the `backlog` lines. Backlog changes that are not on the default branch yet (uncommitted files in the backlog
 directory) would be lost to the new branch or mixed into it. If there are none, choose `clean`.
 If there are, ask the user whether to carry them in the pull request of this item (`include`) or to publish them first with
-`deskil solo publish` (`publish_first`), and wait for the answer. Changes outside the backlog are the user's work in progress:
-do not touch them, and do not carry them (the `prepare` step refuses to cut the branch while there are any).
-One exception: `publish` always carries `docs/attack-surface.md`, although `status` lists it as `other`. If it is listed, say in your
-question that `publish_first` publishes its changes too, and that with `include` the `prepare` step will refuse to start."""
+`deskil solo publish` (`publish_first`), and wait for the answer."""
 notes = ["no_gate"]
 
 [[states.check_unpublished.choices]]
 label = "clean"
-when = "There are no uncommitted backlog changes"
+when = "Loop mode, or `status` shows no uncommitted backlog changes and no `other` file"
 goto = "plan"
 
 [[states.check_unpublished.choices]]
 label = "include"
-when = "There are uncommitted backlog changes and the user wants them in this item's pull request"
+when = "There are uncommitted backlog changes, no `other` file, and the user wants them in this item's pull request"
 goto = "plan"
 
 [[states.check_unpublished.choices]]
 label = "publish_first"
-when = "There are uncommitted backlog changes and the user wants to publish them first"
+when = "The user wants to publish the backlog changes (or `docs/attack-surface.md`) first"
 goto = "publish_now"
+
+[[states.check_unpublished.choices]]
+label = "blocked"
+when = "Interactive mode only: `status` lists `other` files that stop `prepare`, and publishing first cannot or shall not clear them"
+goto = "report_insufficient"
 
 [states.publish_now]
 prompt = """(Only in interactive mode.) Run `deskil solo publish`, which merges the pull request itself and deletes the work branch (not only opens it).
-It carries the backlog changes to the default branch through that pull request, and prints the result. Exit code 3 means a conflict (the same id was added elsewhere): report it as failed."""
+It carries the backlog changes to the default branch through that pull request, and prints the result. Exit code 3 means a conflict (the same id was added elsewhere): report it as failed.
+Exit code 0 does not mean that this checkout was synced: after it, run `deskil solo status`. If an `other` line remains, `prepare` would
+refuse: tell the user that the publish was merged (do not publish again), with the `note:` line that `publish` printed and the file names,
+and choose `failed`."""
 
 [[states.publish_now.choices]]
 label = "ok"
-when = "publish exited 0"
+when = "publish exited 0 and `status` then lists no `other` file"
 goto = "plan"
 
 [[states.publish_now.choices]]
 label = "failed"
-when = "publish exited non-zero"
+when = "publish exited non-zero, or `status` still lists an `other` file after it"
 goto = "report_stopped"
 
 [states.plan]
@@ -376,7 +390,8 @@ end = true
 
 [states.report_stopped]
 prompt = """Tell the user that publishing the backlog changes failed, with the message `deskil solo publish` printed
-(exit code 3 is a conflict: another branch already added the same id). Nothing was implemented.
+(exit code 3 is a conflict: another branch already added the same id). If it exited 0 (merged) but `deskil solo status` still lists
+files, say that instead: the changes are published and only this checkout has to be synced. Nothing was implemented.
 In `loop` mode the last line of your reply is exactly `FAILED: <reason>`."""
 end = true
 

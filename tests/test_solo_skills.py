@@ -712,6 +712,26 @@ def test_impl_prepare_tells_the_user_why_the_branch_was_refused():
 
 
 @IMPL
+def test_impl_stops_before_planning_when_prepare_would_refuse(tmp_path):
+    out = path_of("impl", ["found", "blocked"], tmp_path)
+    assert out == ["pick", "check_unpublished", "report_insufficient"]
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    check = " ".join(states["check_unpublished"]["prompt"].split())
+    assert "Do not offer `include`" in check and "choose `blocked`" in check
+
+
+@IMPL
+def test_impl_checks_the_checkout_before_refine_and_after_publish():
+    states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
+    refine = " ".join(states["refine_todo"]["prompt"].split())
+    assert refine.index("deskil solo status") < refine.index("deskil flow start")
+    assert "do not start the refine run" in refine
+    publish = " ".join(states["publish_now"]["prompt"].split())
+    assert "after it, run `deskil solo status`" in publish
+    assert "do not publish again" in publish
+
+
+@IMPL
 def test_impl_prepare_failure_ends_in_report_insufficient(tmp_path):
     out = path_of("impl", ["found", "clean", "ok", "failed"], tmp_path)
     assert out[-1] == "report_insufficient" and "implement" not in out

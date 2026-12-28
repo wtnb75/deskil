@@ -170,7 +170,9 @@ def test_branch_refuses_changes_outside_the_backlog(repo, dirty):
     before = git(repo.work, "status", "--porcelain")
     with pytest.raises(sc.SoloError) as info:
         sb.create_branch(repo.cfg, "B-012")
-    assert path in str(info.value) and "deskil solo publish" in str(info.value)
+    message = str(info.value)
+    assert path in message and "git stash push -u -- <files>" in message
+    assert ("deskil solo publish" in message) == (path == "docs/attack-surface.md")
     assert git(repo.work, "branch", "--show-current").strip() == "main"
     assert git(repo.work, "branch", "--list", "solo/*") == ""
     assert git(repo.work, "status", "--porcelain") == before
@@ -180,6 +182,14 @@ def test_branch_refusal_shortens_a_long_list_of_files(repo):
     for n in range(12):
         (repo.work / f"f{n:02}.txt").write_text("x\n", encoding="utf-8")
     with pytest.raises(sc.SoloError, match=r"f00\.txt.*and 2 more"):
+        sb.create_branch(repo.cfg, "B-012")
+
+
+def test_branch_refusal_hints_publish_for_a_file_beyond_the_list(repo):
+    for n in range(12):
+        (repo.work / f"a{n:02}.txt").write_text("x\n", encoding="utf-8")
+    change_attack_surface(repo.work)
+    with pytest.raises(sc.SoloError, match=r"and 3 more.*deskil solo publish"):
         sb.create_branch(repo.cfg, "B-012")
 
 

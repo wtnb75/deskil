@@ -511,10 +511,12 @@ def _check_no_other_changes(cfg: Config) -> None:
     names = ", ".join(others[:10])
     if len(others) > 10:
         names += f", and {len(others) - 10} more"
+    hint = ""
+    if solo_publish.SECURITY_MEMO_PATH in others:
+        hint = f"; `deskil solo publish` can publish {solo_publish.SECURITY_MEMO_PATH}"
     raise SoloError(
-        f"uncommitted changes outside the backlog: {names} (commit or stash them first; "
-        f"`deskil solo publish` can publish {solo_publish.SECURITY_MEMO_PATH} "
-        "and backlog changes)"
+        f"uncommitted changes outside the backlog: {names} (commit them first, "
+        f"or set them aside with `git stash push -u -- <files>`{hint})"
     )
 
 
