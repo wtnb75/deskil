@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import itertools
 import os
 import re
 import shutil
 import subprocess
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 import solo_proc
@@ -67,7 +68,10 @@ def git(
     input: bytes | None = None,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run git. A failure becomes a SoloError carrying the first line of stderr."""
+    """Run git. A failure becomes a SoloError carrying the first line of stderr.
+
+    When that line ends with a colon, the file names that git lists under it are added.
+    """
     try:
         with _remote_lock(cwd, args):
             res = solo_proc.run_git(cwd, *args, input=input, env=env)
@@ -76,11 +80,24 @@ def git(
             raise SoloError(str(exc)) from exc
         return subprocess.CompletedProcess(list(args), 1, b"", str(exc).encode())
     if check and res.returncode != 0:
-        first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
-        raise SoloError(
-            f"git {args[0]} failed: {first[0] if first else res.returncode}"
-        )
+        lines = res.stderr.decode(errors="replace").strip().splitlines()
+        first = lines[0] if lines else str(res.returncode)
+        if first.endswith(":"):
+            listed = itertools.takewhile(lambda s: s.startswith("\t"), lines[1:])
+            first += " " + join_names([s.strip() for s in listed])
+        raise SoloError(f"git {args[0]} failed: {first}")
     return res
+
+
+def join_names(names: list[str]) -> str:
+    """File names for a message: at most MAX_SUMMARY_ITEMS, and printable."""
+    text = ", ".join(names[:MAX_SUMMARY_ITEMS])
+    if len(names) > MAX_SUMMARY_ITEMS:
+        text += f", ... and {len(names) - MAX_SUMMARY_ITEMS} more file(s)"
+    # a name that is not UTF-8 cannot be printed as it is
+    return text.encode("utf-8", errors="surrogateescape").decode(
+        "utf-8", errors="replace"
+    )
 
 
 def _text(res: subprocess.CompletedProcess[bytes]) -> str:
@@ -461,6 +478,8 @@ class PublishResult:
     files: list[str]
     synced: bool  # the working tree was brought up to the merged state
     sync_note: str = ""  # why it was not, when it was not
+    # published paths that a failed sync could not write back to the working tree
+    unrestored: list[str] = field(default_factory=list)
 
 
 def _gh_path() -> str | None:
@@ -519,14 +538,71 @@ def _files_in_the_way(cfg: Config, base: str, own: set[str]) -> list[str]:
     return sorted(p for p in found if fold(p) not in skipped)
 
 
+# content and permission bits of a regular file; None when there is none
+FileState = tuple[bytes, int] | None
+
+
+def _file_state(path: Path) -> FileState:
+    if path.is_symlink() or not path.is_file():
+        return None
+    return path.read_bytes(), path.stat().st_mode & 0o7777
+
+
+def _snapshot(cfg: Config, changes: list[Change]) -> dict[str, FileState]:
+    """What the working tree holds at the paths of `changes`.
+
+    Read from the disk, not from the kind of the change: a path can be both deleted (from the
+    index) and added (untracked).
+    """
+    saved: dict[str, FileState] = {}
+    for c in changes:
+        # a rename in case only: where case is ignored, the old name finds the new file
+        renamed = c.kind == "delete" and any(
+            o.path != c.path and o.path.casefold() == c.path.casefold() for o in changes
+        )
+        saved[c.path] = None if renamed else _file_state(cfg.root / c.path)
+    return saved
+
+
+def _put_back(cfg: Config, saved: dict[str, FileState]) -> list[str]:
+    """Write the saved states back; returns the paths that could not be."""
+    failed: list[str] = []
+    # removals first: a removed file can be in the place of a directory that is needed, or be
+    # the same file as one to write, under a name that differs only in case
+    for path, state in sorted(saved.items(), key=lambda kv: kv[1] is not None):
+        dest = cfg.root / path
+        try:
+            _refuse_symlinked_parents(cfg.root, PurePosixPath(path).parent.as_posix())
+            if state is None:
+                if dest.is_symlink() or dest.is_file():
+                    dest.unlink()
+                continue
+            if _file_state(dest) == state:
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            # removed first, so that nothing is written through a symlink
+            if dest.is_dir() and not dest.is_symlink():
+                dest.rmdir()
+            else:
+                dest.unlink(missing_ok=True)
+            dest.write_bytes(state[0])
+            dest.chmod(state[1])
+        except (OSError, SoloError):
+            failed.append(path)
+    return sorted(failed)
+
+
 def _sync_working_tree(
     cfg: Config, changes: list[Change], default: str
-) -> tuple[bool, str]:
+) -> tuple[bool, str, list[str]]:
     """Undo the published changes and fast-forward the checked-out commit to origin.
 
     Only when HEAD is an ancestor of `origin/<default>` (no commit would be lost), whatever the
     branch is called: a work branch after its merge, a worktree's own branch, a detached HEAD.
-    Returns `(synced, reason)`; `reason` says why the working tree was left alone.
+    When undoing or moving fails, the published changes are written back (their content, not
+    whether they were staged).
+    Returns `(synced, reason, unrestored)`; `reason` says why the working tree was left alone,
+    `unrestored` lists the paths that could not be written back.
     """
     base = f"origin/{default}"
     try:
@@ -540,23 +616,23 @@ def _sync_working_tree(
                 return (
                     False,
                     f"the checked-out commit has commits that are not on {base}",
+                    [],
                 )
             equivalent = True
         # before the published changes are undone: a refusal then changes nothing
         blocked = _files_in_the_way(cfg, base, {c.path for c in changes})
         if blocked:
-            names = ", ".join(blocked[:MAX_SUMMARY_ITEMS])
-            if len(blocked) > MAX_SUMMARY_ITEMS:
-                names += f", ... and {len(blocked) - MAX_SUMMARY_ITEMS} more file(s)"
             return (
                 False,
                 f"moving to {base} would overwrite files that are not tracked "
                 "(move or remove them before updating this checkout): "
-                # a name that is not UTF-8 cannot be printed as it is
-                + names.encode("utf-8", errors="surrogateescape").decode(
-                    "utf-8", errors="replace"
-                ),
+                + join_names(blocked),
+                [],
             )
+        saved = _snapshot(cfg, changes)
+    except (SoloError, OSError) as exc:
+        return False, str(exc), []
+    try:
         for c in changes:
             if c.kind == "add":
                 git(
@@ -578,9 +654,9 @@ def _sync_working_tree(
             git(cfg.root, "reset", "--keep", base)
         else:
             git(cfg.root, "merge", "--ff-only", "--no-overwrite-ignore", base)
-    except SoloError as exc:
-        return False, str(exc)
-    return True, ""
+    except (SoloError, OSError) as exc:
+        return False, str(exc), _put_back(cfg, saved)
+    return True, "", []
 
 
 def _carry(
@@ -638,8 +714,11 @@ def _carry(
             _gh(cfg.root, "pr", "close", number, "--delete-branch")
             raise PublishConflict(f"conflict: the merge of {url} failed: {reason}")
         raise SoloError(f"merge failed ({reason}); the pull request is kept: {url}")
-    synced, reason = _sync_working_tree(cfg, changes, default) if sync else (False, "")
-    return PublishResult(url, branch, [c.path for c in changes], synced, reason)
+    synced, reason, unrestored = (
+        _sync_working_tree(cfg, changes, default) if sync else (False, "", [])
+    )
+    files = [c.path for c in changes]
+    return PublishResult(url, branch, files, synced, reason, unrestored)
 
 
 def publish(
