@@ -424,7 +424,7 @@ def unpublished_backlog_commits(cfg: Config) -> list[str]:
     Such a commit is on no branch of origin, and the default branch has no equivalent of it:
     neither the same patch, nor the same content of the paths it touches, nor a squash of the
     commits up to it or up to a later one. A merge commit counts only for the paths in which it
-    differs from what git merges by itself (with more than two parents: from all of them).
+    differs from all of its parents and (with two parents) from what git merges by itself.
     Fetches and prunes origin when a commit is not on the default branch.
     """
     backlog = cfg.backlog_dir.relative_to(cfg.root).as_posix()
@@ -462,24 +462,27 @@ def unpublished_backlog_commits(cfg: Config) -> list[str]:
         )
         return res.returncode != 0
 
+    def paths(sha: str, command: str, *args: str) -> list[bytes]:
+        out = solo_publish.git(
+            cfg.root, command, *args, "--name-only", "-z", sha, "--", *specs
+        ).stdout
+        return [path for path in out.split(b"\0") if path]
+
     def touched_paths(sha: str) -> list[bytes]:
-        # the commit itself and its parents
-        if len(lines("rev-list", "--parents", "-n1", sha)) == 3:
-            # what differs from the automatic merge: the combined diff of `-c` would also
-            # list a file that both sides changed and git merged without a conflict
-            args = [
-                "show",
+        # of a merge, what differs from all of its parents
+        found = paths(sha, "diff-tree", "-r", "-c", "--root", "--no-commit-id")
+        # the commit itself and two parents (`--remerge-diff` handles no more)
+        if found and len(lines("rev-list", "--parents", "-n1", sha)) == 3:
+            # `-c` also lists a file that both sides changed and git merged without a conflict
+            args = (
                 "--remerge-diff",
                 "--no-renames",
                 "--no-show-signature",
                 "--format=",
-            ]
-        else:  # `--remerge-diff` handles two parents only
-            args = ["diff-tree", "-r", "-c", "--root", "--no-commit-id"]
-        out = solo_publish.git(
-            cfg.root, *args, "--name-only", "-z", sha, "--", *specs
-        ).stdout
-        return [path for path in out.split(b"\0") if path]
+            )
+            remerged = set(paths(sha, "show", *args))
+            found = [path for path in found if path in remerged]
+        return found
 
     found: list[str] = []
     for sha in [s for s in plain if s in unmerged] + merges:

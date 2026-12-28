@@ -220,6 +220,17 @@ def test_start_refuses_a_resolved_conflict_in_the_backlog(repo):
     assert sha in refused(repo)
 
 
+@pytest.mark.parametrize("side, later", [("theirs", True), ("ours", False)])
+def test_start_allows_a_conflict_resolved_to_one_side(repo, side, later):
+    diverge(repo, numbered(l2="ours"), numbered(l2="theirs"))
+    with pytest.raises(subprocess.CalledProcessError):
+        git(repo.work, "merge", "-q", "--no-edit", "origin/main")
+    commit(repo, ITEM_FILE, numbered(l2=side), "resolve the conflict")
+    if later:
+        commit_on_origin(repo, {ITEM_FILE: numbered(l2="later")})
+    assert start(repo).id
+
+
 def push_and_delete_on_origin(repo) -> None:
     git(repo.work, "push", "-q", "origin", "HEAD:refs/heads/solo/B-009")
     # inside origin: `push --delete` would also remove the tracking ref of the checkout
