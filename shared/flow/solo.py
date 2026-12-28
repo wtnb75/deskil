@@ -641,8 +641,27 @@ def cmd_run(args: argparse.Namespace) -> int:
 COMMANDS["run"] = cmd_run
 
 
+def _note_unpublished_commits(cfg: Config) -> None:
+    """Say which local commits with backlog or config changes `publish` leaves behind."""
+    try:
+        commits = solo_branch.unpublished_backlog_commits(cfg)
+    except SoloError as exc:
+        sys.stderr.write(f"solo: warning: could not check the local commits: {exc}\n")
+        return
+    if commits:
+        print(
+            "note: these local commits change the backlog or the config and are not "
+            "carried (publish takes uncommitted changes only):"
+        )
+        for line in commits:
+            print(f"  {line}")
+        sys.stdout.flush()
+
+
 def cmd_publish(args: argparse.Namespace) -> int:
     cfg = _config()
+    # before publishing: the note is needed even when there is nothing uncommitted to carry
+    _note_unpublished_commits(cfg)
     try:
         result = solo_publish.publish(
             cfg, args.include or [], args.title, datetime.datetime.now()
