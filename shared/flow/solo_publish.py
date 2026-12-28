@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 import solo_proc
 from atomic import file_lock
-from solo_config import CONFIG_PATH, Config, SoloError
+from solo_config import CONFIG_PATH, Config, SoloError, load_config_text
 from solo_items import ARCHIVE_DIR, Item, decode_item, parse_item
 
 CACHE_DIR = Path(".solo") / "cache"
@@ -243,6 +243,49 @@ def allowed_paths(cfg: Config, include: list[str]) -> list[str]:
         if norm not in paths:
             paths.append(norm)
     return paths
+
+
+def _protected_on(cfg: Config, base: str) -> tuple[str, ...]:
+    """`[security] protected_paths` of the config on `base`; empty when `base` has no config.
+
+    Never read from the working tree, which could drop entries. A config that cannot be read
+    is an error: there is no falling back.
+    """
+    path = CONFIG_PATH.as_posix()
+    # a failure of git itself must not look like a missing file
+    if not git(cfg.root, "ls-tree", base, "--", path).stdout:
+        return ()
+    try:
+        text = git(cfg.root, "show", f"{base}:{path}").stdout.decode("utf-8")
+        return tuple(load_config_text(cfg.root, text).protected_paths)
+    except (SoloError, UnicodeDecodeError) as exc:
+        raise SoloError(f"cannot read {path} of {base}: {exc}") from exc
+
+
+def _refuse_protected_include(
+    cfg: Config, include: list[str], changes: list[Change], base: str
+) -> None:
+    """Stop `--include` from carrying a path that `merge` leaves to a person.
+
+    Both the values as given and the changes found are checked (git expands directories and
+    wildcards). The changes of the paths that are always carried are not `--include`'s.
+    """
+    if not include:
+        return
+    listed = _protected_on(cfg, base)
+    always = allowed_paths(cfg, [])
+    found = [
+        c.path
+        for c in changes
+        if not any(c.path == p or c.path.startswith(p + "/") for p in always)
+    ]
+    given = [_normalize_include(cfg, raw) for raw in include]
+    refused = [p for p in [*given, *found] if matches_protected(p, listed)]
+    if refused:
+        raise SoloError(
+            f"--include path is not allowed ([security] protected_paths of {base} need "
+            f"a pull request made by hand): {join_names(list(dict.fromkeys(refused)))}"
+        )
 
 
 def collect_changes(cfg: Config, allowed: list[str]) -> list[Change]:
@@ -741,6 +784,7 @@ def publish(
     default = default_branch(cfg.root)
     base = f"origin/{default}"
     git(cfg.root, "fetch", "origin")
+    _refuse_protected_include(cfg, include, changes, base)
     conflicts = find_conflicts(cfg, changes, base)
     if conflicts:
         raise PublishConflict(
