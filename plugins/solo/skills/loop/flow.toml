@@ -308,5 +308,7 @@ end = true
 
 [states.report_cannot_start]
 prompt = """Tell the user why the loop did not start (the message of `deskil solo loop start`). If it names unpublished backlog changes,
-`deskil solo publish` carries them."""
+`deskil solo publish` carries them.
+If it names local commits that are not on origin, `publish` does not carry them: the user decides whether to get them onto origin
+(for example through a pull request) or to drop them."""
 end = true
