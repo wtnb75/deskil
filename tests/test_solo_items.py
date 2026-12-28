@@ -136,3 +136,19 @@ def test_an_item_that_is_not_utf8_is_named_in_the_error(
     assert "cannot read " in err
     assert f"{folder}/B-001.md" in err
     assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("argv", [["new", "--title", "x"], ["next-id"]])
+def test_a_rejected_file_that_is_not_utf8_is_named_in_the_error(
+    tmp_path, monkeypatch, capsys, argv
+):
+    (tmp_path / ".solo").mkdir()
+    (tmp_path / ".solo" / "config.toml").write_text("", encoding="utf-8")
+    (tmp_path / "docs/backlog/rejected").mkdir(parents=True)
+    (tmp_path / "docs/backlog/rejected/B-001.md").write_bytes(b"\xff\n")
+    monkeypatch.chdir(tmp_path)
+    assert solo.main(argv) == 1
+    err = capsys.readouterr().err
+    assert "cannot read " in err
+    assert "docs/backlog/rejected/B-001.md" in err
+    assert "Traceback" not in err

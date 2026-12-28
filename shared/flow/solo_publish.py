@@ -444,8 +444,10 @@ def summarize(cfg: Config, changes: list[Change], base: str) -> Summary:
         )
         data = _new_bytes(cfg, c)
         new_text = None
-        if data is not None and str(pp.parent) in (backlog, f"{backlog}/{ARCHIVE_DIR}"):
-            # an item that cannot be read would stop every solo command once it is on origin
+        read_by_solo = (backlog, f"{backlog}/{ARCHIVE_DIR}", f"{backlog}/rejected")
+        if data is not None and str(pp.parent) in read_by_solo:
+            # solo commands stop on a file they cannot read, so keep it off origin
+            # (`new` and `next-id` read `rejected/` too)
             new_text = decode_item(data, c.path)
         elif data is not None:
             new_text = data.decode(errors="replace")
