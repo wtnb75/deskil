@@ -82,12 +82,12 @@ def test_mentions_run_needs_a_tool_block(tmp_path):
         + "\n",
         encoding="utf-8",
     )
-    assert usage.mentions_run(path, "r1") == []
+    assert usage.scan_log(path, "r1").mentions == []
     path.write_text(
         _turn("2026-01-01T00:03:00+00:00", "m3", run_id="r1") + "\n",
         encoding="utf-8",
     )
-    assert len(usage.mentions_run(path, "r1")) == 1
+    assert len(usage.scan_log(path, "r1").mentions) == 1
 
 
 def test_run_driven_inside_a_subagent_counts_as_main(tmp_path):
@@ -242,6 +242,6 @@ def test_select_logs_does_not_read_the_driver_log_as_a_whole(tmp_path, monkeypat
 
     monkeypatch.setattr(Path, "open", line_open)
     log = tmp_path / "projects" / "proj" / "s1.jsonl"
-    driver, subs = usage.select_logs(log, "r1")
+    driver, subs, _ = usage.scan_logs(log, "r1")
     assert driver == log
     assert [p.stem for p in subs] == ["agent-aaa"]

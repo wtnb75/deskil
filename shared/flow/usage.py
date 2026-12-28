@@ -97,9 +97,7 @@ def scan_log(
     run_id: str | None = None,
     agent_ids: Iterable[str] = (),
     *,
-    want_turns: bool = True,
     want_span: bool = True,
-    want_waits: bool = True,
 ) -> LogScan:
     """Read one session log once, line by line, and collect everything usage needs.
 
@@ -133,13 +131,12 @@ def scan_log(
                     hit = set(finder.findall(line)) & missing
                     scan.named |= hit
                     missing -= hit
-                use_turn = want_turns and '"assistant"' in line
+                use_turn = '"assistant"' in line
                 use_span = want_span and '"timestamp"' in line
                 use_mention = bool(run_id) and run_id in line and "tool_" in line
                 # A result matters only while a question or plan call is open.
-                use_wait = want_waits and (
-                    _has_human_tool(line)
-                    or (bool(scan.pending) and '"tool_result"' in line)
+                use_wait = _has_human_tool(line) or (
+                    bool(scan.pending) and '"tool_result"' in line
                 )
                 if not (use_turn or use_span or use_mention or use_wait):
                     continue
@@ -163,27 +160,19 @@ def scan_log(
     return scan
 
 
-def read_turns(path: Path, sub: bool = False) -> list[Turn]:
-    """Read one session log into turns, one per assistant message id.
-
-    Same per-id rule as bench/tokens.py: one API response can span several
-    lines (one per content block) with the same id, so usage is counted once.
-    The first line's timestamp is kept and the last line's usage is used
-    (it holds the final output count); tool_use blocks are summed over lines.
-    """
-    scan = scan_log(path, want_span=False, want_waits=False)
-    for turn in scan.turns:
-        turn.sub = sub
-    return scan.turns
-
-
 def _as_sub(turns: list[Turn]) -> list[Turn]:
     """Copies of `turns` marked as subagent turns (the originals stay as they are)."""
     return [replace(t, sub=True, tools=dict(t.tools)) for t in turns]
 
 
 def _add_line(turns: dict[str, Turn], entry: dict) -> None:
-    """Fold one parsed log line into `turns` (see read_turns)."""
+    """Fold one parsed log line into `turns`.
+
+    Same per-id rule as bench/tokens.py: one API response can span several
+    lines (one per content block) with the same id, so usage is counted once.
+    The first line's timestamp is kept and the last line's usage is used
+    (it holds the final output count); tool_use blocks are summed over lines.
+    """
     if entry.get("type") != "assistant":
         return
     message = entry.get("message")
@@ -228,17 +217,6 @@ def _has_human_tool(line: str) -> bool:
         if name in line:
             return True
     return False
-
-
-def read_waits(
-    path: Path, until: datetime | None = None
-) -> list[tuple[datetime, datetime]]:
-    """Time spans a session spent waiting for a person: from a question or plan
-    call to its result. A result that is not after its call is left out. A call
-    that has no result yet is left out too, unless `until` is given: a run that
-    is still waiting then counts the call as open until that time.
-    """
-    return waits_of(scan_log(path, want_turns=False, want_span=False), until)
 
 
 def waits_of(
@@ -290,16 +268,6 @@ def agent_logs(main_log: Path) -> list[Path]:
     return sorted((main_log.with_suffix("") / "subagents").glob("agent-*.jsonl"))
 
 
-def agent_span(path: Path) -> tuple[datetime, datetime] | None:
-    """Earliest and latest record timestamp of an agent log (all line types).
-
-    Unlike the turns, this includes user lines (the prompt, tool results), so
-    a one-turn agent still has a real duration. None if no line has a readable
-    timestamp.
-    """
-    return scan_log(path, want_turns=False, want_waits=False).span
-
-
 def _add_span(scan: LogScan, entry: dict) -> None:
     """Widen the span of `scan` by the timestamp of one parsed log line."""
     ts = _parse_time(entry.get("timestamp"))
@@ -307,16 +275,6 @@ def _add_span(scan: LogScan, entry: dict) -> None:
         return
     first, last = scan.span or (ts, ts)
     scan.span = (min(first, ts), max(last, ts))
-
-
-def mentions_run(path: Path, run_id: str) -> list[datetime]:
-    """Timestamps of the tool_use / tool_result blocks in a log that contain run_id.
-
-    Only tool blocks count (not plain text), since the driver of a run is the
-    agent that calls `deskil flow ... <run_id>` and reads its output.
-    """
-    scan = scan_log(path, run_id, want_turns=False, want_span=False, want_waits=False)
-    return scan.mentions
 
 
 def _add_mention(found: list[datetime], entry: dict, run_id: str) -> None:
@@ -335,8 +293,12 @@ def _add_mention(found: list[datetime], entry: dict, run_id: str) -> None:
         found.append(ts)
 
 
-def select_logs(main_log: Path, run_id: str) -> tuple[Path, list[Path]]:
+def scan_logs(
+    main_log: Path, run_id: str
+) -> tuple[Path, list[Path], dict[Path, LogScan]]:
     """Pick the driver log of a run and the subagent logs that belong to it.
+
+    Returns them with the scan of every log (each file is read once).
 
     The driver is the log with the most tool blocks containing run_id, among the
     session log and its subagent logs. When the driver is a subagent, the
@@ -346,14 +308,6 @@ def select_logs(main_log: Path, run_id: str) -> tuple[Path, list[Path]]:
     Without any mention of run_id, the session log is the driver and every
     subagent log counts (the older behaviour).
     """
-    driver, subs, _ = scan_logs(main_log, run_id)
-    return driver, subs
-
-
-def scan_logs(
-    main_log: Path, run_id: str
-) -> tuple[Path, list[Path], dict[Path, LogScan]]:
-    """select_logs, plus the scan of every log (each file is read once)."""
     candidates = agent_logs(main_log)
     ids = {p: p.stem.removeprefix("agent-") for p in candidates}
     # The span of the session log is never used: only subagent spans are compared.
@@ -618,7 +572,7 @@ def build_timeline(
 ) -> list[dict]:
     """Per-visit timeline with the main session and each subagent's usage.
 
-    `waits` (see read_waits) are the spans spent waiting for a person; each
+    `waits` (see waits_of) are the spans spent waiting for a person; each
     visit reports the part inside it as `wait_sec`.
 
     `agents` is keyed by agent id (log file stem). `spans` (id -> first and last

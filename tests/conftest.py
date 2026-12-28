@@ -8,9 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared" / "flow"))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared" / "backlog"))
 
-import backlog as _backlog
 import flow as _flow
 
 
@@ -33,12 +31,6 @@ def _git_identity(monkeypatch):
 def flow():
     """The flow module under test."""
     return _flow
-
-
-@pytest.fixture
-def backlog():
-    """The backlog module under test."""
-    return _backlog
 
 
 @pytest.fixture

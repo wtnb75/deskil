@@ -145,15 +145,11 @@ def test_changed_sources_since_the_baseline_without_the_backlog(repo):
 
 
 def test_changed_sources_without_a_known_baseline_lists_everything(repo):
-    everything = [
-        "src/x.py"
-    ]  # the seed's files, without the backlog, .solo and .gitignore? see below
     got = sw.changed_sources(repo.cfg, None)
     assert "src/x.py" in got and not any(
         p.startswith(("docs/backlog/", ".solo/")) for p in got
     )
     assert sw.changed_sources(repo.cfg, "0" * 40) == got
-    assert set(everything) <= set(got)
 
 
 # --- pages ---

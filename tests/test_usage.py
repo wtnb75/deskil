@@ -54,7 +54,7 @@ def test_read_turns_counts_each_message_id_once(tmp_path):
             _line("2026-01-01T00:00:02Z", "m1", _usage(o=9), [tool]),
         ],
     )
-    turns = usage.read_turns(path)
+    turns = usage.scan_log(path).turns
     assert len(turns) == 1
     assert turns[0].tool_calls == 2
     assert turns[0].usage["output_tokens"] == 9
@@ -79,7 +79,7 @@ def test_read_turns_counts_tools_by_name(tmp_path):
             _line("2026-01-01T00:00:03Z", "m2", _usage(), blocks[2:]),
         ],
     )
-    first, second = usage.read_turns(path)
+    first, second = usage.scan_log(path).turns
     assert first.tools == {"Bash": 2, "Read": 1}
     assert first.tool_calls == 3
     # unnamed calls still count in tool_calls; long names are cut
@@ -121,7 +121,7 @@ def test_read_waits_pairs_question_and_plan_calls_with_their_results(tmp_path):
             _use("2026-01-01T00:10:00Z", "q2", "AskUserQuestion"),
         ],
     )
-    assert usage.read_waits(path) == [
+    assert usage.waits_of(usage.scan_log(path)) == [
         (_dt("2026-01-01T00:00:10+00:00"), _dt("2026-01-01T00:02:40+00:00")),
         (_dt("2026-01-01T00:03:00+00:00"), _dt("2026-01-01T00:03:30+00:00")),
     ]
@@ -136,11 +136,11 @@ def test_read_waits_closes_an_open_question_at_until(tmp_path):
         ],
     )
     until = _dt("2026-01-01T00:20:00+00:00")
-    assert usage.read_waits(path, until=until) == [
+    assert usage.waits_of(usage.scan_log(path), until) == [
         (_dt("2026-01-01T00:10:00+00:00"), until)
     ]  # q2 starts after `until`: no span
     assert (
-        usage.read_waits(path) == []
+        usage.waits_of(usage.scan_log(path)) == []
     )  # without `until` an unanswered call is left out
 
 
@@ -168,7 +168,7 @@ def test_compute_usage_shows_a_question_that_is_still_open(tmp_path):
 
 
 def test_read_waits_tolerates_missing_files_and_bad_lines(tmp_path):
-    assert usage.read_waits(tmp_path / "missing.jsonl") == []
+    assert usage.waits_of(usage.scan_log(tmp_path / "missing.jsonl")) == []
     path = _write(
         tmp_path,
         [
@@ -178,7 +178,7 @@ def test_read_waits_tolerates_missing_files_and_bad_lines(tmp_path):
             _result("bad time", "q1"),
         ],
     )
-    assert usage.read_waits(path) == []
+    assert usage.waits_of(usage.scan_log(path)) == []
 
 
 def test_compute_usage_puts_the_wait_of_a_question_on_its_visit(tmp_path):
@@ -206,7 +206,7 @@ def test_read_turns_skips_bad_lines(tmp_path):
             _line("2026-01-01T00:00:02Z", "m1", _usage()),
         ],
     )
-    turns = usage.read_turns(path, sub=True)
+    turns = usage._as_sub(usage.scan_log(path).turns)
     assert [t.usage for t in turns] == [_usage()]
     assert turns[0].sub is True
 
@@ -292,9 +292,9 @@ def test_read_turns_tolerates_invalid_utf8_and_unreadable_file(tmp_path):
     good = _line("2026-01-01T00:00:01Z", "m1", _usage(o=3))
     path = tmp_path / "log.jsonl"
     path.write_bytes(b"\xff\xfe not json\n" + good.encode("utf-8") + b"\n")
-    assert [t.usage["output_tokens"] for t in usage.read_turns(path)] == [3]
-    assert usage.read_turns(tmp_path / "missing.jsonl") == []
-    assert usage.read_turns(tmp_path) == []  # a directory: OSError
+    assert [t.usage["output_tokens"] for t in usage.scan_log(path).turns] == [3]
+    assert usage.scan_log(tmp_path / "missing.jsonl").turns == []
+    assert usage.scan_log(tmp_path).turns == []  # a directory: OSError
 
 
 def test_unparseable_times_are_skipped_not_raised():
@@ -437,7 +437,7 @@ def test_save_usage_is_atomic(tmp_path, monkeypatch):
 def test_read_turns_streams_and_skips_non_assistant_lines(tmp_path):
     good = _line("2026-01-01T00:00:01Z", "m1", _usage(o=3))
     path = _write(tmp_path, ["not json at all", '{"type": "user"}', good])
-    assert [t.usage["output_tokens"] for t in usage.read_turns(path)] == [3]
+    assert [t.usage["output_tokens"] for t in usage.scan_log(path).turns] == [3]
 
 
 def test_load_usage_returns_none_for_corrupt_file(tmp_path):

@@ -1,6 +1,4 @@
-"""Atomic file writes shared by flow.py, solo*.py and usage.py (stdlib only).
-
-backlog.py keeps its own copy: it must run as a single file without the other modules."""
+"""Atomic file writes shared by flow.py, solo*.py and usage.py (stdlib only)."""
 
 from __future__ import annotations
 
