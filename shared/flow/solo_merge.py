@@ -130,7 +130,11 @@ def _check_item(cfg: Config, wt: Path, item_id: str) -> None:
     path = wt / rel / f"{item_id}.md"
     if not path.is_file():
         raise MergeRefused(f"{item_id} has no item file on the pull request's branch")
-    item = solo_items.parse_item(path, path.read_bytes().decode("utf-8"))
+    try:
+        text = solo_items.decode_item(path.read_bytes(), f"{rel}/{item_id}.md")
+    except SoloError as exc:
+        raise MergeRefused(str(exc)) from exc
+    item = solo_items.parse_item(path, text)
     if item.status != "done":
         raise MergeRefused(
             f"{item_id} is not done on the branch (status: {item.status})"

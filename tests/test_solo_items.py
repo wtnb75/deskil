@@ -3,6 +3,8 @@
 import datetime
 from pathlib import Path
 
+import pytest
+import solo
 import solo_items as si
 
 SAMPLE = """+++
@@ -108,3 +110,45 @@ def test_load_items_skips_rejected_and_other_files(tmp_path):
 
 def test_load_items_missing_directory_is_empty(tmp_path):
     assert si.load_items(tmp_path / "nope", "B") == []
+
+
+@pytest.mark.parametrize("folder", ["docs/backlog", "docs/backlog/archive"])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["list"],
+        ["show", "B-001"],
+        ["lint"],
+        ["set", "B-001", "priority", "P1"],
+        ["new", "--title", "x"],
+    ],
+)
+def test_an_item_that_is_not_utf8_is_named_in_the_error(
+    tmp_path, monkeypatch, capsys, argv, folder
+):
+    (tmp_path / ".solo").mkdir()
+    (tmp_path / ".solo" / "config.toml").write_text("", encoding="utf-8")
+    (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / folder / "B-001.md").write_bytes(b'+++\ntitle = "\xff"\n+++\n')
+    monkeypatch.chdir(tmp_path)
+    assert solo.main(argv) == 1
+    err = capsys.readouterr().err
+    assert "cannot read " in err
+    assert f"{folder}/B-001.md" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("argv", [["new", "--title", "x"], ["next-id"]])
+def test_a_rejected_file_that_is_not_utf8_is_named_in_the_error(
+    tmp_path, monkeypatch, capsys, argv
+):
+    (tmp_path / ".solo").mkdir()
+    (tmp_path / ".solo" / "config.toml").write_text("", encoding="utf-8")
+    (tmp_path / "docs/backlog/rejected").mkdir(parents=True)
+    (tmp_path / "docs/backlog/rejected/B-001.md").write_bytes(b"\xff\n")
+    monkeypatch.chdir(tmp_path)
+    assert solo.main(argv) == 1
+    err = capsys.readouterr().err
+    assert "cannot read " in err
+    assert "docs/backlog/rejected/B-001.md" in err
+    assert "Traceback" not in err

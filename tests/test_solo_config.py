@@ -128,3 +128,30 @@ def test_protected_paths_must_be_a_list_of_strings(tmp_path, value):
         "security.protected_paths must be a list of strings" in p
         for p in sc.config_problems(tmp_path)
     )
+
+
+@pytest.mark.parametrize("method", ["squash", "merge", "rebase"])
+def test_merge_method_accepts_the_three_methods(tmp_path, method):
+    write_config(tmp_path, f'[loop]\nmerge_method = "{method}"\n')
+    assert sc.load_config(tmp_path).loop["merge_method"] == method
+
+
+@pytest.mark.parametrize("method", ["admin", "sqash", "Squash", ""])
+def test_merge_method_rejects_other_values(tmp_path, method):
+    write_config(tmp_path, f'[loop]\nmerge_method = "{method}"\n')
+    with pytest.raises(sc.SoloError, match="loop.merge_method must be one of"):
+        sc.load_config(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "value", ["/tmp/backlog", "../backlog", "docs/../../backlog", "C:/backlog", ""]
+)
+def test_backlog_dir_outside_the_project_is_an_error(tmp_path, value):
+    write_config(tmp_path, f'[project]\nbacklog_dir = "{value}"\n')
+    with pytest.raises(sc.SoloError, match="project.backlog_dir"):
+        sc.load_config(tmp_path)
+
+
+def test_backlog_dir_inside_the_project_is_accepted(tmp_path):
+    write_config(tmp_path, '[project]\nbacklog_dir = "./work/items"\n')
+    assert sc.load_config(tmp_path).backlog_dir == tmp_path / "work/items"

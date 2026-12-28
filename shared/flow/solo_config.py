@@ -58,6 +58,8 @@ LOOP_INT_RANGES: dict[str, tuple[int, int]] = {
 
 REQUIRE_CI_VALUES = ("auto", "always", "never")
 MERGE_VALUES = ("auto", "never")
+# `gh pr merge --<method>`; any other word (`admin`) would change what the merge does.
+MERGE_METHOD_VALUES = ("squash", "merge", "rebase")
 
 # section -> allowed keys
 
@@ -199,7 +201,11 @@ def _loop_key_schema(key: str, default: object) -> dict:
     out: dict = {"type": kind, "default": default}
     if key in LOOP_INT_RANGES:
         out["minimum"], out["maximum"] = LOOP_INT_RANGES[key]
-    enums = {"require_ci": REQUIRE_CI_VALUES, "merge": MERGE_VALUES}
+    enums = {
+        "require_ci": REQUIRE_CI_VALUES,
+        "merge": MERGE_VALUES,
+        "merge_method": MERGE_METHOD_VALUES,
+    }
     if key in enums:
         out["enum"] = list(enums[key])
     return out
@@ -445,8 +451,12 @@ def _problems(raw: dict) -> list[str]:
         prefix = project.get("id_prefix", "B")
         if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z]+", prefix):
             out.append("project.id_prefix must be upper-case letters")
-        if not isinstance(project.get("backlog_dir", ""), str):
-            out.append("project.backlog_dir must be a string")
+        if "backlog_dir" in project:
+            backlog = project["backlog_dir"]
+            if not isinstance(backlog, str):
+                out.append("project.backlog_dir must be a string")
+            elif why := _relative_dir_problem(backlog):
+                out.append(f"project.backlog_dir {why}")
         if not isinstance(project.get("default_parallel", False), bool):
             out.append("project.default_parallel must be true or false")
     wiki = raw.get("wiki", {})
@@ -501,6 +511,11 @@ def _problems(raw: dict) -> list[str]:
         merge = loop.get("merge")
         if type(merge) is str and merge not in MERGE_VALUES:
             out.append(f"loop.merge must be one of {', '.join(MERGE_VALUES)}")
+        method = loop.get("merge_method")
+        if type(method) is str and method not in MERGE_METHOD_VALUES:
+            out.append(
+                f"loop.merge_method must be one of {', '.join(MERGE_METHOD_VALUES)}"
+            )
         # An estimate in USD, not in LOOP_DEFAULTS: unset means no cost limit.
         cost = loop.get("max_cost_usd")
         if "max_cost_usd" in loop and (type(cost) not in (int, float) or not cost > 0):

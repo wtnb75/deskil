@@ -145,3 +145,8 @@ def test_every_key_has_a_description(schema):
             walk(node["additionalProperties"], f"{where}.*")
 
     walk(schema, "config")
+
+
+def test_merge_method_lists_the_three_methods(schema):
+    props = section(schema, "loop")["properties"]
+    assert props["merge_method"]["enum"] == ["squash", "merge", "rebase"]

@@ -1529,3 +1529,17 @@ def test_a_merge_by_hand_is_not_limited_by_handoff(tmp_path, fake_gh, clock):
     start_loop_run(cfg)  # the latest record says "handoff"
     assert run_merge(cfg, clock) == PR_URL
     assert len(merge_calls(fake_gh)) == 1
+
+
+def test_refuses_a_branch_item_that_is_not_utf8(tmp_path, fake_gh, clock):
+    repo, cfg = setup(tmp_path, fake_gh)
+    git(repo.work, "switch", "-q", "solo/B-012")
+    (repo.work / "docs/backlog/B-012.md").write_bytes(b"\xff\n")
+    git(repo.work, "commit", "-qam", "break the item")
+    git(repo.work, "push", "-q", "origin", "solo/B-012")
+    git(repo.work, "switch", "-q", "main")
+    list_prs(fake_gh, pr_entry(repo))
+    with pytest.raises(sm.MergeRefused, match=r"cannot read .*B-012\.md"):
+        run_merge(cfg, clock)
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)

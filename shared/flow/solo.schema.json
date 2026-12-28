@@ -190,7 +190,12 @@
         "merge_method": {
           "description": "How pull requests are merged (squash, merge, rebase).",
           "type": "string",
-          "default": "squash"
+          "default": "squash",
+          "enum": [
+            "squash",
+            "merge",
+            "rebase"
+          ]
         },
         "merge": {
           "description": "\"auto\": merge when every condition holds; \"never\": check the conditions and leave the pull request to a person.",
