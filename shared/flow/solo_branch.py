@@ -503,9 +503,30 @@ def check_item_id(cfg: Config, item_id: str) -> str:
     return item_id
 
 
+def _check_no_other_changes(cfg: Config) -> None:
+    """Refuse uncommitted changes outside the backlog: `squash_commit` would publish them."""
+    _backlog, others = split_dirty(cfg)
+    if not others:
+        return
+    names = ", ".join(others[:10])
+    if len(others) > 10:
+        names += f", and {len(others) - 10} more"
+    hint = ""
+    if solo_publish.SECURITY_MEMO_PATH in others:
+        hint = f"; `deskil solo publish` can publish {solo_publish.SECURITY_MEMO_PATH}"
+    raise SoloError(
+        f"uncommitted changes outside the backlog: {names} (commit them first, "
+        f"or set them aside with `git stash push -u -- <files>`{hint})"
+    )
+
+
 def create_branch(cfg: Config, item_id: str) -> str:
-    """Cut `solo/<ID>` (or `solo/<ID>-N` when one exists) from origin's default branch."""
+    """Cut `solo/<ID>` (or `solo/<ID>-N` when one exists) from origin's default branch.
+
+    Uncommitted backlog and config changes are carried; any other change is refused.
+    """
     check_item_id(cfg, item_id)
+    _check_no_other_changes(cfg)
     default = solo_publish.default_branch(cfg.root)
     solo_publish.git(cfg.root, "fetch", "origin")
     refs = (
