@@ -244,10 +244,9 @@ def start_run(
     unpushed = solo_branch.unpublished_backlog_commits(cfg)
     if unpushed:
         default = solo_publish.default_branch(cfg.root)
-        more = f", and {len(unpushed) - 5} more" if len(unpushed) > 5 else ""
         raise SoloError(
             f"local commits change the backlog or the config and are not on origin/{default} "
-            f"({', '.join(unpushed[:5])}{more}): the loop reads origin and would ignore them. "
+            f"({', '.join(solo_branch.shortened(unpushed))}): the loop reads origin and would ignore them. "
             "Get them onto origin (for example through a pull request) or drop them, "
             "then start again"
         )

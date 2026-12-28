@@ -1,6 +1,7 @@
 """Backlog and config changes in local commits that are not on origin."""
 
 import datetime
+import subprocess
 
 import pytest
 import solo
@@ -187,3 +188,70 @@ def test_publish_goes_on_when_the_commits_cannot_be_checked(
     monkeypatch.chdir(repo.work)
     assert solo.main(["publish"]) == 0
     assert "boom" in capsys.readouterr().err
+
+
+def numbered(**changed: str) -> str:
+    lines = [changed.get(f"l{n}", f"line {n}") for n in range(1, 21)]
+    return item_text() + "\n".join(lines) + "\n"
+
+
+def diverge(repo, ours: str, theirs: str) -> None:
+    """A pushed `solo/B-009` with `ours`, while origin/main changes the same file to `theirs`."""
+    commit_on_origin(repo, {ITEM_FILE: numbered()})
+    git(repo.work, "pull", "-q", "origin", "main")
+    git(repo.work, "switch", "-qc", "solo/B-009")
+    commit(repo, ITEM_FILE, ours)
+    git(repo.work, "push", "-q", "origin", "solo/B-009")
+    commit_on_origin(repo, {ITEM_FILE: theirs})
+    git(repo.work, "fetch", "-q", "origin")
+
+
+def test_start_allows_a_clean_merge_of_changes_to_the_same_file(repo):
+    diverge(repo, numbered(l19="ours"), numbered(l2="theirs"))
+    git(repo.work, "merge", "-q", "--no-edit", "origin/main")
+    assert start(repo).id
+
+
+def test_start_refuses_a_resolved_conflict_in_the_backlog(repo):
+    diverge(repo, numbered(l2="ours"), numbered(l2="theirs"))
+    with pytest.raises(subprocess.CalledProcessError):
+        git(repo.work, "merge", "-q", "--no-edit", "origin/main")
+    sha = commit(repo, ITEM_FILE, numbered(l2="both"), "resolve the conflict")
+    assert sha in refused(repo)
+
+
+def push_and_delete_on_origin(repo) -> None:
+    git(repo.work, "push", "-q", "origin", "HEAD:refs/heads/solo/B-009")
+    # inside origin: `push --delete` would also remove the tracking ref of the checkout
+    git(repo.origin, "update-ref", "-d", "refs/heads/solo/B-009")
+
+
+def test_start_refuses_a_commit_whose_origin_branch_was_deleted(repo):
+    sha = commit(repo, ITEM_FILE, item_text())
+    push_and_delete_on_origin(repo)
+    assert sha in refused(repo)
+
+
+def test_start_allows_a_squash_merged_branch_that_was_deleted_on_origin(repo):
+    commit(repo, ITEM_FILE, item_text())
+    commit(repo, ITEM_FILE, item_text(status="ready"))
+    push_and_delete_on_origin(repo)
+    commit_on_origin(repo, {ITEM_FILE: item_text(status="ready")})
+    assert start(repo).id
+
+
+def test_start_and_publish_list_five_commits_at_most(
+    repo, fake_gh, monkeypatch, capsys
+):
+    shas = [
+        commit(repo, f"docs/backlog/B-{n:03}.md", item_text()) for n in range(10, 17)
+    ]
+    message = refused(repo)
+    assert "and 2 more" in message
+    assert sum(sha in message for sha in shas) == 5
+
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["publish"]) == 1
+    out = capsys.readouterr().out
+    assert "and 2 more" in out and "drop them" in out
+    assert sum(sha in out for sha in shas) == 5

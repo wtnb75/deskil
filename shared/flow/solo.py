@@ -653,8 +653,9 @@ def _note_unpublished_commits(cfg: Config) -> None:
             "note: these local commits change the backlog or the config and are not "
             "carried (publish takes uncommitted changes only):"
         )
-        for line in commits:
+        for line in solo_branch.shortened(commits):
             print(f"  {line}")
+        print("get them onto origin (for example through a pull request) or drop them")
         sys.stdout.flush()
 
 
