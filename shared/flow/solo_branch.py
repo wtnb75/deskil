@@ -378,26 +378,133 @@ def switch(cfg: Config, failure: str, *args: str) -> None:
         raise SoloError(f"{failure}: {reason}")
 
 
-def _is_squash_merged(cfg: Config, base: str) -> bool:
-    """True when everything HEAD adds to the merge base is one patch of `base`.
+def _is_squash_merged(
+    cfg: Config,
+    base: str,
+    ref: str = "HEAD",
+    cache: dict[str, set[str]] | None = None,
+) -> bool:
+    """True when everything `ref` adds to the merge base is one patch of `base`.
 
     `unmerged_commits` compares commit by commit, so several commits squashed into one are only
     found by comparing them as one patch. The patch ids are `--verbatim`: ignoring whitespace
     would hide a later commit that only reindents.
+    `cache` (fork -> patch ids of `fork..base`) saves computing them again for further refs.
     """
-    res = solo_publish.git(cfg.root, "merge-base", base, "HEAD", check=False)
+    res = solo_publish.git(cfg.root, "merge-base", base, ref, check=False)
     fork = res.stdout.decode().strip()
     if res.returncode != 0 or not fork:
         return False
     patches = solo_publish.git(
-        cfg.root, "diff-tree", *solo_publish.PATCH_ARGS, fork, "HEAD"
+        cfg.root, "diff-tree", *solo_publish.PATCH_ARGS, fork, ref
     ).stdout
     combined = solo_publish.patch_ids(cfg, patches)
     if not combined:
         return False  # an empty patch says nothing about what `base` has
-    commits = solo_publish.git(cfg.root, "rev-list", "--no-merges", f"{fork}..{base}")
-    merged = solo_publish.commit_patch_ids(cfg, commits.stdout.decode().split())
-    return combined[0][0] in merged.values()
+    cache = {} if cache is None else cache
+    if fork not in cache:
+        upstream = solo_publish.git(
+            cfg.root, "rev-list", "--no-merges", f"{fork}..{base}"
+        )
+        shas = upstream.stdout.decode().split()
+        cache[fork] = set(solo_publish.commit_patch_ids(cfg, shas).values())
+    return combined[0][0] in cache[fork]
+
+
+def shortened(commits: list[str]) -> list[str]:
+    """The first 5 of `commits`, followed by the number of the others."""
+    more = [f"and {len(commits) - 5} more"] if len(commits) > 5 else []
+    return commits[:5] + more
+
+
+def unpublished_backlog_commits(cfg: Config) -> list[str]:
+    """`<short id> <subject>` of the commits of HEAD that change the backlog or the config and
+    whose change is not on origin.
+
+    Such a commit is on no branch of origin, and the default branch has no equivalent of it:
+    neither the same patch, nor the same content of the paths it touches, nor a squash of the
+    commits up to it or up to a later one. A merge commit counts only for the paths in which it
+    differs from all of its parents and (with two parents) from what git merges by itself.
+    Fetches and prunes origin when a commit is not on the default branch.
+    """
+    backlog = cfg.backlog_dir.relative_to(cfg.root).as_posix()
+    specs = [f":(literal){backlog}", f":(literal){CONFIG_PATH.as_posix()}"]
+    base = f"origin/{solo_publish.default_branch(cfg.root)}"
+    local = ["HEAD", "--not", "--remotes=origin"]
+
+    def lines(*args: str) -> list[str]:
+        return solo_publish.git(cfg.root, *args).stdout.decode().split()
+
+    def candidates(revs: list[str]) -> tuple[list[str], list[str]]:
+        # --full-history: the simplification of a path limit can drop commits behind a merge
+        plain = lines("rev-list", "--full-history", "--no-merges", *revs, "--", *specs)
+        return plain, lines("rev-list", "--min-parents=2", *revs)
+
+    # not `--remotes`: the ref of a branch deleted on origin would hide its commits
+    if not any(candidates(["HEAD", "--not", base])):
+        return []
+    # a stale ref would refuse a commit that has just been merged, or accept a deleted one
+    solo_publish.git(cfg.root, "fetch", "--prune", "origin", check=False)
+    plain, merges = candidates(local)
+    unmerged = set(solo_publish.unmerged_commits(cfg, base, "HEAD"))
+
+    def differs(path: bytes) -> bool:
+        spec = b":(literal)" + path
+        res = solo_publish.git(
+            cfg.root,
+            "diff",
+            "--quiet",
+            "HEAD",
+            base,
+            "--",
+            os.fsdecode(spec),
+            check=False,
+        )
+        return res.returncode != 0
+
+    def paths(sha: str, command: str, *args: str) -> list[bytes]:
+        out = solo_publish.git(
+            cfg.root, command, *args, "--name-only", "-z", sha, "--", *specs
+        ).stdout
+        return [path for path in out.split(b"\0") if path]
+
+    def touched_paths(sha: str) -> list[bytes]:
+        # of a merge, what differs from all of its parents
+        found = paths(sha, "diff-tree", "-r", "-c", "--root", "--no-commit-id")
+        # the commit itself and two parents (`--remerge-diff` handles no more)
+        if found and len(lines("rev-list", "--parents", "-n1", sha)) == 3:
+            # `-c` also lists a file that both sides changed and git merged without a conflict
+            args = (
+                "--remerge-diff",
+                "--no-renames",
+                "--no-show-signature",
+                "--format=",
+            )
+            remerged = set(paths(sha, "show", *args))
+            found = [path for path in found if path in remerged]
+        return found
+
+    found: list[str] = []
+    for sha in [s for s in plain if s in unmerged] + merges:
+        if any(differs(path) for path in touched_paths(sha)):
+            found.append(sha)
+
+    # several commits squashed into one: the squashed range can end before HEAD
+    cache: dict[str, set[str]] = {}
+    for tip in lines("rev-list", *local, base) if found else []:
+        within = set(lines("rev-list", f"{base}..{tip}")).intersection(found)
+        if within and _is_squash_merged(cfg, base, tip, cache):
+            found = [sha for sha in found if sha not in within]
+            if not found:
+                break
+    return [
+        solo_publish.git(
+            cfg.root, "show", "-s", "--no-show-signature", "--format=%h %s", sha
+        )
+        .stdout.decode(errors="replace")
+        .strip()
+        for sha in found
+    ]
 
 
 def _used_by_worktree(cfg: Config, branch: str) -> bool:

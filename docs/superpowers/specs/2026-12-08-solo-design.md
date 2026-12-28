@@ -198,7 +198,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 `init` / `idea` / `prio` / `refine` / `triage` / `full-review` / `design-review` / `verify` は、人が考えながら決めていく作業なので、**自動でマージしない**。変更は未 commit のまま作業ツリーに残し、利用者が指示したときに `publish` で反映する。
 
-`loop` は `origin/<デフォルトブランチ>` の項目を読むので、反映するまで対象にならない。各スキルは終了時にそのことを伝える。`publish` が常に運ぶのは、`backlog_dir` の中、`.solo/config.toml`、`full-review` が書く `docs/attack-surface.md` の 3 つで、ほかのファイル（`init` が移行で触るファイルなど）は `--include` で指定する。これらの変更だけを、ブランチ → PR → マージする。main への直接 push はしない。
+`loop` は `origin/<デフォルトブランチ>` の項目を読むので、反映するまで対象にならない。各スキルは終了時にそのことを伝える。`publish` が常に運ぶのは、`backlog_dir` の中、`.solo/config.toml`、`full-review` が書く `docs/attack-surface.md` の 3 つで、ほかのファイル（`init` が移行で触るファイルなど）は `--include` で指定する。これらの変更だけを、ブランチ → PR → マージする。main への直接 push はしない。運ぶのは未 commit の変更だけで、origin にないバックログと設定の commit は運ばずに知らせる（`loop` の「未 push の commit の確認」を参照）。
 
 例外は `loop` の失敗記録で、無人の実行中なので `publish` まで行う（**私の判断**）。
 
@@ -294,6 +294,8 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 `loop` の中の `impl` は利用者に質問しない。仕様が足りないときは失敗にする。`impl` には flow の `[args]` で `mode=loop` を渡し、質問する分岐を失敗の分岐に切り替える（**私の判断**）。
 
 **開始時の確認**（**私の判断**）: `loop start` は、バックログと `.solo/config.toml` に未反映の変更があれば、`publish` を案内して始めずに終了する（loop は origin の項目を読むので、書いた変更が黙って無視されるのを防ぐ）。ほかの未 commit の変更があっても開始する。項目は別の worktree で実装するので混ざらない。終了時の `loop finish` はこの checkout を origin のデフォルトブランチに進め、変更はそのまま残す。上書きになる場合は何も変えず `stayed on ...` を出す（stash、reset、上書きはしない）。
+
+**未 push の commit の確認**（B-245）: `loop start` は、HEAD にあって origin のどのブランチにもなく、バックログディレクトリか `.solo/config.toml` に触れる commit があると、その commit を示して、実行の記録を作らずに終了する。ただし、デフォルトブランチに同等の内容があるものは対象外にする（同じパッチがある、触れたパスの内容が HEAD と同じ、その commit を含む範囲が 1 つの commit に squash マージされている）。merge commit は、どの親とも違い、git が自動でマージした結果（`--remerge-diff`）とも違うパスだけを見る（親が 3 つ以上の場合は、どの親とも違うパス）。デフォルトブランチにない候補があるときだけ、先に `git fetch --prune origin` をする（origin で削除されたブランチの追跡 ref を、origin にあるとみなさないため）。commit をどうするかは利用者が決める。`publish` は同じ commit を「運ばない」と知らせるだけで（表示は 5 件まで）、処理は続ける（調べられない場合は警告する）。
 
 **worktree への無視ファイルのコピー**: 利用者の checkout の直下に `.worktreeinclude`（`.gitignore` の書式）があれば、それに一致し、かつ git が無視している通常のファイルを、項目用と `merge` の検査用の worktree にコピーする（`publish` の worktree は対象外）。ファイルを置くことを利用者の同意とみなし、設定は足さない。読む `.worktreeinclude` は loop や merge を実行している checkout のものだけで、PR 側のものは使わない。symlink は写さず、checkout の外は読み書きせず、worktree に既にあるファイルは上書きしない。`.solo/cache/` と `.flow/` はコピーしない。コピーしたパスは worktree の git ディレクトリに記録し、`.gitignore` がどう変わっても `solo commit`、WIP commit、レビュー用の diff に入れない。手で stage や commit をしても、レビュー用の diff には入れない。コピーしたファイルに触れるコミット（手で作ったもの）がブランチにあると、`commit --follow-up` と `push` は拒否する（`commit` の squash はそのファイルを外す）。`loop fail` も、そのようなコミットがある local のみのブランチは push せず、draft pull request を作らない（失敗は数える）。このときのコピー対象は、記録ではなく実行中の checkout の `.worktreeinclude` から計算し直す（worktree を消した後や過去の実行のブランチにも効く）。実行中に checkout から対象のファイルを消した場合は検出できない。検査用の worktree では、デフォルトブランチとの結合の後にコピーする。PR のコードはコピーしたファイルを読める。コピーがあるときは、失敗した検査の出力を拒否の理由に入れない（理由は pull request に書かれうるため）。
 

@@ -32,10 +32,16 @@ def _state_env(monkeypatch, tmp_path):
 
 
 def settle(root: Path) -> None:
-    """Commit whatever is changed (nothing to do when the tree is clean)."""
+    """Commit whatever is changed and push it (nothing to do when the tree is clean).
+
+    Pushed, because `loop start` refuses backlog and config commits that are not on origin.
+    To a side branch: the default branch of origin and the local history stay as they are.
+    """
     if git(root, "status", "--porcelain").strip():
         git(root, "add", "-A")
         git(root, "commit", "-qm", "settle")
+        head = git(root, "rev-parse", "HEAD").strip()
+        git(root, "push", "-q", "origin", f"HEAD:refs/heads/settle/{head}")
 
 
 def cfg_with(root: Path, loop_toml: str = "") -> sc.Config:

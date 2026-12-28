@@ -241,6 +241,15 @@ def start_run(
             "the working tree has unpublished backlog changes "
             f"({', '.join(in_backlog[:3])}): run `deskil solo publish` first"
         )
+    unpushed = solo_branch.unpublished_backlog_commits(cfg)
+    if unpushed:
+        default = solo_publish.default_branch(cfg.root)
+        raise SoloError(
+            f"local commits change the backlog or the config and are not on origin/{default} "
+            f"({', '.join(solo_branch.shortened(unpushed))}): the loop reads origin and would ignore them. "
+            "Get them onto origin (for example through a pull request) or drop them, "
+            "then start again"
+        )
     run_id = now.strftime("%Y%m%d-%H%M%S")
     existing = (
         {p.stem for p in _runs_dir(cfg).glob("*.json")}

@@ -88,8 +88,8 @@ changes uncommitted; `deskil solo publish` carries them to the default branch.
 With `parallel` in `[loop]`, items marked `parallel = true` in separate modules are implemented at the same time.
 The loop implements and reviews each item in its own git worktree under `.solo/cache/loop/`, and brings
 your checkout up to date when it ends. Uncommitted work may stay in your checkout while the loop runs (only
-unpublished backlog and config changes stop it from starting); if updating would overwrite some of it, the
-checkout is left as it is.
+unpublished backlog and config changes stop it from starting: uncommitted ones, and local commits that are
+not on origin); if updating would overwrite some of it, the checkout is left as it is.
 
 If your checkout has a `.worktreeinclude` file (`.gitignore` syntax), the files that it lists and that git ignores
 (such as `.env`) are copied into the item worktrees and into the worktree where `merge` checks a pull request.
