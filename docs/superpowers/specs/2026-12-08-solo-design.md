@@ -153,6 +153,8 @@ update_wiki = false
 
 - コマンドはシェル（`sh -c`）で実行する。`image` があれば、リポジトリを mount した `docker run` を CLI が組み立てる。`image` と `prefix` は同時に指定できない。
 - これは正しい実行方法を 1 つに決める仕組みで、ホストでの直接実行を禁止するものではない。
+- `loop.merge_method` は `squash` / `merge` / `rebase` に限り、`project.backlog_dir` はプロジェクト内の相対パス（`..` なし）に限る。違えば設定エラーになる。
+- 読めない（UTF-8 でない）項目ファイルは飛ばさず、ファイル名を示すエラーでコマンドを止める（loop や依存の判定が項目を黙って見落とさないため）。`publish` もそのような項目は運ばない。
 
 ### スキルの上書き（`[skills.<skill>.<state>]`、B-159）
 

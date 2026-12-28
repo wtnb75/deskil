@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 import solo_proc
 from atomic import file_lock
 from solo_config import CONFIG_PATH, Config, SoloError
-from solo_items import Item, parse_item
+from solo_items import ARCHIVE_DIR, Item, decode_item, parse_item
 
 CACHE_DIR = Path(".solo") / "cache"
 # The attack-surface memo that the `full-review` skill writes.
@@ -412,15 +412,15 @@ def _describe(old: Item | None, new: Item | None) -> tuple[str, str, str]:
 _TRACKED = ("status", "priority", "depends")
 
 
-def _new_text(cfg: Config, c: Change) -> str | None:
+def _new_bytes(cfg: Config, c: Change) -> bytes | None:
     if c.kind == "delete":
         return None
     if c.data is not None:
-        return c.data.decode(errors="replace")
+        return c.data
     src = cfg.root / c.path
     if src.is_symlink():
         raise SoloError(f"refusing to publish a symlink: {c.path}")
-    return src.read_bytes().decode(errors="replace")
+    return src.read_bytes()
 
 
 def summarize(cfg: Config, changes: list[Change], base: str) -> Summary:
@@ -442,7 +442,13 @@ def summarize(cfg: Config, changes: list[Change], base: str) -> Summary:
             if old_res.returncode == 0
             else None
         )
-        new_text = _new_text(cfg, c)
+        data = _new_bytes(cfg, c)
+        new_text = None
+        if data is not None and str(pp.parent) in (backlog, f"{backlog}/{ARCHIVE_DIR}"):
+            # an item that cannot be read would stop every solo command once it is on origin
+            new_text = decode_item(data, c.path)
+        elif data is not None:
+            new_text = data.decode(errors="replace")
         new = parse_item(Path(c.path), new_text) if new_text is not None else None
         if old is None and new is None:
             other.append(c.path)

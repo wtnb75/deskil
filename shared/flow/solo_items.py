@@ -180,7 +180,15 @@ def load_items(backlog_dir: Path, id_prefix: str) -> list[Item]:
             paths += [p for p in d.iterdir() if p.is_file() and name_re.match(p.name)]
     paths.sort(key=lambda p: int(p.stem.rsplit("-", 1)[1]))
     # bytes, not read_text: universal newlines would hide CRLF and `set` would rewrite it
-    return [parse_item(p, p.read_bytes().decode("utf-8")) for p in paths]
+    return [parse_item(p, decode_item(p.read_bytes(), p)) for p in paths]
+
+
+def decode_item(data: bytes, name: str | Path) -> str:
+    """The text of the item file `name`; a SoloError naming it when it is not UTF-8."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SoloError(f"cannot read {name}: {exc}") from exc
 
 
 def is_archived(item: Item) -> bool:

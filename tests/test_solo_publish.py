@@ -1010,3 +1010,12 @@ def test_snapshot_of_a_rename_in_case_only_holds_only_the_new_name(repo):
     saved = sp._snapshot(repo.cfg, changes)
     assert saved["name"] is None
     assert saved["NAME"] is not None
+
+
+def test_publish_refuses_an_item_that_is_not_utf8(repo, fake_gh, monkeypatch, capsys):
+    monkeypatch.chdir(repo.work)
+    (repo.work / "docs/backlog/B-002.md").write_bytes(b'+++\ntitle = "\xff"\n+++\n')
+    assert solo.main(["publish"]) == 1
+    assert "cannot read docs/backlog/B-002.md" in capsys.readouterr().err
+    assert origin_branches(repo) == ["main"]
+    assert fake_gh.calls() == []
