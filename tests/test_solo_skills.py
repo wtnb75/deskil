@@ -1508,8 +1508,11 @@ def test_impl_worker_agent_file():
         "PR: <url>",
         "FAILED: <reason>",
         "never ask",
+        # without -C the tests of the main checkout would run instead of the item's
+        "deskil solo -C '<worktree>' run test",
     ):
         assert needle in body or needle in body.lower(), needle
+    assert "deskil solo run " not in body
 
 
 @LOOP
