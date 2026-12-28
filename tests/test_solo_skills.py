@@ -1299,6 +1299,24 @@ def test_loop_handoff_refusal_goes_to_fail(tmp_path):
 
 
 @LOOP
+def test_loop_a_failed_mode_check_goes_to_fail_not_merge(tmp_path):
+    import tomllib
+
+    out = path_of(
+        "loop",
+        ["started", "next", "pr", "skip", "removed", "failed"],
+        tmp_path,
+    )
+    assert out[-3:] == ["mode_check", "fail", "next"]
+    assert "merge" not in out
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    choices = {c["label"]: c for c in states["mode_check"]["choices"]}
+    assert choices["merge"]["when"] == "It printed `merge`"
+    assert choices["failed"]["goto"] == "fail"
+    assert "mode_check" in states["fail"]["prompt"]
+
+
+@LOOP
 def test_loop_handoff_runs_check_only():
     import tomllib
 

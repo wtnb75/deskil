@@ -116,6 +116,8 @@ def load_run(cfg: Config, run_id: str | None) -> LoopRun:
         if not names:
             raise SoloError("no loop run found (run `deskil solo loop start`)")
         run_id = names[-1]
+    else:
+        check_run_id(run_id)
     path = d / f"{run_id}.json"
     if not path.is_file():
         raise SoloError(f"unknown loop run: {run_id}")

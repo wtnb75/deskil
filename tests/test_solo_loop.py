@@ -1582,3 +1582,12 @@ def test_cli_note_still_refuses_a_text_that_holds_a_secret(
     assert solo.main([*argv, str(note)]) == 1
     assert "looks like it holds a secret" in capsys.readouterr().err
     assert sl.load_run(cfg, "r1").notes == []
+
+
+@pytest.mark.parametrize(
+    "run_id", ["../outside", "a/b", "/abs/path", "..", "", ".hidden", "a b"]
+)
+def test_load_run_rejects_a_malformed_run_id(repo, run_id):
+    cfg = cfg_with(repo.work)
+    with pytest.raises(sc.SoloError, match="not a valid run id"):
+        sl.load_run(cfg, run_id)

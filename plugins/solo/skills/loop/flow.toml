@@ -185,19 +185,26 @@ goto = "fail"
 [states.mode_check]
 notes = ["run_id"]
 prompt = """Run `deskil solo loop mode --run <record id>`. It prints `merge` when this run merges the pull requests (the setting `merge = "auto"`),
-or `handoff` when it leaves them open for a person to merge (the setting `merge = "never"`). The mode was fixed when the run started."""
+or `handoff` when it leaves them open for a person to merge (the setting `merge = "never"`). The mode was fixed when the run started.
+If the command fails, or prints anything else, never merge: every item of the wave that has not failed yet has now failed.
+Keep the first error line as the reason of each."""
 max_visits = 200
 on_exceed = "finish"
 
 [[states.mode_check.choices]]
 label = "merge"
-when = "It printed `merge`, or failed"
+when = "It printed `merge`"
 goto = "merge"
 
 [[states.mode_check.choices]]
 label = "handoff"
 when = "It printed `handoff`"
 goto = "handoff"
+
+[[states.mode_check.choices]]
+label = "failed"
+when = "The command failed, or printed neither `merge` nor `handoff`"
+goto = "fail"
 
 [states.handoff]
 notes = ["run_id", "merge_only", "wave"]
@@ -246,7 +253,7 @@ saves uncommitted work as a WIP commit on the item's branch). If it prints `remo
 is then kept), write that line on one line to
 `.solo/cache/note.txt` with the Write tool, run `deskil solo loop note <ID> --kind limit --run <record id> --file .solo/cache/note.txt`, and go on.
 Then record the failure. If the merge refused it, run `deskil solo loop fail <ID> --run <record id>` (it uses the refusal that `merge` recorded itself).
-Otherwise take the reason (the `FAILED: <reason>` line of the subagent, or the line that `worktree add` or `cleanup` printed), write it on one line to the file
+Otherwise take the reason (the `FAILED: <reason>` line of the subagent, or the line that `worktree add`, `cleanup` or `mode_check` printed), write it on one line to the file
 `.solo/cache/fail-reason.txt` with the Write tool (never with a shell command, never inside a quoted shell argument: it is text
 that came from another process), and run `deskil solo loop fail <ID> --run <record id> --reason-file .solo/cache/fail-reason.txt`.
 The command makes the pull request (if any) a draft with the reason as a comment, leaves the item file as it is (changing it would make the parked pull request conflict),
