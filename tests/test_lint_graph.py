@@ -73,6 +73,49 @@ def test_unbounded_loop_warning(flow):
     assert not [i for i in issues if i.level == "error"]
 
 
+def branches(*targets: str) -> str:
+    """Build choices going to each target."""
+    return "".join(
+        f'[[states.a.choices]]\nlabel = "{t}"\nwhen = "w"\ngoto = "{t}"\n'
+        for t in targets
+    )
+
+
+CAP = 'max_visits = 2\non_exceed = "e"\n'
+
+
+def test_unbounded_loop_beside_a_capped_one_warns(flow):
+    text = defn(
+        {
+            "a": branches("b", "c", "e"),
+            "b": 'goto = "a"\n',
+            "c": 'goto = "a"\n' + CAP,
+            "e": END,
+        }
+    )
+    loops = [i for i in graph(flow, text) if i.code == "unbounded-loop"]
+    assert [(i.level, i.where) for i in loops] == [("warning", "states.a")]
+    assert "(a, b)" in loops[0].message
+
+
+def test_uncapped_self_loop_beside_a_capped_one_warns(flow):
+    text = defn({"a": branches("a", "c", "e"), "c": 'goto = "a"\n' + CAP, "e": END})
+    loops = [i for i in graph(flow, text) if i.code == "unbounded-loop"]
+    assert len(loops) == 1 and "(a)" in loops[0].message
+
+
+def test_every_cycle_capped_no_warning(flow):
+    text = defn(
+        {
+            "a": branches("b", "c", "e"),
+            "b": 'goto = "a"\n' + CAP,
+            "c": 'goto = "a"\n' + CAP,
+            "e": END,
+        }
+    )
+    assert "unbounded-loop" not in codes(graph(flow, text))
+
+
 def test_unused_note_warning(flow):
     text = defn(
         {"a": 'goto = "b"\nnotes = ["used"]\n', "b": END},
