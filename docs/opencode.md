@@ -9,7 +9,7 @@
 - `SKILL.md` は、`Base directory for this skill:` の後のパスを `<base directory>` として `flow.toml` などを指す。`hello` のサンプルも B-192 で同じ指定にした（solo の `loop` は B-194 で直した）。
 - `gate` の手順文は `AskUserQuestion` と `question` の両方を挙げ、質問を表示できないときは先へ進まないと指示する。
 - `delegate` の手順文は、Agent ツールの `subagent_type` と `subagent` ツールの `agent` の両方を示す。
-- 導入の手順、権限、エージェント定義の置き場所は `README.md` の「opencode」にある。導入方法は `opencode.json` の `skills` の指定である。
+- 導入の手順は `README.md` の「opencode」にある。
 - `init` は、`/api/command` の一覧では組み込みのコマンド（`AGENTS.md` の準備）だけで、スキルはコマンドの一覧に出ない。プラグイン経由では solo のスキル ID が `solo-init` なので、`@solo-init` と書くと solo の `init` スキルが呼ばれる（B-201 以前は `@init`）。`/init` と入力したときの動きは未確認である。
 
 LLM を呼んで手順を通す確認は、まだしていない（「手で確かめること」）。
@@ -48,15 +48,8 @@ LLM を呼んで手順を通す確認は、まだしていない（「手で確�
 
 ### 導入方法
 
-- プラグインとして導入できる。リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` は除く。solo のスキルは ID に `solo-` prefix が付く）。`ctx.agent.transform` で loop 用のエージェントも登録する（「solo の loop」）。導入コマンドは次のとおりで、グローバルの opencode 設定に追加される。
-
-  ```
-  opencode plugin add github:wtnb75/deskil
-  ```
-
-- `deskil` コマンドは別に導入する（`uv tool install git+https://github.com/wtnb75/deskil`）。
-- 代わりに、`opencode.json` の `skills` にこのリポジトリの `plugins/*/skills` を書く方法と、スキルのディレクトリを `~/.claude/skills/` などに置く方法もある。
-- `~/.claude/skills/` へのシンボリックリンクでの導入は未確認。
+- プラグインとして導入できる。手順は `README.md` の「opencode」にある。
+- リポジトリ直下の `package.json` が `./server`（`server/index.mjs`）を公開し、プラグインは `ctx.skill.transform((draft) => draft.add(...))` で `plugins/deskil/skills` と `plugins/solo/skills` のスキルを登録する（`flow-optimize` は除く。solo のスキルは ID に `solo-` prefix が付く）。`ctx.agent.transform` で loop 用のエージェントも登録する（「solo の loop」）。
 
 ## `${CLAUDE_PLUGIN_ROOT}` の代わり
 
@@ -222,7 +215,7 @@ B-199 の実装後の状態である。RPC と TUI パートは公式ドキュ�
 
 flow を使うスキル（例: `idea`）を opencode で起動し、次を確かめる。まだ実施していない。
 
-1. `skills` に `plugins/solo/skills` を指定して、`idea` を呼び出せること。
+1. プラグインを導入して（`README.md` の「opencode」）、`idea`（ID は `solo-idea`）を呼び出せること。
 2. `<base directory>` の指定で、`flow start` がスキルのディレクトリの `flow.toml` を使うこと。
 3. `gate` のある手順で、`question` ツールで質問されること。
 4. `solo-loop` で、項目 1 件が実装からマージまで進むこと。
