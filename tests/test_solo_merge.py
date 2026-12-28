@@ -507,7 +507,7 @@ def test_an_unreviewed_item_handed_over_by_a_merging_run_is_reported(
     _repo, cfg = setup(tmp_path, fake_gh)
     run = start_loop_run(cfg)
     assert run.merge_mode == "merge"
-    reason = "independent review could not be done: left open for a person to merge"
+    reason = "independent review could not be done"
     sl.add_note(cfg, "B-012", "limit", reason, run.id)
     assert run_check(cfg, clock, run.id) == PR_URL
     assert merge_calls(fake_gh) == []

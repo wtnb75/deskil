@@ -1349,7 +1349,10 @@ def test_loop_review_without_an_answer_is_retried_once_and_is_not_clean():
     assert "the item is **unreviewed**" in review
     assert "counts as clean" not in review
     assert "deskil solo loop note <ID> --kind limit --run <record id>" in review
-    assert "independent review could not be done" in review
+    assert "`independent review could not be done` with the Write tool" in review
+    assert "left open for a person to merge" not in review
+    assert "if it cannot be recorded, the item has failed" in review
+    assert "extra text around them, or a finding without a line number" in review
     whens = " ".join(c["when"] for c in states["review"]["choices"])
     assert "reviews could not be done" not in whens
 
@@ -1361,6 +1364,10 @@ def test_loop_merge_step_hands_over_an_unreviewed_item_instead_of_merging(tmp_pa
     assert "**unreviewed**" in merge
     assert "`deskil solo merge <ID> --check-only --run <record id>`" in merge
     assert "never run the command without `--check-only` for it" in merge
+    # the list comes from the run record, not only from the agent's memory
+    assert "`deskil solo loop report --run <record id>`" in merge
+    assert "`limit: independent review could not be done`" in merge
+    assert "If the command fails, take every item as unreviewed" in merge
     merged = states["merge"]["choices"][0]
     assert merged["label"] == "merged" and "`checked: <url>`" in merged["when"]
     # the other items of the wave keep their way: reviewed ones and `skip` ones are merged
