@@ -1,6 +1,7 @@
 """`solo publish`: collecting changes, a temporary worktree, commit and push."""
 
 import subprocess
+from pathlib import Path
 
 import pytest
 import solo
@@ -879,3 +880,90 @@ def test_publish_prints_a_blocking_name_that_is_not_utf8(
     out = capsys.readouterr().out
     assert "bad\ufffd" in out
     out.encode("utf-8")
+
+
+# --- a failed sync puts the published changes back ---
+
+
+def change_backlog(repo) -> dict[str, bytes | None]:
+    """Add, edit and delete an item; return what each path holds (None: deleted)."""
+    added = ITEM.replace("\n", "\r\n").encode()
+    edited = (ITEM + "more\n").encode()
+    (repo.work / "docs/backlog/B-002.md").write_bytes(added)
+    (repo.work / "docs/backlog/B-001.md").write_bytes(edited)
+    (repo.work / "docs/backlog/B-003.md").unlink()
+    return {
+        "docs/backlog/B-002.md": added,
+        "docs/backlog/B-001.md": edited,
+        "docs/backlog/B-003.md": None,
+    }
+
+
+def assert_holds(repo, expected: dict[str, bytes | None]) -> None:
+    for path, data in expected.items():
+        file = repo.work / path
+        assert (file.read_bytes() if file.exists() else None) == data, path
+
+
+@pytest.mark.parametrize("route", ["fast-forward", "squash"])
+def test_publish_failed_sync_keeps_the_changes_in_the_working_tree(
+    repo, fake_gh, monkeypatch, capsys, route
+):
+    monkeypatch.chdir(repo.work)
+    start_state(repo, route)
+    commit_on_origin(repo, {"src/x.py": "x = 3\n"})
+    (repo.work / "src/x.py").write_text("x = 99\n", encoding="utf-8")  # overlaps
+    expected = change_backlog(repo)
+    head = git(repo.work, "rev-parse", "HEAD")
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert "note: your working tree still shows the published changes" in out
+    assert ("git reset failed" if route == "squash" else "git merge failed") in out
+    assert_holds(repo, expected)
+    assert (repo.work / "src/x.py").read_text(encoding="utf-8") == "x = 99\n"
+    assert git(repo.work, "rev-parse", "HEAD") == head
+
+
+@pytest.mark.parametrize("error", [sc.SoloError("boom"), OSError("boom")])
+def test_publish_failure_while_undoing_keeps_the_changes(
+    repo, fake_gh, monkeypatch, capsys, error
+):
+    monkeypatch.chdir(repo.work)
+    expected = change_backlog(repo)
+    real = sp.git
+
+    def failing_git(cwd, *args, **kwargs):
+        # B-001 and B-002 are undone by now
+        if args[:3] == ("checkout", "HEAD", "--") and args[3].endswith("B-003.md"):
+            raise error
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(sp, "git", failing_git)
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert "note: your working tree still shows the published changes (boom)" in out
+    assert_holds(repo, expected)
+
+
+def test_publish_says_which_changes_it_could_not_put_back(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    commit_on_origin(repo, {"src/x.py": "x = 3\n"})
+    (repo.work / "src/x.py").write_text("x = 99\n", encoding="utf-8")
+    expected = change_backlog(repo)
+    real = Path.write_bytes
+
+    def full_disk(self, data):
+        if self == repo.work / "docs/backlog/B-002.md":
+            raise OSError("no space left")
+        return real(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", full_disk)
+    assert solo.main(["publish"]) == 0
+    out = capsys.readouterr().out
+    assert "note: your working tree still shows" not in out
+    assert "could not be written back" in out
+    assert "docs/backlog/B-002.md" in out
+    del expected["docs/backlog/B-002.md"]
+    assert_holds(repo, expected)  # the other paths are put back all the same

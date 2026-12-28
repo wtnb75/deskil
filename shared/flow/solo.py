@@ -651,7 +651,13 @@ def cmd_publish(args: argparse.Namespace) -> int:
         sys.stderr.write(f"solo: {exc}\n")
         return 3
     print(f"merged: {result.pr_url} ({len(result.files)} file(s))")
-    if not result.synced:
+    if result.unrestored:
+        print(
+            f"note: updating your working tree failed ({result.sync_note}) and these "
+            "published changes could not be written back to it (they are in the merged "
+            f"pull request): {', '.join(result.unrestored)}"
+        )
+    elif not result.synced:
         why = f" ({result.sync_note})" if result.sync_note else ""
         print(f"note: your working tree still shows the published changes{why}")
     return 0
