@@ -11,7 +11,6 @@ import datetime
 import functools
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -616,8 +615,8 @@ def _item_modules(cfg: Config, item_id: str | None) -> list[str]:
         branch = solo_branch.current_branch(cfg)
     except SoloError:
         return []
-    m = re.fullmatch(rf"solo/({re.escape(cfg.id_prefix)}-\d{{3,}})(?:-\d+)?", branch)
-    found = [i for i in items if m and i.id == m.group(1)]
+    m = solo_gh.item_branch_re(cfg).fullmatch(branch)
+    found = [i for i in items if m and i.id == m.group("id")]
     return found[0].modules if found else []
 
 
