@@ -14,6 +14,7 @@ import pytest
 import solo
 import solo_config as sc
 import solo_loop as sl
+import solo_proc
 from solo_helpers import git, item_text, make_repo, push_exact_path, push_to_main
 
 NOW = datetime.datetime(2026, 12, 13, 9, 0, 0)
@@ -1002,6 +1003,83 @@ def test_consecutive_failures_count_up(repo, fake_gh):
     run.consecutive_failures = 1
     fail(cfg, run)
     assert sl.load_run(cfg, run.id).consecutive_failures == 2
+
+
+def break_command(monkeypatch, runner, prefix, error=None):
+    """Make `solo_proc.<runner>` raise for the commands starting with `prefix` only."""
+    real = getattr(solo_proc, runner)
+    error = error or solo_proc.ProcError(f"{' '.join(prefix)} timed out after 1s")
+
+    def run(cwd, *args, **kwargs):
+        if list(args[: len(prefix)]) == prefix:
+            raise error
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(solo_proc, runner, run)
+
+
+def assert_counted_once(cfg, run, url):
+    after = sl.load_run(cfg, run.id)
+    assert after.failed == [{"id": "B-012", "reason": "tests did not pass", "pr": url}]
+    assert after.tried == ["B-012"]
+    assert after.consecutive_failures == 1 and after.processed == 1
+
+
+@pytest.mark.parametrize(
+    "pr, runner, prefix, url",
+    [
+        ("open", "run_git", ["fetch"], PR_URL),
+        ("open", "run_gh", ["pr", "list"], ""),
+        ("open", "run_gh", ["pr", "ready"], PR_URL),
+        ("open", "run_gh", ["pr", "comment"], PR_URL),
+        ("none", "run_gh", ["pr", "create"], ""),
+        ("local", "run_git", ["push"], ""),
+    ],
+)
+def test_fail_is_counted_when_a_command_times_out(
+    repo, fake_gh, monkeypatch, pr, runner, prefix, url
+):
+    cfg = fail_setup(repo, fake_gh, pr="none" if pr == "local" else pr)
+    if pr == "local":
+        git(repo.work, "push", "-q", "origin", ":solo/B-012")
+    break_command(monkeypatch, runner, prefix)
+    run = fresh_run(cfg)
+    out = fail(cfg, run)
+    assert out.splitlines()[0] == "failed: B-012: tests did not pass"
+    assert "timed out after 1s" in out
+    assert (f"draft pull request: {url}" in out) == bool(url)
+    assert_counted_once(cfg, run, url)
+
+
+def test_fail_still_comments_when_pr_ready_times_out(repo, fake_gh, monkeypatch):
+    cfg = fail_setup(repo, fake_gh)
+    break_command(monkeypatch, "run_gh", ["pr", "ready"])
+    fail(cfg, fresh_run(cfg))
+    assert [c for c in fake_gh.calls() if c[:3] == ["pr", "comment", "9"]]
+
+
+def test_fail_is_counted_without_a_default_branch(repo, fake_gh, monkeypatch):
+    cfg = fail_setup(repo, fake_gh)
+    break_command(monkeypatch, "run_git", ["symbolic-ref"])
+    run = fresh_run(cfg)
+    out = fail(cfg, run)
+    assert "timed out after 1s" in out
+    assert_counted_once(cfg, run, "")
+
+
+@pytest.mark.parametrize(
+    "runner, prefix",
+    [("run_git", ["fetch"]), ("run_gh", ["pr", "comment"])],
+)
+def test_fail_is_counted_when_parking_is_interrupted(
+    repo, fake_gh, monkeypatch, runner, prefix
+):
+    cfg = fail_setup(repo, fake_gh)
+    break_command(monkeypatch, runner, prefix, KeyboardInterrupt())
+    run = fresh_run(cfg)
+    with pytest.raises(KeyboardInterrupt):
+        fail(cfg, run)
+    assert_counted_once(cfg, run, "")
 
 
 def test_cli_fail_exit_codes(repo, fake_gh, monkeypatch, capsys):
