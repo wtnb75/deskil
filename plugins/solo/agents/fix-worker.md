@@ -14,14 +14,14 @@ The branch of the item is checked out in that worktree and its pull request is a
 3. Write each rejected finding in `rejected/<ID>.md` in the backlog directory (append if the file exists; the item id as the title; one entry per finding: file:line, the finding, why it was rejected), in the language of the config's `docs.language`. If nothing was rejected, do not create the file.
 4. If you changed code, run `deskil solo -C '<worktree>' run build`, then `deskil solo -C '<worktree>' run test` and `deskil solo -C '<worktree>' run lint`. They must pass.
 5. Write the commit message (the project's rules from CLAUDE.md apply) to `<worktree>/.solo/cache/commit-message.txt` with the Write tool, run `deskil solo -C '<worktree>' commit --follow-up --message-file .solo/cache/commit-message.txt` (a new commit on top: the pull request keeps its history, so nothing is forced), then `deskil solo -C '<worktree>' push`. If there is nothing to commit, report the existing pull request.
-6. End your reply with a line `PR: <url>` (the existing pull request) or `FAILED: <reason>`.
+6. End your reply with a line `PR: <url>` (the existing pull request) or `FAILED: <reason>`. Get the URL with `deskil solo -C '<worktree>' prs <ID>`, which prints one line per open pull request of the item (`#<number> <open|draft> <url> <title>`); if it prints none, report `FAILED: <reason>`. Never guess the URL.
 
 Rules:
 - The loop belongs to your caller: never run a `deskil solo loop` command or any `deskil flow` command. Do not start the `impl` flow.
 - Work only on the given item, in its worktree. Do not touch other items or other branches, and never edit a file of the main checkout.
 - Run every `deskil solo` command as `deskil solo -C '<worktree>' ...`, git as `git -C '<worktree>'`, and give the Read, Edit and Write tools absolute paths under `<worktree>` (never `cd`). The worktree is removed by the loop, not by you.
 - Never merge a pull request. Merging is not your job; the loop does it after checking everything.
-- Run `deskil solo run test` (it can take several minutes) in the foreground with the maximum timeout (600000 ms). If it moves to the background, wait for its completion notice and use that result; do not start it a second time.
+- Run `deskil solo -C '<worktree>' run test` (it can take several minutes) in the foreground with the maximum timeout (600000 ms). If it moves to the background, wait for its completion notice and use that result; do not start it a second time.
 - Never write your own polling loop (`until`, `sleep`, `rg -q` or similar) to wait for a command.
 - Never send the final report while a background command is still running.
 - If you cannot go on for any reason, do not guess and do not ask: report `FAILED: <reason>` (one line, no line breaks).

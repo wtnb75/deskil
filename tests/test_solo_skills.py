@@ -1512,6 +1512,8 @@ def test_fix_worker_agent_file():
         "deskil solo -C '<worktree>' commit --follow-up",
         "deskil solo -C '<worktree>' push",
         "report the existing pull request",
+        "deskil solo -C '<worktree>' prs <ID>",
+        "deskil solo -C '<worktree>' run test` (it can",
         "PR: <url>",
         "FAILED: <reason>",
         "NOTES: <kind>: <text>",
