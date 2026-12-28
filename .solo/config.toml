@@ -19,6 +19,8 @@ sensitive_paths = [
   "shared/backlog/",
   "server/",
   "rpc/",
+  "tui/",
+  "shared/panel/",
   ".claude-plugin/",
   "plugins/*/.claude-plugin/",
   "package.json",

@@ -199,6 +199,8 @@ def test_wildcard_directory_change_runs_the_review(repo):
         "plugins/solo/agents/fix-worker.md",
         "plugins/solo/hooks/register.ts",
         "shared/flow/solo_merge.py",
+        "tui/flow-panel.tsx",
+        "shared/panel/panel.ts",
         "Taskfile.yml",
         "pyproject.toml",
         ".github/workflows/ci.yml",
