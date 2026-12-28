@@ -889,10 +889,17 @@ def lint_graph(raw: dict) -> list[Issue]:
                 )
             )
 
-    reach_graph = {sid: graph[sid] for sid in states if sid in reachable}
-    for comp in _sccs(reach_graph):
-        is_cycle = len(comp) > 1 or comp[0] in graph[comp[0]]
-        if is_cycle and not any("max_visits" in states[s] for s in comp):
+    # Drop the capped states: any cycle left over is one that no limit ever stops.
+    uncapped = {
+        sid for sid in states if sid in reachable and "max_visits" not in states[sid]
+    }
+    uncapped_graph = {
+        sid: [t for t in graph[sid] if t in uncapped]
+        for sid in states
+        if sid in uncapped
+    }
+    for comp in _sccs(uncapped_graph):
+        if len(comp) > 1 or comp[0] in uncapped_graph[comp[0]]:
             members = ", ".join(sorted(comp))
             issues.append(
                 Issue(
