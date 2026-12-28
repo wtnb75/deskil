@@ -16,7 +16,6 @@ sensitive_paths = [
   "plugins/*/skills/",
   "plugins/*/agents/",
   "shared/scripts/",
-  "shared/backlog/",
   "server/",
   "rpc/",
   "tui/",

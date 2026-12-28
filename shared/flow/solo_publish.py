@@ -37,9 +37,6 @@ MAX_SUMMARY_ITEMS = 20
 class Change:
     path: str  # relative to the root, with `/` separators
     kind: str  # "add" | "modify" | "delete"
-    data: bytes | None = (
-        None  # the new content, when it is not read from the working tree
-    )
 
 
 REMOTE_LOCK_TIMEOUT = 600
@@ -440,9 +437,6 @@ def apply_changes(cfg: Config, wt: Path, changes: list[Change]) -> None:
             dest.unlink(missing_ok=True)
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if c.data is not None:
-            dest.write_bytes(c.data)
-            continue
         src = cfg.root / c.path
         if src.is_symlink():
             raise SoloError(f"refusing to publish a symlink: {c.path}")
@@ -513,8 +507,6 @@ _TRACKED = ("status", "priority", "depends")
 def _new_bytes(cfg: Config, c: Change) -> bytes | None:
     if c.kind == "delete":
         return None
-    if c.data is not None:
-        return c.data
     src = cfg.root / c.path
     if src.is_symlink():
         raise SoloError(f"refusing to publish a symlink: {c.path}")
@@ -774,7 +766,6 @@ def _carry(
     title: str | None,
     now: datetime.datetime,
     default: str,
-    sync: bool,
 ) -> PublishResult:
     """Commit `changes` on top of origin's default branch in a temporary worktree, push the
     branch `solo/backlog-<time>`, open a pull request and merge it."""
@@ -823,9 +814,7 @@ def _carry(
             _gh(cfg.root, "pr", "close", number, "--delete-branch")
             raise PublishConflict(f"conflict: the merge of {url} failed: {reason}")
         raise SoloError(f"merge failed ({reason}); the pull request is kept: {url}")
-    synced, reason, unrestored = (
-        _sync_working_tree(cfg, changes, default) if sync else (False, "", [])
-    )
+    synced, reason, unrestored = _sync_working_tree(cfg, changes, default)
     files = [c.path for c in changes]
     return PublishResult(url, branch, files, synced, reason, unrestored)
 
@@ -848,23 +837,4 @@ def publish(
         raise PublishConflict(
             f"conflict: {', '.join(conflicts)} changed on {base} since this checkout"
         )
-    return _carry(cfg, changes, title, now, default, sync=True)
-
-
-def publish_contents(
-    cfg: Config, files: dict[str, bytes], title: str, now: datetime.datetime
-) -> PublishResult:
-    """Carry the given file contents (path -> bytes) to the default branch.
-
-    The working tree is not read, compared or touched: the contents are written on top of
-    `origin/<default branch>`. For a caller that built the new content from origin itself
-    (the loop's failure record, made while the working tree is on a work branch).
-    """
-    if _gh_path() is None:
-        raise SoloError("gh is not installed")
-    if not files:
-        raise SoloError("nothing to publish")
-    default = default_branch(cfg.root)
-    git(cfg.root, "fetch", "origin")
-    changes = [Change(path, "modify", data) for path, data in files.items()]
-    return _carry(cfg, changes, title, now, default, sync=False)
+    return _carry(cfg, changes, title, now, default)

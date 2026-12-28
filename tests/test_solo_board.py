@@ -167,8 +167,10 @@ def test_board_done_heading_shows_the_pending_total(tmp_path, monkeypatch):
     html = _pending_board(tmp_path, monkeypatch)
     assert "<b>done</b> (2)" in html
     assert 'class="pending-total"' in html and "manual: 2" in html
-    plain = _board_html(tmp_path / "x", monkeypatch) if False else None
-    assert plain is None
+    (tmp_path / "docs" / "backlog" / "B-007.md").unlink()
+    assert solo.main(["board"]) == 0
+    plain = (tmp_path / ".solo" / "cache" / "board.html").read_text(encoding="utf-8")
+    assert 'class="pending-total"' not in plain
 
 
 def test_board_has_no_pending_total_without_pending(tmp_path, monkeypatch):

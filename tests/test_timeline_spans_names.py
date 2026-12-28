@@ -28,14 +28,14 @@ def test_agent_span_uses_all_timestamped_records(tmp_path):
         + "\n",
         encoding="utf-8",
     )
-    assert usage.agent_span(log) == (_at(4), _at(7))
+    assert usage.scan_log(log).span == (_at(4), _at(7))
 
 
 def test_agent_span_none_when_unreadable_or_empty(tmp_path):
-    assert usage.agent_span(tmp_path / "missing.jsonl") is None
+    assert usage.scan_log(tmp_path / "missing.jsonl").span is None
     empty = tmp_path / "agent-e.jsonl"
     empty.write_text("junk\n", encoding="utf-8")
-    assert usage.agent_span(empty) is None
+    assert usage.scan_log(empty).span is None
 
 
 def test_build_timeline_one_turn_agent_gets_span_from_log():
