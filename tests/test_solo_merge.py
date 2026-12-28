@@ -500,6 +500,25 @@ def test_check_only_does_not_merge_and_records_the_handover(tmp_path, fake_gh, c
     assert after.merged == []
 
 
+def test_an_unreviewed_item_handed_over_by_a_merging_run_is_reported(
+    tmp_path, fake_gh, clock
+):
+    # What the loop does for an item whose independent review could not be done.
+    _repo, cfg = setup(tmp_path, fake_gh)
+    run = start_loop_run(cfg)
+    assert run.merge_mode == "merge"
+    reason = "independent review could not be done"
+    sl.add_note(cfg, "B-012", "limit", reason, run.id)
+    assert run_check(cfg, clock, run.id) == PR_URL
+    assert merge_calls(fake_gh) == []
+    after = sl.load_run(cfg, run.id)
+    assert after.notes == [{"id": "B-012", "kind": "limit", "text": reason}]
+    out = sl.report(cfg, after)
+    assert "merged: none" in out
+    assert f"  B-012: {PR_URL}" in out
+    assert f"    limit: {reason}" in out
+
+
 def test_check_only_refuses_when_the_branch_moved_during_the_checks(
     tmp_path, fake_gh, clock, monkeypatch
 ):
