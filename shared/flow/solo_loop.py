@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 import solo_branch
+import solo_gh
 import solo_items
 import solo_proc
 import solo_publish
@@ -34,6 +35,7 @@ from solo_config import (
     with_loop_overrides,
 )
 from solo_gh import GhError, open_impl_prs  # noqa: F401  (open_impl_prs is re-exported)
+from usage import opencode_db_path
 
 
 @dataclass
@@ -353,7 +355,7 @@ def finish(cfg: Config) -> str:
     # before anything can fail: the report reads origin, whatever happens to the checkout
     solo_publish.git(cfg.root, "fetch", "origin")
     base = f"origin/{default}"
-    item_branch = bool(branch and solo_branch.item_branch_re(cfg).match(branch))
+    item_branch = bool(branch and solo_gh.item_branch_re(cfg).match(branch))
     if not item_branch:
         if solo_branch.is_ancestor(cfg, base, "HEAD"):
             return "up to date"
@@ -702,13 +704,6 @@ def read_remaining(now: float, root: Path | None = None) -> Remaining:
     return Remaining(left["five_hour"], left["seven_day"], warning)
 
 
-def opencode_db_path() -> Path:
-    """Where opencode keeps its sessions: `$XDG_DATA_HOME` (else `~/.local/share`)."""
-    data = os.environ.get("XDG_DATA_HOME")
-    base = Path(data) if data else Path.home() / ".local" / "share"
-    return base / "opencode" / "opencode.db"
-
-
 def _opencode_cost(session: str) -> tuple[float | None, str | None]:
     """The session's cost in USD from opencode's database, with its descendant sessions."""
     path = opencode_db_path()
@@ -976,7 +971,7 @@ def _find_branch(cfg: Config, item_id: str, default: str) -> tuple[str, bool] | 
         "refs/remotes/origin/solo",
         check=False,
     )
-    pattern = re.compile(rf"^solo/{re.escape(item_id)}(?:-(\d+))?$")
+    pattern = solo_gh.item_branch_re(cfg, item_id)
     found: dict[str, bool] = {}  # branch -> local only
     for ref in res.stdout.decode().split():
         remote = ref.startswith("origin/")
@@ -985,7 +980,7 @@ def _find_branch(cfg: Config, item_id: str, default: str) -> tuple[str, bool] | 
             found[name] = found.get(name, True) and not remote
     ranked = sorted(
         found,
-        key=lambda n: int(pattern.match(n).group(1) or "1"),
+        key=lambda n: int(pattern.match(n).group("n") or "1"),
         reverse=True,
     )
     for name in ranked:
