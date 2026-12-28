@@ -918,7 +918,10 @@ def test_publish_failed_sync_keeps_the_changes_in_the_working_tree(
     assert solo.main(["publish"]) == 0
     out = capsys.readouterr().out
     assert "note: your working tree still shows the published changes" in out
-    assert ("git reset failed" if route == "squash" else "git merge failed") in out
+    failed = "git reset failed" if route == "squash" else "git merge failed"
+    why = next(line for line in out.splitlines() if failed in line)
+    assert "src/x.py" in why
+    assert "already merged, so do not publish them again" in out
     assert_holds(repo, expected)
     assert (repo.work / "src/x.py").read_text(encoding="utf-8") == "x = 99\n"
     assert git(repo.work, "rev-parse", "HEAD") == head
@@ -933,7 +936,7 @@ def test_publish_failure_while_undoing_keeps_the_changes(
     real = sp.git
 
     def failing_git(cwd, *args, **kwargs):
-        # B-001 and B-002 are undone by now
+        # B-001 is undone by now; the untracked B-002 comes last
         if args[:3] == ("checkout", "HEAD", "--") and args[3].endswith("B-003.md"):
             raise error
         return real(cwd, *args, **kwargs)
@@ -967,3 +970,43 @@ def test_publish_says_which_changes_it_could_not_put_back(
     assert "docs/backlog/B-002.md" in out
     del expected["docs/backlog/B-002.md"]
     assert_holds(repo, expected)  # the other paths are put back all the same
+
+
+def test_join_names_is_capped_and_printable():
+    names = [f"f{i}" for i in range(sp.MAX_SUMMARY_ITEMS + 2)]
+    assert sp.join_names(names).endswith(", ... and 2 more file(s)")
+    assert sp.join_names(["bad\udcff"]) == "bad\ufffd"
+
+
+def test_put_back_restores_the_permission_bits(repo):
+    path = repo.work / "run.sh"
+    path.write_bytes(b"x")
+    path.chmod(0o755)
+    saved = sp._snapshot(repo.cfg, [sp.Change("run.sh", "modify")])
+    path.unlink()
+    assert sp._put_back(repo.cfg, saved) == []
+    assert path.stat().st_mode & 0o777 == 0o755
+
+
+def test_put_back_removes_a_file_before_writing_below_it(repo):
+    (repo.work / "a").write_bytes(b"in the way")
+    saved = {"a/b": (b"x", 0o644), "a": None}
+    assert sp._put_back(repo.cfg, saved) == []
+    assert (repo.work / "a/b").read_bytes() == b"x"
+
+
+def test_put_back_does_not_write_through_a_symlinked_parent(repo, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (repo.work / "link").symlink_to(outside)
+    assert sp._put_back(repo.cfg, {"link/f": (b"x", 0o644)}) == ["link/f"]
+    assert not (outside / "f").exists()
+
+
+def test_snapshot_of_a_rename_in_case_only_holds_only_the_new_name(repo):
+    (repo.work / "name").write_bytes(b"x")
+    (repo.work / "NAME").write_bytes(b"x")
+    changes = [sp.Change("name", "delete"), sp.Change("NAME", "add")]
+    saved = sp._snapshot(repo.cfg, changes)
+    assert saved["name"] is None
+    assert saved["NAME"] is not None

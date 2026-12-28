@@ -655,11 +655,17 @@ def cmd_publish(args: argparse.Namespace) -> int:
         print(
             f"note: updating your working tree failed ({result.sync_note}) and these "
             "published changes could not be written back to it (they are in the merged "
-            f"pull request): {', '.join(result.unrestored)}"
+            f"pull request): {solo_publish.join_names(result.unrestored)}"
         )
     elif not result.synced:
         why = f" ({result.sync_note})" if result.sync_note else ""
         print(f"note: your working tree still shows the published changes{why}")
+    if not result.synced:
+        print(
+            "note: they are already merged, so do not publish them again; before "
+            "updating this checkout, discard them at these paths only (keep your other "
+            f"uncommitted work): {solo_publish.join_names(result.files)}"
+        )
     return 0
 
 

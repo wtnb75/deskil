@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import itertools
 import os
 import re
 import shutil
@@ -67,7 +68,10 @@ def git(
     input: bytes | None = None,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run git. A failure becomes a SoloError carrying the first line of stderr."""
+    """Run git. A failure becomes a SoloError carrying the first line of stderr.
+
+    When that line ends with a colon, the file names that git lists under it are added.
+    """
     try:
         with _remote_lock(cwd, args):
             res = solo_proc.run_git(cwd, *args, input=input, env=env)
@@ -76,11 +80,24 @@ def git(
             raise SoloError(str(exc)) from exc
         return subprocess.CompletedProcess(list(args), 1, b"", str(exc).encode())
     if check and res.returncode != 0:
-        first = res.stderr.decode(errors="replace").strip().splitlines()[:1]
-        raise SoloError(
-            f"git {args[0]} failed: {first[0] if first else res.returncode}"
-        )
+        lines = res.stderr.decode(errors="replace").strip().splitlines()
+        first = lines[0] if lines else str(res.returncode)
+        if first.endswith(":"):
+            listed = itertools.takewhile(lambda s: s.startswith("\t"), lines[1:])
+            first += " " + join_names([s.strip() for s in listed])
+        raise SoloError(f"git {args[0]} failed: {first}")
     return res
+
+
+def join_names(names: list[str]) -> str:
+    """File names for a message: at most MAX_SUMMARY_ITEMS, and printable."""
+    text = ", ".join(names[:MAX_SUMMARY_ITEMS])
+    if len(names) > MAX_SUMMARY_ITEMS:
+        text += f", ... and {len(names) - MAX_SUMMARY_ITEMS} more file(s)"
+    # a name that is not UTF-8 cannot be printed as it is
+    return text.encode("utf-8", errors="surrogateescape").decode(
+        "utf-8", errors="replace"
+    )
 
 
 def _text(res: subprocess.CompletedProcess[bytes]) -> str:
@@ -605,17 +622,11 @@ def _sync_working_tree(
         # before the published changes are undone: a refusal then changes nothing
         blocked = _files_in_the_way(cfg, base, {c.path for c in changes})
         if blocked:
-            names = ", ".join(blocked[:MAX_SUMMARY_ITEMS])
-            if len(blocked) > MAX_SUMMARY_ITEMS:
-                names += f", ... and {len(blocked) - MAX_SUMMARY_ITEMS} more file(s)"
             return (
                 False,
                 f"moving to {base} would overwrite files that are not tracked "
                 "(move or remove them before updating this checkout): "
-                # a name that is not UTF-8 cannot be printed as it is
-                + names.encode("utf-8", errors="surrogateescape").decode(
-                    "utf-8", errors="replace"
-                ),
+                + join_names(blocked),
                 [],
             )
         saved = _snapshot(cfg, changes)
