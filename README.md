@@ -86,6 +86,8 @@ There are also `full-review`, `design-review` and `wiki`. The skills that only e
 changes uncommitted; `deskil solo publish` carries them to the default branch.
 
 With `parallel` in `[loop]`, items marked `parallel = true` in separate modules are implemented at the same time.
+With `default_parallel = true` in `[project]`, `deskil solo new` writes that mark on new items, and `refine`
+removes it only for a concrete reason (no `modules`, or changes to shared files outside them).
 The loop implements and reviews each item in its own git worktree under `.solo/cache/loop/`, and brings
 your checkout up to date when it ends. Uncommitted work may stay in your checkout while the loop runs; if updating
 would overwrite some of it, the checkout is left as it is. The loop does not start with unpublished backlog or

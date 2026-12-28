@@ -62,7 +62,7 @@ MERGE_VALUES = ("auto", "never")
 # section -> allowed keys
 
 KNOWN_KEYS: dict[str, set[str]] = {
-    "project": {"id_prefix", "backlog_dir"},
+    "project": {"id_prefix", "backlog_dir", "default_parallel"},
     "docs": {"language"},
     "env": {"image", "prefix"},
     "commands": set(COMMAND_NAMES),
@@ -95,6 +95,8 @@ SCHEMA_DESCRIPTIONS = {
     "project": "Where the backlog is and how its items are numbered.",
     "project.id_prefix": "Prefix of the item ids, upper-case letters.",
     "project.backlog_dir": "Directory of the item files, relative to the project root.",
+    "project.default_parallel": "Mark new items with `parallel = true`; refine then "
+    "leaves the mark on unless there is a concrete reason not to.",
     "docs": "The project's documents.",
     "docs.language": "Language the documents and the item templates are written in.",
     "env": "Where build / test / lint run. Set `image` or `prefix`, not both.",
@@ -229,6 +231,7 @@ def _key_schemas() -> dict[str, dict[str, dict]]:
         "project": {
             "id_prefix": {"type": "string", "pattern": "^[A-Z]+$", "default": "B"},
             "backlog_dir": {"type": "string", "default": "docs/backlog"},
+            "default_parallel": {"type": "boolean", "default": False},
         },
         "docs": {"language": {"type": "string", "default": "ja"}},
         "env": {"image": {"type": "string"}, "prefix": _string_list()},
@@ -374,6 +377,7 @@ class Config:
     id_prefix: str = "B"
     backlog_dir: Path = Path("docs/backlog")
     language: str = "ja"
+    default_parallel: bool = False
     image: str | None = None
     prefix: list[str] | None = None
     commands: dict[str, Command] = field(default_factory=dict)
@@ -443,6 +447,8 @@ def _problems(raw: dict) -> list[str]:
             out.append("project.id_prefix must be upper-case letters")
         if not isinstance(project.get("backlog_dir", ""), str):
             out.append("project.backlog_dir must be a string")
+        if not isinstance(project.get("default_parallel", False), bool):
+            out.append("project.default_parallel must be true or false")
     wiki = raw.get("wiki", {})
     if isinstance(wiki, dict) and not isinstance(wiki.get("remote", ""), str):
         out.append("wiki.remote must be a string")
@@ -671,6 +677,7 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         id_prefix=project.get("id_prefix", "B"),
         backlog_dir=root / project.get("backlog_dir", "docs/backlog"),
         language=raw.get("docs", {}).get("language", "ja"),
+        default_parallel=project.get("default_parallel", False),
         image=env.get("image"),
         prefix=env.get("prefix"),
         commands=commands,

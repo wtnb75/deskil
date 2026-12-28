@@ -114,7 +114,7 @@ closed = 2026-12-10
 - front matter のキーは英語で、**1 キー 1 行**（配列もインライン）。CLI が行単位で安全に書き換えられるようにするためで、`lint` で検査する。
 - `status`: `todo` / `ready` / `done` / `dropped`。`priority`: `P1` / `P2` / `P3`（`todo` / `ready` では必須）。`closed` は `done` / `dropped` のときだけ。
 - `category`（任意、1 つ）は `[categories] names` の名前（表がなければ既定の一覧）、`modules`（任意、配列）は `[modules.<name>]` で宣言した名前だけを書ける。詳しくは `README.md` の「Solo development」の Categories と `[modules]` の説明を参照する。`modules` は `deskil solo set <ID> modules <名前,...>`（空の値で消す）で設定する。idea は対象が明らかな項目に付け、refine は `ready` にするときに調べた変更先で付け直す。どのモジュールにも入らないファイル（ルートや共有ファイル）も変える項目には、どちらも付けない（付けるとトップレベルの test / lint が走らなくなることがある。項目のファイル、`rejected/<ID>.md`、計画は数えない）。
-- `parallel`（任意、`true` / `false`）は、loop がほかの項目と並列に実装してよいという印（「loop」の節）。
+- `parallel`（任意、`true` / `false`）は、loop がほかの項目と並列に実装してよいという印（「loop」の節）。`[project] default_parallel`（真偽値、既定 `false`）が `true` なら、`deskil solo new` は作成時に `parallel = true` を書き（`modules` の有無は問わない）、refine は具体的な理由（`modules` がない、モジュールの外の共有ファイルを変える）があるときだけ `false` にする。
 - 本文は自由な markdown で、言語は設定の `docs.language` に従う。
 - 例外として、受け入れ条件の見出しだけは **`## Acceptance` に固定**する（CLI が言語に依存せず読むため。**私の判断**）。`ready` には 1 件以上のチェック項目が必須。実機でしか確認できない条件は `(manual)` を付ける。
 - 依存先が `done` でない項目は「ブロック中」で、実装の対象にしない。
@@ -125,6 +125,7 @@ closed = 2026-12-10
 [project]
 id_prefix = "B"
 backlog_dir = "docs/backlog"
+default_parallel = false     # true: 新しい項目に parallel = true を付ける
 
 [docs]
 language = "ja"
@@ -287,7 +288,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 **並列実行**（B-208）:
 
 - `[loop] parallel`（既定 1）が組の上限。`max_open_prs` − 開いている実装 PR の数、`max_items` − 処理済みの数も超えない。停止条件は組の境目で判定する。
-- 組に入れるのは、front matter に `parallel = true` があり、`modules` を持ち、組の中と開いている PR のモジュール（`path` が入れ子のものを含む）に重ならない項目だけ。印は refine が、`modules` を付け直したうえで、modules の中で完結する項目に付ける。優先順の先頭が単独実行の項目なら、それだけを組にする。refine の「各モジュール 1 件ずつ」は、優先順に、まだ埋まっていないモジュールを 1 つでも持つ項目を選ぶ（選んだ項目のモジュールはすべて埋まる。これでモジュールごとに優先順の先頭が選ばれる）。
+- 組に入れるのは、front matter に `parallel = true` があり、`modules` を持ち、組の中と開いている PR のモジュール（`path` が入れ子のものを含む）に重ならない項目だけ。印は refine が、`modules` を付け直したうえで、modules の中で完結する項目に付ける（`default_parallel` が `true` のときの基準は「ファイル配置と形式」の節）。優先順の先頭が単独実行の項目なら、それだけを組にする。refine の「各モジュール 1 件ずつ」は、優先順に、まだ埋まっていないモジュールを 1 つでも持つ項目を選ぶ（選んだ項目のモジュールはすべて埋まる。これでモジュールごとに優先順の先頭が選ばれる）。
 - loop の記録の更新はファイルロックで直列にする。worktree は ref と config を共有するので、`solo` の `fetch` と `push` もリポジトリ単位のロックで直列にする。
 - PR の土台が origin のデフォルトブランチより古いとき、`merge` のローカル検査は両方を合わせたツリー（commit も push もしない）で行い、衝突すれば拒否する。
 - 制限: ブランチ保護で「最新であること」を必須にすると、組の 2 件目以降は拒否される（自動リベースはしない。B-209）。`merge`（`--check-only` を含む）は `mergeStateStatus` が `BEHIND` の PR を `gh pr merge` を呼ばずに拒否し（CI を待った後にも見直す。状態が UNKNOWN の間は約 1 分まで、読めない場合は 3 回まで聞き直し、それでも分からなければ通す）、理由にルール名と対処（PR のブランチを更新してやり直す、またはルールを外す。並列実行が原因になるのを防ぐなら `[loop] parallel` を 1 にする）を示す。`init` のブランチ保護の説明にも書く。

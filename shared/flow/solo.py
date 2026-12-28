@@ -115,6 +115,7 @@ def cmd_new(args: argparse.Namespace) -> int:
             datetime.date.today(),
             cfg.language,
             category,
+            cfg.default_parallel,
         )
         try:
             # "x": never overwrite a file that appeared after the id was chosen
