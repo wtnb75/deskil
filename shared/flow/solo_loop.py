@@ -1047,25 +1047,32 @@ def _park_pr(
         except (SoloError, OSError) as exc:
             return None, [f"did not push {name}: {_shown(cfg, str(exc))}"]
         ref = f"refs/heads/{name}"
-        pushed = solo_publish.git(
-            cfg.root, "push", "origin", f"{ref}:{ref}", check=False
-        )
+        try:
+            pushed = solo_publish.git(
+                cfg.root, "push", "origin", f"{ref}:{ref}", check=False
+            )
+        except SoloError as exc:
+            return None, [_problem(cfg, f"push {name}", exc)]
         if pushed.returncode != 0:
             return None, [f"could not push {name}"]
-    created = _gh_plain(
-        cfg,
-        "pr",
-        "create",
-        "--draft",
-        "--base",
-        default,
-        "--head",
-        name,
-        "--title",
-        f"{item_id}: failed attempt",
-        "--body",
-        f"The loop gave up on {item_id}: {reason}",
-    )
+    try:
+        created = _gh_plain(
+            cfg,
+            "pr",
+            "create",
+            "--draft",
+            "--base",
+            default,
+            "--head",
+            name,
+            "--title",
+            f"{item_id}: failed attempt",
+            "--body",
+            f"The loop gave up on {item_id}: {reason}",
+        )
+    except SoloError as exc:  # the request may have reached GitHub before the timeout
+        action = f"create a draft pull request for {name} (it may exist anyway)"
+        return None, [_problem(cfg, action, exc)]
     if created.returncode != 0:
         return None, [
             f"could not create a draft pull request: {(created.stderr or created.stdout).strip()[:120]}"

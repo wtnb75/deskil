@@ -1082,6 +1082,65 @@ def test_fail_is_counted_when_parking_is_interrupted(
     assert_counted_once(cfg, run, "")
 
 
+@pytest.mark.parametrize(
+    "pr, runner, prefix, note",
+    [
+        ("local", "run_git", ["push"], "could not push solo/B-012: "),
+        (
+            "none",
+            "run_gh",
+            ["pr", "create"],
+            "could not create a draft pull request for solo/B-012 (it may exist anyway): ",
+        ),
+    ],
+)
+def test_fail_names_the_branch_left_unparked_by_a_timeout(
+    repo, fake_gh, monkeypatch, pr, runner, prefix, note
+):
+    cfg = fail_setup(repo, fake_gh, pr="none" if pr == "local" else pr)
+    if pr == "local":
+        git(repo.work, "push", "-q", "origin", ":solo/B-012")
+    error = solo_proc.ProcError("timed out after 120s")
+    break_command(monkeypatch, runner, prefix, error)
+    out = fail(cfg, fresh_run(cfg))
+    assert note + "timed out after 120s" in out
+
+
+def test_fail_reports_the_pr_when_it_cannot_be_recorded(repo, fake_gh, monkeypatch):
+    cfg = fail_setup(repo, fake_gh)
+    real, calls = sl.updating, []
+
+    def updating(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            raise sc.SoloError("record is locked")
+        return real(*args)
+
+    monkeypatch.setattr(sl, "updating", updating)
+    run = fresh_run(cfg)
+    out = fail(cfg, run)
+    assert f"draft pull request: {PR_URL}" in out
+    assert "could not add the pull request to the record: record is locked" in out
+    assert_counted_once(cfg, run, "")
+
+
+def test_fail_records_the_pr_on_its_own_item(repo, fake_gh, monkeypatch):
+    cfg = fail_setup(repo, fake_gh)
+    run = fresh_run(cfg)
+    real = solo_proc.run_gh
+
+    def run_gh(cwd, *args, **kwargs):
+        if args[:2] == ("pr", "comment"):  # another item fails while this one parks
+            with sl.updating(cfg, run.id) as fresh:
+                fresh.failed.append({"id": "B-013", "reason": "other", "pr": ""})
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(solo_proc, "run_gh", run_gh)
+    fail(cfg, run)
+    failed = sl.load_run(cfg, run.id).failed
+    assert [(f["id"], f["pr"]) for f in failed] == [("B-012", PR_URL), ("B-013", "")]
+
+
 def test_cli_fail_exit_codes(repo, fake_gh, monkeypatch, capsys):
     cfg = fail_setup(repo, fake_gh, pr="nobranch")
     sl.save_run(cfg, fresh_run(cfg))
