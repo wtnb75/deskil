@@ -137,7 +137,8 @@ SCHEMA_DESCRIPTIONS = {
     "wiki.remote": "Git address of the wiki, when it is not the origin's with .wiki.git.",
     "security": "What counts as security relevant.",
     "security.sensitive_paths": "Globs of the paths whose changes are security reviewed.",
-    "security.protected_paths": "Path prefixes (not globs) that `merge` refuses to change.",
+    "security.protected_paths": "Path prefixes (not globs) that `merge` refuses to change "
+    "and `publish --include` refuses to carry.",
     "security.patterns": "Patterns added to the built-in ones, per language.",
     "security.patterns.*.extensions": "File extensions of the language, such as `.java`.",
     "security.patterns.*.strong": "Regexes of lines that need a security review.",
@@ -390,7 +391,8 @@ class Config:
     loop: dict[str, object] = field(default_factory=dict)
     wiki_remote: str = ""
     sensitive_paths: list[str] = field(default_factory=list)
-    protected_paths: list[str] = field(default_factory=list)  # prefixes for `merge`
+    # prefixes that `merge` and `publish --include` refuse
+    protected_paths: list[str] = field(default_factory=list)
     security_patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     skills: dict[str, dict[str, dict]] = field(default_factory=dict)
     modules: dict[str, Module] = field(default_factory=dict)

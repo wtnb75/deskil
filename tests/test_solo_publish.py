@@ -1023,3 +1023,128 @@ def test_publish_refuses_an_item_that_is_not_utf8(
     assert f"cannot read {folder}/B-002.md" in capsys.readouterr().err
     assert origin_branches(repo) == ["main"]
     assert fake_gh.calls() == []
+
+
+# --- publish --include and [security] protected_paths ---
+
+PROTECTED = '[security]\nprotected_paths = ["Taskfile.yml", "./ops/"]\n'
+
+
+def write_work(repo, rel: str, text: str = "changed\n") -> None:
+    path = repo.work / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def guarded(tmp_path, monkeypatch):
+    made = make_repo(tmp_path, PROTECTED)
+    monkeypatch.chdir(made.work)
+    return made
+
+
+def assert_refused(repo, fake_gh, capsys, *include: str) -> None:
+    args = [a for path in include for a in ("--include", path)]
+    assert solo.main(["publish", *args]) == 1
+    assert "protected" in capsys.readouterr().err
+    assert origin_branches(repo) == ["main"]
+    assert worktree_dirs(repo) == []
+    assert fake_gh.calls() == []
+
+
+@pytest.mark.parametrize(
+    ("changed", "include"),
+    [
+        ("Taskfile.yml", "Taskfile.yml"),
+        ("taskfile.yml", "./taskfile.yml"),  # compared ignoring case
+        ("Taskfile.yml", "Task*"),  # git expands it
+        ("ops/run.sh", "ops/run.sh"),
+        ("ops/run.sh", "ops"),
+        ("ops/run.sh", "o*"),
+    ],
+)
+def test_publish_include_refuses_a_protected_path(
+    guarded, fake_gh, capsys, changed, include
+):
+    write_work(guarded, changed)
+    assert_refused(guarded, fake_gh, capsys, include)
+
+
+def test_publish_include_refuses_an_unchanged_protected_path(guarded, fake_gh, capsys):
+    add_local_item(guarded)  # there is something else to publish
+    assert_refused(guarded, fake_gh, capsys, "Taskfile.yml")
+
+
+def test_publish_include_ignores_a_loosened_local_list(guarded, fake_gh, capsys):
+    write_work(guarded, ".solo/config.toml", "")
+    write_work(guarded, "Taskfile.yml")
+    assert_refused(guarded, fake_gh, capsys, "Taskfile.yml")
+
+
+@pytest.mark.parametrize("include", ["o*", "CLAUDE.md"])
+def test_publish_include_ignores_a_moved_local_backlog_dir(
+    guarded, fake_gh, capsys, include
+):
+    write_work(guarded, ".solo/config.toml", '[project]\nbacklog_dir = "ops"\n')
+    write_work(guarded, "CLAUDE.md")
+    write_work(guarded, "ops/run.sh")
+    assert_refused(guarded, fake_gh, capsys, include)
+
+
+def test_publish_include_refuses_a_named_always_carried_protected_path(
+    tmp_path, fake_gh, monkeypatch, capsys
+):
+    repo = make_repo(tmp_path, '[security]\nprotected_paths = ["docs/backlog/"]\n')
+    monkeypatch.chdir(repo.work)
+    add_local_item(repo)
+    assert_refused(repo, fake_gh, capsys, "docs/backlog")
+
+
+def test_publish_include_reads_the_list_of_a_freshly_fetched_origin(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    commit_on_origin(repo, {".solo/config.toml": PROTECTED})
+    write_work(repo, "Taskfile.yml")
+    assert_refused(repo, fake_gh, capsys, "Taskfile.yml")
+
+
+def test_publish_include_refuses_when_the_origin_config_is_invalid(
+    repo, fake_gh, monkeypatch, capsys
+):
+    monkeypatch.chdir(repo.work)
+    commit_on_origin(repo, {".solo/config.toml": "[security\n"})
+    write_work(repo, "CLAUDE.md")
+    assert solo.main(["publish", "--include", "CLAUDE.md"]) == 1
+    assert "cannot read .solo/config.toml of origin/main" in capsys.readouterr().err
+    assert origin_branches(repo) == ["main"]
+    assert fake_gh.calls() == []
+
+
+def test_publish_include_without_a_config_on_origin(repo, fake_gh, monkeypatch):
+    monkeypatch.chdir(repo.work)
+    git(repo.seed, "rm", "-q", ".solo/config.toml")
+    git(repo.seed, "commit", "-qm", "no config")
+    git(repo.seed, "push", "-q", "origin", "main")
+    git(repo.work, "pull", "-q")
+    write_work(repo, ".solo/config.toml", "")  # as `init` leaves it
+    write_work(repo, "CLAUDE.md")
+    assert solo.main(["publish", "--include", "CLAUDE.md"]) == 0
+    assert origin_file(repo, "CLAUDE.md") == "changed\n"
+
+
+def test_publish_include_carries_an_unprotected_path(guarded, fake_gh):
+    write_work(guarded, "CLAUDE.md")
+    assert solo.main(["publish", "--include", "CLAUDE.md"]) == 0
+    assert origin_file(guarded, "CLAUDE.md") == "changed\n"
+
+
+def test_publish_include_leaves_the_always_carried_paths_alone(
+    tmp_path, fake_gh, monkeypatch
+):
+    repo = make_repo(tmp_path, '[security]\nprotected_paths = ["docs/backlog/"]\n')
+    monkeypatch.chdir(repo.work)
+    add_local_item(repo)
+    write_work(repo, "CLAUDE.md")
+    assert solo.main(["publish", "--include", "CLAUDE.md"]) == 0
+    assert origin_file(repo, "docs/backlog/B-002.md") == ITEM

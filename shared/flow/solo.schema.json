@@ -326,7 +326,7 @@
           }
         },
         "protected_paths": {
-          "description": "Path prefixes (not globs) that `merge` refuses to change.",
+          "description": "Path prefixes (not globs) that `merge` refuses to change and `publish --include` refuses to carry.",
           "type": "array",
           "items": {
             "type": "string",
