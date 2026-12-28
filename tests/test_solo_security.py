@@ -196,6 +196,7 @@ def test_wildcard_directory_change_runs_the_review(repo):
         "plugins/solo/skills/impl/flow.toml",
         "plugins/solo/skills/impl/SKILL.md",
         "plugins/solo/agents/impl-worker.md",
+        "plugins/solo/agents/fix-worker.md",
         "plugins/solo/hooks/register.ts",
         "shared/flow/solo_merge.py",
         "Taskfile.yml",

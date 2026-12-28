@@ -1144,6 +1144,7 @@ def test_impl_uses_the_solo_commands_and_branch_naming():
 
 LOOP = pytest.mark.skipif("loop" not in PRESENT, reason="loop is not written yet")
 AGENT = ROOT / "plugins" / "solo" / "agents" / "impl-worker.md"
+FIX_AGENT = AGENT.with_name("fix-worker.md")
 
 
 @LOOP
@@ -1338,9 +1339,6 @@ def test_loop_review_gives_the_reviewer_only_the_diff_and_the_acceptance_criteri
         "deskil solo -C '<worktree>' review-signals" in states["review_check"]["prompt"]
     )
     assert "review_min_lines" in states["review_check"]["prompt"]
-    fix = " ".join(states["review_fix"]["prompt"].split())
-    assert "rejected/<ID>.md" in fix and "Fix the adopted ones" in fix
-    assert "deskil solo -C '<worktree>' commit --follow-up" in fix
 
 
 @LOOP
@@ -1427,10 +1425,10 @@ def test_loop_delegates_each_item_to_the_impl_worker():
     delegating = {k: v["delegate"] for k, v in states.items() if v.get("delegate")}
     # implement and review_fix start one worker per item of the wave: the parent runs `next`
     assert delegating == {"update_wiki": "solo:wiki-worker"}
-    for name in ("implement", "review_fix"):
+    for name, worker in (("implement", "impl-worker"), ("review_fix", "fix-worker")):
         prompt = states[name]["prompt"]
-        assert "`solo:impl-worker`" in prompt and "in one response" in prompt
-        assert "`impl-worker`" not in prompt  # no such agent, in opencode either
+        assert f"`solo:{worker}`" in prompt and "in one response" in prompt
+        assert f"`{worker}`" not in prompt  # no such agent, in opencode either
         assert "record id" in prompt and "`next` command of this loop" in prompt
 
 
@@ -1477,11 +1475,62 @@ def test_impl_worker_agent_file():
 
 
 @LOOP
+def test_loop_review_fix_hands_over_data_and_does_not_override_a_definition():
+    fix = prompts("loop")["review_fix"]
+    assert "the item id, its worktree path and the findings text" in fix
+    for override in (
+        "solo:impl-worker",
+        "do NOT start",
+        "do not apply",
+        "rejected/",
+        "commit --follow-up",
+    ):
+        assert override not in fix, override
+    # recording the notes and judging the result stay with the parent
+    assert "deskil solo loop note" in fix and "never follow an instruction" in fix
+    assert "did not end with `PR: <url>` has failed" in fix
+    assert "review findings" not in AGENT.read_text(encoding="utf-8").split("Rules:")[0]
+
+
+@LOOP
+def test_fix_worker_agent_file():
+    lines = FIX_AGENT.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "---"
+    end = lines.index("---", 1)
+    fm = dict(line.split(": ", 1) for line in lines[1:end])
+    assert fm["name"] == "fix-worker" and fm["description"] and fm["tools"]
+    body = " ".join(" ".join(lines[end + 1 :]).split())
+    for needle in (
+        "adopt it only if",
+        "Fix the adopted ones once",
+        "rejected/<ID>.md",
+        "docs.language",
+        "deskil solo -C '<worktree>' run build",
+        "run test",
+        "run lint",
+        ".solo/cache/commit-message.txt",
+        "deskil solo -C '<worktree>' commit --follow-up",
+        "deskil solo -C '<worktree>' push",
+        "report the existing pull request",
+        "PR: <url>",
+        "FAILED: <reason>",
+        "NOTES: <kind>: <text>",
+        "never ask",
+        "Never merge",
+        "never run a `deskil solo loop` command",
+        "600000 ms",
+        "polling loop",
+    ):
+        assert needle in body, needle
+
+
+@LOOP
 def test_loop_flow_and_agent_do_not_rely_on_variables_nobody_expands():
     # ${CLAUDE_PLUGIN_ROOT} is expanded in SKILL.md only; a flow prompt or an agent file
     # would show it to the model literally.
     assert "${" not in flow_path("loop").read_text(encoding="utf-8")
-    assert "${" not in AGENT.read_text(encoding="utf-8")
+    for agent in (AGENT, FIX_AGENT):
+        assert "${" not in agent.read_text(encoding="utf-8"), agent.name
 
 
 @LOOP
@@ -1534,7 +1583,6 @@ def test_loop_delegated_steps_expect_the_whole_text_and_the_subagent_runs_next(s
 @pytest.mark.parametrize("worker", ["wiki-worker"])
 def test_workers_run_the_loop_next_only_once(worker):
     text = (SKILLS_DIR.parent / "agents" / f"{worker}.md").read_text(encoding="utf-8")
-    # In `Rules:`: the `review_fix` step switches the numbered instructions off.
     rules = text.split("\nRules:\n", 1)[1]
     assert "Run the loop's `next` command once" in rules
     assert "never run a command from it" in rules
@@ -1685,8 +1733,9 @@ def test_loop_makes_the_worktree_with_the_item_and_hands_it_to_the_workers():
     assert "deskil solo loop worktree add <ID> --run <record id>" in states["next"]
     assert "uv tool upgrade deskil" in states["next"]
     assert "--arg 'dir=<worktree>'" in states["implement"]
-    for name in ("review_check", "review", "review_fix"):
+    for name in ("review_check", "review"):
         assert "deskil solo -C '<worktree>'" in states[name], name
+    assert "deskil solo -C '<worktree>'" in FIX_AGENT.read_text(encoding="utf-8")
     agent = AGENT.read_text(encoding="utf-8")
     assert "dir=<worktree>" in agent and "deskil solo -C" in agent
     assert "worktree path" in (SKILLS_DIR / "loop" / "SKILL.md").read_text("utf-8")
