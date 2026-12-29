@@ -14,7 +14,7 @@ The item is implemented in that worktree. Other items may be implemented in othe
    This is its own run, separate from the loop's. Note its run id from the first line of the output.
 2. Follow the instructions of each step. After each step run the `next` command that the step shows, always with that run's id.
    Continue until the output ends with `Flow complete.`
-3. The flow's last step tells you to end your report with a line `PR: <url>` or `FAILED: <reason>`. Keep that line.
+3. The flow's last step tells you to end your report with a line `PR: <url>` or `FAILED: <reason>`. Keep that line, and the `Attack surface note:` line that it asks for (before any `NOTES:` lines).
 
 Rules:
 - The loop belongs to your caller: never run a `deskil solo loop` command or a `next` of the loop's run. Run `deskil flow next` only for the flow that you started yourself.
