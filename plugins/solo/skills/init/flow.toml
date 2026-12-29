@@ -115,6 +115,7 @@ goto = "show_setup"
 prompt = """Tell the user what is set up and what is not yet done:
 - The backlog directory and `.solo/config.toml`; all changes are uncommitted and are not on the default branch yet.
   To put them there, the user runs `deskil solo publish`: it opens a pull request for the backlog directory, the config and `docs/attack-surface.md` (if changed), and merges it.
+  When the default branch already has a config, `publish` refuses a change of the security table, of the sensitive paths of a module, of `project.backlog_dir` or of `loop.merge`: the user makes that change in a pull request by hand.
   Other files that this setup changed (the old backlog file that was removed, CLAUDE.md, .gitignore) are carried only when named:
   give the exact command, for example `deskil solo publish --include CLAUDE.md --include .gitignore`.
 - The `loop` skill implements and merges ready items without asking anyone, so it needs permission for the commands it runs.

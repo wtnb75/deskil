@@ -19,7 +19,14 @@ from pathlib import Path, PurePosixPath
 
 import solo_proc
 from atomic import file_lock
-from solo_config import CONFIG_PATH, Config, SoloError, load_config_text
+from solo_config import (
+    CONFIG_PATH,
+    Config,
+    SoloError,
+    load_config_text,
+    module_globs,
+    remember_git_timeout,
+)
 from solo_items import ARCHIVE_DIR, Item, decode_item, parse_item
 
 CACHE_DIR = Path(".solo") / "cache"
@@ -262,8 +269,60 @@ def _config_on(cfg: Config, base: str) -> Config | None:
         raise SoloError(f"cannot read {path} of {base}: {exc}") from exc
 
 
+def _protection_settings(cfg: Config) -> dict[str, object]:
+    """The settings that decide what `merge` and the security review protect, by key.
+
+    A module without `sensitive_paths` protects nothing, so it has no entry.
+    """
+    settings: dict[str, object] = {
+        "security.sensitive_paths": cfg.sensitive_paths,
+        "security.protected_paths": cfg.protected_paths,
+        "security.patterns": cfg.security_patterns,
+        "loop.merge": cfg.loop.get("merge"),
+    }
+    for name, mod in cfg.modules.items():
+        if mod.sensitive_paths:
+            settings[f"modules.{name}"] = module_globs(mod)
+    return settings
+
+
+def _refuse_config_change(
+    cfg: Config, origin: Config | None, changes: list[Change], base: str
+) -> None:
+    """Stop a publish that would change a protection setting without a person's review.
+
+    Stronger and weaker are not told apart. `backlog_dir` decides what is carried, so it is
+    always compared; the other settings only when the config is carried, so that a checkout
+    that is merely behind `base` can still publish.
+    """
+    if origin is None:  # the first publish after `init`
+        return
+    differing: list[str] = []
+    if cfg.backlog_dir != origin.backlog_dir:
+        differing.append("project.backlog_dir")
+    config = CONFIG_PATH.as_posix()
+    carried = [c for c in changes if c.path.casefold() == config.casefold()]
+    if carried:
+        # The file can be on disk and still be published as removed (`git rm --cached`, or
+        # a `.solo` turned into a symlink): origin would be left with nothing to compare.
+        if not any(c.path == config and c.kind != "delete" for c in carried):
+            differing.append("the whole file (removed)")
+        ours, theirs = _protection_settings(cfg), _protection_settings(origin)
+        differing += [k for k in {**theirs, **ours} if ours.get(k) != theirs.get(k)]
+    if differing:
+        raise SoloError(
+            f"publish is not allowed: {config} differs from the one of {base} in "
+            f"{', '.join(differing)}; this needs a pull request made by hand (if you did "
+            "not change it, run `deskil solo sync` to bring this checkout up to date)"
+        )
+
+
 def _refuse_protected_include(
-    cfg: Config, include: list[str], changes: list[Change], base: str
+    cfg: Config,
+    include: list[str],
+    changes: list[Change],
+    origin: Config | None,
+    base: str,
 ) -> None:
     """Stop `--include` from carrying a path that `merge` leaves to a person.
 
@@ -271,10 +330,7 @@ def _refuse_protected_include(
     wildcards). The changes of the paths that are always carried are not `--include`'s; those
     paths come from the config on `base` too, so that a local `backlog_dir` cannot hide any.
     """
-    if not include:
-        return
-    origin = _config_on(cfg, base)
-    if origin is None:
+    if not include or origin is None:
         return
     listed = tuple(origin.protected_paths)
     always = allowed_paths(origin, [])
@@ -831,10 +887,14 @@ def publish(
     default = default_branch(cfg.root)
     base = f"origin/{default}"
     git(cfg.root, "fetch", "origin")
-    _refuse_protected_include(cfg, include, changes, base)
+    origin = _config_on(cfg, base)
+    # loading a config sets the process-wide git timeout: the rest of publish keeps the local one
+    remember_git_timeout(cfg.loop)
+    _refuse_protected_include(cfg, include, changes, origin, base)
     conflicts = find_conflicts(cfg, changes, base)
     if conflicts:
         raise PublishConflict(
             f"conflict: {', '.join(conflicts)} changed on {base} since this checkout"
         )
+    _refuse_config_change(cfg, origin, changes, base)
     return _carry(cfg, changes, title, now, default)

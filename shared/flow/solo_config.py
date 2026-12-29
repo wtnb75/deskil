@@ -351,7 +351,7 @@ def current_git_timeout() -> int:
     return _git_timeout
 
 
-def _remember_git_timeout(loop: dict[str, object]) -> None:
+def remember_git_timeout(loop: dict[str, object]) -> None:
     global _git_timeout
     value = loop.get("git_timeout")
     low, high = LOOP_INT_RANGES["git_timeout"]
@@ -376,6 +376,12 @@ class Module:
     path: str  # relative to the project root, with `/`
     commands: dict[str, Command] = field(default_factory=dict)
     sensitive_paths: list[str] = field(default_factory=list)  # relative to `path`
+
+
+def module_globs(mod: Module) -> list[str]:
+    """The `sensitive_paths` of a module, relative to the project instead of to its `path`."""
+    globs = (g.strip().removeprefix("./") for g in mod.sensitive_paths)
+    return [g if mod.path == "." else f"{mod.path}/{g}" for g in globs]
 
 
 @dataclass
@@ -643,7 +649,7 @@ def with_loop_overrides(cfg: Config, overrides: dict[str, int]) -> Config:
     if not overrides:
         return cfg
     merged = {**cfg.loop, **overrides}
-    _remember_git_timeout(merged)
+    remember_git_timeout(merged)
     return replace(cfg, loop=merged)
 
 
@@ -688,7 +694,7 @@ def _build(root: Path, raw: dict, problems: list[str]) -> Config:
         name: _command(value) for name, value in raw.get("commands", {}).items()
     }
     loop = {**LOOP_DEFAULTS, **raw.get("loop", {})}
-    _remember_git_timeout(loop)
+    remember_git_timeout(loop)
     return Config(
         root=root,
         id_prefix=project.get("id_prefix", "B"),
