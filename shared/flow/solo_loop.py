@@ -70,6 +70,9 @@ class LoopRun:
     deadline: str | None = (
         None  # no item is started from this time on (ISO, with its UTC offset)
     )
+    flow_run: str | None = (
+        None  # `loop start --flow-run`: `--run` takes this id of the flow run too
+    )
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -111,7 +114,20 @@ def save_run(cfg: Config, run: LoopRun) -> None:
     )
 
 
+def _record_of_flow_run(d: Path, flow_run: str) -> str | None:
+    """The id of the record that `loop start --flow-run` bound to `flow_run`, or None."""
+    for path in d.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue  # a broken record of another run must not break this one
+        if isinstance(data, dict) and data.get("flow_run") == flow_run:
+            return path.stem
+    return None
+
+
 def load_run(cfg: Config, run_id: str | None) -> LoopRun:
+    """The record with this id, or of this flow run; without an id, the latest record."""
     d = _runs_dir(cfg)
     if run_id is None:
         names = sorted(p.stem for p in d.glob("*.json")) if d.is_dir() else []
@@ -122,7 +138,10 @@ def load_run(cfg: Config, run_id: str | None) -> LoopRun:
         check_run_id(run_id)
     path = d / f"{run_id}.json"
     if not path.is_file():
-        raise SoloError(f"unknown loop run: {run_id}")
+        record = _record_of_flow_run(d, run_id)
+        if record is None:
+            raise SoloError(f"unknown loop run: {run_id}")
+        path = d / f"{record}.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return LoopRun(**data)
@@ -217,6 +236,7 @@ def start_run(
     now: datetime.datetime,
     overrides: list[str] | None = None,
     category: str | None = None,
+    flow_run: str | None = None,
 ) -> LoopRun:
     """Create a run record, or refuse to start on unpublished backlog or config changes.
 
@@ -224,7 +244,10 @@ def start_run(
 
     `overrides` are `key=value` words that replace numeric `[loop]` values for this run only;
     `max_minutes=N` and `until=HH:MM` among them set the deadline of the run instead.
+    `flow_run` is the id of the flow run that drives the loop: `--run` accepts it for this record.
     """
+    if flow_run is not None:
+        check_run_id(flow_run)
     words, limits = _split_deadline_words(overrides or [])
     given = parse_loop_overrides(words)
     deadline = _deadline(limits, now)
@@ -259,6 +282,11 @@ def start_run(
         if _runs_dir(cfg).is_dir()
         else set()
     )
+    # one record per flow run, and no flow run id that already names a record
+    if flow_run is not None and (
+        flow_run in existing or _record_of_flow_run(_runs_dir(cfg), flow_run)
+    ):
+        raise SoloError(f"the flow run already has a loop record: {flow_run}")
     n = 1
     base = run_id
     while run_id in existing:
@@ -272,6 +300,7 @@ def start_run(
         category=category,
         merge_mode="handoff" if cfg.loop.get("merge") == "never" else "merge",
         deadline=deadline.isoformat(timespec="seconds") if deadline else None,
+        flow_run=flow_run,
     )
     save_run(cfg, run)
     return run
@@ -402,8 +431,8 @@ def check_run_id(run_id: str) -> None:
 def _worktree_path(cfg: Config, item_id: str, run_id: str) -> Path:
     """`.solo/cache/loop/<run>/<ID>`, after checking both ids and that no part is a link."""
     solo_branch.check_item_id(cfg, item_id)
-    check_run_id(run_id)
-    load_run(cfg, run_id)
+    run_id = load_run(cfg, run_id).id  # the directory is named after the record
+    check_run_id(run_id)  # the id is read from the record file, not from the caller
     path = cfg.root
     for part in (".solo", "cache", "loop", run_id, item_id):
         path = path / part

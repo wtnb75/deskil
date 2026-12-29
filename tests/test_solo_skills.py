@@ -1378,7 +1378,7 @@ def test_loop_review_without_an_answer_is_retried_once_and_is_not_clean():
     assert "start a new one exactly once" in review
     assert "the item is **unreviewed**" in review
     assert "counts as clean" not in review
-    assert "deskil solo loop note <ID> --kind limit --run <record id>" in review
+    assert "deskil solo loop note <ID> --kind limit --run {{run.id}}" in review
     assert "`independent review could not be done` with the Write tool" in review
     assert "left open for a person to merge" not in review
     assert "if it cannot be recorded, the item has failed" in review
@@ -1392,17 +1392,17 @@ def test_loop_merge_step_hands_over_an_unreviewed_item_instead_of_merging(tmp_pa
     states, _, _ = loop_notes()
     merge = " ".join(states["merge"]["prompt"].split())
     assert "**unreviewed**" in merge
-    assert "`deskil solo merge <ID> --check-only --run <record id>`" in merge
+    assert "`deskil solo merge <ID> --check-only --run {{run.id}}`" in merge
     assert "never run the command without `--check-only` for it" in merge
     # the list comes from the run record, not only from the agent's memory
-    assert "`deskil solo loop report --run <record id>`" in merge
+    assert "`deskil solo loop report --run {{run.id}}`" in merge
     assert "`limit: independent review could not be done`" in merge
     assert "If the command fails, take every item as unreviewed" in merge
     merged = states["merge"]["choices"][0]
     assert merged["label"] == "merged" and "`checked: <url>`" in merged["when"]
     # the other items of the wave keep their way: reviewed ones and `skip` ones are merged
     assert "For every other item" in merge
-    assert "`deskil solo merge <ID> --run <record id>`" in merge
+    assert "`deskil solo merge <ID> --run {{run.id}}`" in merge
     for review in (["skip"], ["run", "clean"], ["run", "findings", "fixed"]):
         results = ["started", "next", "pr", *review, "removed", "merge", "merged"]
         out = path_of("loop", [*results, "stop", "no"], tmp_path)
@@ -1497,7 +1497,8 @@ def test_loop_delegates_each_item_to_the_impl_worker():
         prompt = states[name]["prompt"]
         assert f"`solo:{worker}`" in prompt and "in one response" in prompt
         assert f"`{worker}`" not in prompt  # no such agent, in opencode either
-        assert "record id" in prompt and "`next` command of this loop" in prompt
+        assert "id of this loop run" in prompt
+        assert "`next` command of this loop" in prompt
 
 
 @LOOP
@@ -1684,11 +1685,10 @@ def test_loop_fail_step_does_not_put_the_reason_in_a_shell_string():
 
 
 @LOOP
-def test_loop_tells_the_two_kinds_of_run_id_apart():
+def test_loop_does_not_ask_the_llm_to_remember_a_run_id():
     text = flow_path("loop").read_text(encoding="utf-8")
-    assert "--run <id>" not in text  # ambiguous: the flow also has run ids
-    assert "--run <record id>" in text
-    assert "record id" in text and "flow run id" in text
+    assert "record id" not in text and "<flow run id>" not in text
+    assert "--flow-run {{run.id}}" in text and "--run {{run.id}}" in text
 
 
 def loop_notes() -> tuple[dict, list[str], dict[str, str]]:
@@ -1714,22 +1714,20 @@ def test_loop_always_notes_are_short_and_carry_neither_run_id_nor_merge_rules():
 
 
 @LOOP
-def test_loop_run_id_and_merge_only_notes_are_attached_to_the_steps_that_need_them():
+def test_loop_merge_only_and_wave_notes_are_attached_to_the_steps_that_need_them():
     states, _, common = loop_notes()
-    assert set(common) == {"run_id", "merge_only", "wave"}
+    assert set(common) == {"merge_only", "wave"}
     for name, step in states.items():
         want = {
-            "next": ["run_id", "wave"],
-            "merge": ["run_id", "merge_only", "wave"],
-            "fail": ["run_id", "wave"],
-            "report": ["run_id"],
-            "implement": ["run_id", "merge_only", "wave"],
-            "review_check": ["run_id", "wave"],
-            "mode_check": ["run_id"],
-            "cleanup": ["run_id", "wave"],
-            "handoff": ["run_id", "merge_only", "wave"],
-            "review": ["run_id", "merge_only", "wave"],
-            "review_fix": ["run_id", "merge_only", "wave"],
+            "next": ["wave"],
+            "merge": ["merge_only", "wave"],
+            "fail": ["wave"],
+            "implement": ["merge_only", "wave"],
+            "review_check": ["wave"],
+            "cleanup": ["wave"],
+            "handoff": ["merge_only", "wave"],
+            "review": ["merge_only", "wave"],
+            "review_fix": ["merge_only", "wave"],
         }.get(name, [])
         assert step.get("notes", []) == want, name
 
@@ -1743,8 +1741,6 @@ def test_loop_regrouping_notes_loses_no_sentence():
         "Merge only with `deskil solo merge <ID>`",
         "never push to the default branch",
         "never edit code or backlog files yourself",
-        "pass it as `--run <record id>`",
-        "flow run id",
         "The ids of the current items are those that `deskil solo loop next` printed.",
         "Do not `cd` in Bash",
     ):
@@ -1803,7 +1799,7 @@ def prompts(skill: str) -> dict[str, str]:
 @LOOP
 def test_loop_makes_the_worktree_with_the_item_and_hands_it_to_the_workers():
     states = prompts("loop")
-    assert "deskil solo loop worktree add <ID> --run <record id>" in states["next"]
+    assert "deskil solo loop worktree add <ID> --run {{run.id}}" in states["next"]
     assert "uv tool upgrade deskil" in states["next"]
     assert "--arg 'dir=<worktree>'" in states["implement"]
     for name in ("review_check", "review"):
@@ -1817,7 +1813,7 @@ def test_loop_makes_the_worktree_with_the_item_and_hands_it_to_the_workers():
 @LOOP
 def test_loop_removes_the_worktree_before_merge_handoff_and_fail(tmp_path):
     states = prompts("loop")
-    remove = "deskil solo loop worktree remove <ID> --run <record id>"
+    remove = "deskil solo loop worktree remove <ID> --run {{run.id}}"
     assert remove in states["cleanup"]
     assert states["fail"].index(remove) < states["fail"].index("deskil solo loop fail")
     for tail in (["merge", "merged"], ["handoff", "checked"]):

@@ -719,7 +719,7 @@ def cmd_security_signals(args: argparse.Namespace) -> int:
 
 def cmd_review_signals(args: argparse.Namespace) -> int:
     cfg = _config()
-    if args.run:
+    if args.run is not None:
         cfg = solo_loop.effective_config(cfg, solo_loop.load_run(cfg, args.run))
     print("\n".join(solo_security.review_report(cfg)))
     return 0
@@ -905,7 +905,11 @@ def cmd_loop(args: argparse.Namespace) -> int:
     cfg = _config()
     if args.loop_command == "start":
         run = solo_loop.start_run(
-            cfg, datetime.datetime.now(), args.overrides, args.category
+            cfg,
+            datetime.datetime.now(),
+            args.overrides,
+            args.category,
+            args.flow_run,
         )
         print(f"run: {run.id}")
         if run.deadline:
@@ -1307,6 +1311,11 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--category",
         metavar="NAME",
         help="pick only the items of this category in this run (see [categories])",
+    )
+    q.add_argument(
+        "--flow-run",
+        metavar="ID",
+        help="the flow run that drives the loop: every --run also accepts this id",
     )
     q.add_argument(
         "overrides",

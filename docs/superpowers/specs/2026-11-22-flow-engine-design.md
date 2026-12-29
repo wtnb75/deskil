@@ -133,6 +133,7 @@ end    = true
 - 定義の `[args.<名前>]` で引数を宣言する。名前は ID と同じ形式。キーは `required`（真偽、既定 false）と `default`（文字列）。型は文字列のみ。`required = true` と `default` は併記できない（`arg-default-required`）。
 - `flow start --arg key=value` で渡す（繰り返せる。値に `=` を含んでよい）。未宣言のキー、必須の引数の欠落、同じキーの重複は、run を作る前にエラーにする。既定値を適用した結果を run の `args` に記録し、`status` に `Args:` として出す。
 - 手順の文面（`prompt`、`notes`、選択肢の `when`）の `{{arg.<名前>}}` を、`render_step` が run の値で置き換える。`run` の argv には展開しない（コマンドへ任意の文字列が入るのを避ける）。`dry-run` は置き換えず、書かれたまま出す。
+- 同じ文面の `{{run.id}}` は、その flow run の id に置き換える（B-249。LLM が id を持ち回らずに、ほかのコマンドへ渡せるようにする）。引数より先に置き換えるので、引数の値に書かれた `{{run.id}}` は展開しない。`dry-run` は見出しと同じ仮の id `dry-run` に置き換え、`export` は置き換えられないことを失われる情報に出す。
 - lint は、ルート定義の文字列に書かれた未宣言の `{{arg.x}}` をエラー（`unknown-arg`）にする（`{ file = ... }` の中は検査しない。実行時にエラー）。引数名の形式違反は `arg-name`。部品（include される定義）に `[args]` は書けない（`include-args`）。部品の文面は、ルートの引数を参照できる。
 
 ### 6.1 include（定義の部品化、B-017）

@@ -41,6 +41,10 @@
 - The path must stay inside the definition's directory and cannot contain `..`. To share a part between skills, put a symlink there; it must not point outside the repository.
 - Includes may nest but not loop.
 
+## run id
+
+`{{run.id}}` in a prompt, a note or a choice's `when` becomes the id of the flow run. Use it to pass the id to another command, so that the LLM does not have to remember it. It is not expanded in the `run` argument list. `dry-run` shows `dry-run`, and `export` leaves it as written (and says so).
+
 ## rename
 
 `deskil flow rename <flow.toml> <old> <new>` updates every reference in that file and refuses a rename that would break the definition. It does not touch other files.

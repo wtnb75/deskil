@@ -12,7 +12,7 @@ In opencode, run this skill with the `solo-loop` agent selected: it denies `gh` 
 
 In the steps, `<plugin root>` means `<base directory>/../..` (this plugin's directory), where `<base directory>` is the path after `Base directory for this skill:`; write it as a real path. A subagent cannot see this file: replace `<plugin root>` with that real path in whatever you give it. The wiki update is a step handed to a subagent: hand it the whole text of the step, including the run id in its header and the `next` command at its end, unedited except for that replacement. Do not pass a summary or your own rewording: the subagent then has no `next` command and cannot run it, so it cannot report the result.
 
-The subagents that implement items or fix review findings are different: they get only what the step lists (the item id, the worktree path printed by `deskil solo loop worktree add`, and the command or findings), never the record id or a `next` command of the loop. Only you run the loop's steps and `deskil solo loop ...` commands.
+The subagents that implement items or fix review findings are different: they get only what the step lists (the item id, the worktree path printed by `deskil solo loop worktree add`, and the command or findings), never the id of the loop run or a `next` command of the loop. Only you run the loop's steps and `deskil solo loop ...` commands.
 
 With `parallel` above 1, `deskil solo loop next` can print several items (a wave): those marked `parallel = true` whose modules do not overlap. Their subagents run at the same time; their pull requests are merged one at a time.
 
