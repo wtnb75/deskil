@@ -388,6 +388,7 @@ def test_the_output_of_a_failed_check_is_withheld_when_files_were_copied(
     if copied:
         write(repo.work, ".worktreeinclude", ".env\n")
     run = sl.start_run(cfg, NOW).id
+    sl.record_review(cfg, "B-012", "reviewed", run)
     with pytest.raises(solo_merge.MergeRefused) as caught:
         solo_merge.merge(cfg, "B-012", run, sleep=clock.sleep, now=clock.now)
     recorded = sl.load_run(cfg, run).refusals["B-012"]

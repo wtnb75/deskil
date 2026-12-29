@@ -447,6 +447,7 @@ def test_head_moved_after_verification_is_not_merged(tmp_path, fake_gh, clock):
 def test_success_updates_the_run_record(tmp_path, fake_gh, clock):
     _repo, cfg = setup(tmp_path, fake_gh)
     run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    run.reviews = {"B-012": "reviewed"}
     run.consecutive_failures = 2
     sl.save_run(cfg, run)
     run_merge(cfg, clock, run.id)
@@ -660,6 +661,7 @@ def test_refuses_a_pr_whose_head_is_not_the_checked_commit(
     repo, cfg = setup(tmp_path, fake_gh)
     list_prs(fake_gh, pr_entry(repo, headRefOid=head))
     run = start_loop_run(cfg)
+    sl.record_review(cfg, "B-012", "reviewed", run.id)
     with pytest.raises(sm.MergeRefused, match="head of the pull request"):
         sm.merge(
             cfg,
@@ -684,6 +686,7 @@ def test_refuses_a_pr_that_does_not_target_the_default_branch(
     repo, cfg = setup(tmp_path, fake_gh)
     list_prs(fake_gh, pr_entry(repo, baseRefName=base))
     run = start_loop_run(cfg)
+    sl.record_review(cfg, "B-012", "reviewed", run.id)
     with pytest.raises(sm.MergeRefused) as refused:
         sm.merge(
             cfg,
@@ -707,6 +710,7 @@ def test_refuses_a_pr_whose_base_cannot_be_confirmed_after_the_checks(
 ):
     repo, cfg = setup(tmp_path, fake_gh)
     run = start_loop_run(cfg)
+    sl.record_review(cfg, "B-012", "reviewed", run.id)
     list_prs(fake_gh, pr_entry(repo))  # the answer when the pull request is picked
     if later == "unreadable":
         fake_gh.on("pr list", rc=1, stderr="HTTP 502")
@@ -874,6 +878,7 @@ def test_a_workflow_with_an_unusual_name_still_makes_ci_expected(
 def test_a_refusal_is_recorded_in_the_run_for_loop_fail(tmp_path, fake_gh, clock):
     _repo, cfg = setup(tmp_path, fake_gh, mark=" ")
     run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    sl.record_review(cfg, "B-012", "reviewed", run.id)
     with pytest.raises(sm.MergeRefused):
         run_merge(cfg, clock, run.id)
     recorded = sl.load_run(cfg, run.id).refusals["B-012"]
@@ -947,6 +952,7 @@ def test_a_failing_ci_stops_the_local_checks(tmp_path, fake_gh, monkeypatch):
     monkeypatch.setattr(sm, "_check_ci", fake_ci)
     began = time.monotonic()
     run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0))
+    sl.record_review(cfg, "B-012", "reviewed", run.id)
     with pytest.raises(sm.MergeRefused, match="CI failed"):
         run_merge(cfg, SlowClock(), run.id)
     assert time.monotonic() - began < 20  # it did not wait for the 30 s command
@@ -969,7 +975,12 @@ def test_merge_uses_the_overrides_of_the_run(tmp_path, fake_gh, clock):
     fake_gh.on(
         "pr checks", stdout=json.dumps([check("test", "pending")]), rc=8, replace=True
     )
-    run = solo_loop.LoopRun(id="r1", started="x", overrides={"ci_timeout": 60})
+    run = solo_loop.LoopRun(
+        id="r1",
+        started="x",
+        overrides={"ci_timeout": 60},
+        reviews={"B-012": "reviewed"},
+    )
     solo_loop.save_run(cfg, run)
     with pytest.raises(sm.MergeRefused, match="CI did not finish"):
         run_merge(cfg, clock, "r1")
@@ -1425,6 +1436,7 @@ def test_a_refusal_that_holds_a_secret_is_not_recorded(
     command = f"echo {filler} {FAKE_TOKEN}; exit 1"
     _repo, cfg = setup(tmp_path, fake_gh, config=f'[commands]\ntest = "{command}"\n')
     run = start_loop_run(cfg)
+    sl.record_review(cfg, "B-012", "reviewed", run.id)
     with pytest.raises(sm.MergeRefused, match=FAKE_TOKEN):  # what merge prints
         run_merge(cfg, clock, run.id)
     recorded = sl.load_run(cfg, run.id).refusals["B-012"]
@@ -1441,6 +1453,7 @@ def test_a_secret_cut_by_the_output_limit_is_not_recorded(tmp_path, fake_gh, clo
     )
     _repo, cfg = setup(tmp_path, fake_gh, config=f'[commands]\ntest = "{command}"\n')
     run = start_loop_run(cfg)
+    sl.record_review(cfg, "B-012", "reviewed", run.id)
     with pytest.raises(sm.MergeRefused):
         run_merge(cfg, clock, run.id)
     recorded = sl.load_run(cfg, run.id).refusals["B-012"]
@@ -1502,6 +1515,7 @@ def test_merge_never_on_origin_refuses_a_run_that_says_merge(tmp_path, fake_gh, 
     repo, cfg = setup(tmp_path, fake_gh, config=NEVER)
     run = start_loop_run(cfg)
     run.merge_mode = "merge"
+    run.reviews = {"B-012": "reviewed"}
     sl.save_run(cfg, run)
     # The working tree says "auto": only the config of origin forbids the merge.
     (repo.work / ".solo/config.toml").write_text(

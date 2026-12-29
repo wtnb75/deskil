@@ -29,7 +29,7 @@ const WORKER_DENY = [
   // the loop's record and steps belong to the parent session
   { action: 'shell', resource: 'deskil solo loop*', effect: 'deny' },
   // spelled out: `-C* loop*` would also match `security-signals --mode loop`
-  ...['start', 'next', 'fail', 'note', 'report', 'mode', 'finish', 'worktree'].map((command) => ({
+  ...['start', 'next', 'fail', 'note', 'report', 'mode', 'finish', 'worktree', 'review-state'].map((command) => ({
     action: 'shell',
     resource: `deskil solo -C* loop ${command}*`,
     effect: 'deny',

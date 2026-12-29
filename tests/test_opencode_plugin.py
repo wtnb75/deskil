@@ -188,6 +188,7 @@ def test_loop_agents_deny_gh_and_git_push():
             "mode",
             "finish",
             "worktree",
+            "review-state",
         ]
     }
     for agent_id in WORKERS:

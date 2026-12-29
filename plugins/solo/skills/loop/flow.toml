@@ -90,7 +90,7 @@ notes = ["wave"]
 prompt = """Decide for each item of the wave that has not failed whether its change gets an independent review (the author's own review in the `impl` flow stays in any case).
 Run `deskil solo -C '<worktree>' review-signals --run {{run.id}}`. Its last line is `run: <reason>` (the security signals say `run`, or the change has at
 least `loop.review_min_lines` changed lines, default 200) or `skip: <reason>`. If the command fails, take it as `run`: a change that cannot
-be measured is reviewed."""
+be measured is reviewed. The command records a `skip` in the run record for the item (`merge` needs that record)."""
 max_visits = 200
 on_exceed = "finish"
 
@@ -121,8 +121,12 @@ line number, does not make it unusable, and an answer with any finding counts as
 for that item only, with the same two things. If that fails too, the item is **unreviewed**: it has not failed, but it is not clean either, and this run
 does not merge it (the `merge` or `handoff` step leaves its pull request open). Record that at once: write
 `independent review could not be done` with the Write tool to `.solo/cache/note.txt` and run
-`deskil solo loop note <ID> --kind limit --run {{run.id}} --file .solo/cache/note.txt`. The `merge` step reads this note: if it
+`deskil solo loop note <ID> --kind limit --run {{run.id}} --file .solo/cache/note.txt`. The final report shows this note: if it
 cannot be recorded, the item has failed (keep the error line as the reason).
+For every item whose reviewer gave a usable answer (with or without findings), record that at once: run
+`deskil solo loop review-state <ID> --reviewed --run {{run.id}}`. Never run it for an unreviewed item. If it fails, the item has not failed: it stays unreviewed.
+Then record why, the same way as above with `--kind limit`: `the review was done but could not be recorded: <error line>`. If the error says `invalid choice`,
+the installed deskil is old: add `run uv tool upgrade deskil` to the note, and tell it in the final report. A failure to record this note does not fail the item.
 Keep the findings text of each item, and the list of the unreviewed items, for the later steps."""
 max_visits = 200
 on_exceed = "finish"
@@ -223,11 +227,13 @@ goto = "fail"
 [states.merge]
 notes = ["merge_only", "wave"]
 prompt = """Handle each item of the wave that has not failed, one at a time in priority order (never two at once).
-Before the first merge, run `deskil solo loop report --run {{run.id}}`: an item with the line `limit: independent review could not be done`
-under its id in `notes:` is **unreviewed**, whether or not you remember it. If the command fails, take every item as unreviewed.
-For an item that is unreviewed (by that output, or left so by the `review` step), run `deskil solo merge <ID> --check-only --run {{run.id}}`, and never run the command without `--check-only` for it:
-it checks the same conditions, leaves the pull request open for a person and prints `checked: <url>`; a refusal is a failure as below.
-For every other item (reviewed, or `review_check` said `skip`), run `deskil solo merge <ID> --run {{run.id}}`. It checks every condition (marked acceptance criteria, build, test and lint on the branch,
+Before the merge of each item, run `deskil solo loop review-state <ID> --run {{run.id}}`. It prints `reviewed`, `skip` or `unreviewed`.
+If it prints anything but `reviewed` or `skip`, or fails, the item is **unreviewed**: run `deskil solo merge <ID> --check-only --run {{run.id}}`, and never run the command without `--check-only` for it.
+It checks the same conditions, leaves the pull request open for a person and prints `checked: <url>`; a refusal is a failure as below.
+If `review-state` failed and no note says yet why the item is unreviewed, first write `the review record could not be read: <error line>` with the Write tool to
+`.solo/cache/note.txt` and run `deskil solo loop note <ID> --kind limit --run {{run.id}} --file .solo/cache/note.txt`. If the error says `invalid choice`,
+the installed deskil is old: add `run uv tool upgrade deskil` to the note, and tell it in the final report. A failure to record this note does not fail the item.
+For every other item, run `deskil solo merge <ID> --run {{run.id}}`. It checks every condition (the review record, marked acceptance criteria, build, test and lint on the branch,
 CI, mergeability) and merges only if all hold. Exit code 0 prints `merged: <url>`; exit code 1 prints `refused: <reason>` as its first line, and the item has failed.
 The command waits for CI, so it can take several minutes. Run it with the maximum timeout that the tool you run it with allows (the default
 timeout is too short). If it still moves to the background, wait for its completion notice and use that result. Do not start it a second time."""

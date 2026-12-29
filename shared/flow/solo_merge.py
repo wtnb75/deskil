@@ -585,7 +585,8 @@ def merge(
     without the text passing through the AI (and through a shell).
     With `check_only` nothing is merged; success is recorded only when `run_id` is given.
     With `run_id`, the record must be readable, and a real merge is refused when the record
-    or the config of origin's default branch hands pull requests over to a person.
+    or the config of origin's default branch hands pull requests over to a person, or when the
+    record has no `skip` or `reviewed` entry for the item.
     """
     overrides: dict[str, int] = {}
     try:
@@ -601,6 +602,18 @@ def merge(
             if run_id is not None and not check_only and run.merge_mode != "merge":
                 raise MergeRefused(
                     "this loop run hands pull requests over; a person has to merge it"
+                )
+            # A forgotten record must end up here, never in a merge of an unreviewed change.
+            if (
+                run_id is not None
+                and not check_only
+                and run.reviews.get(item_id) not in solo_loop.REVIEW_STATES
+            ):
+                raise MergeRefused(
+                    f"this loop run has no review record for {item_id} (no `skip` of "
+                    "`review-signals` and no recorded review); a person has to merge it. "
+                    "If the review was done, the `solo` plugin may be older than deskil: "
+                    "update it"
                 )
         return _merge(cfg, item_id, run_id, sleep, now, overrides, check_only)
     except MergeRefused as exc:

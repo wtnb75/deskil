@@ -721,8 +721,33 @@ def cmd_review_signals(args: argparse.Namespace) -> int:
     cfg = _config()
     if args.run is not None:
         cfg = solo_loop.effective_config(cfg, solo_loop.load_run(cfg, args.run))
-    print("\n".join(solo_security.review_report(cfg)))
+    lines = solo_security.review_report(cfg)
+    if args.run is not None:
+        # before printing: a `skip` that could not be recorded must not be reported
+        _record_verdict(cfg, lines[-1].startswith("skip:"), args.run)
+    print("\n".join(lines))
     return 0
+
+
+def _record_verdict(cfg: Config, skip: bool, run_id: str) -> None:
+    """Record a `skip` for the item of the checked-out branch; a `run` drops its record."""
+    try:
+        branch = solo_branch.current_branch(cfg)
+    except SoloError:
+        if skip:
+            raise
+        return  # no item to drop a record of
+    match = solo_gh.item_branch_re(cfg).match(branch)
+    if match is None:
+        if skip:
+            raise SoloError(
+                f"cannot record the skip: {branch} is not an item branch of this project"
+            )
+        return
+    if skip:
+        solo_loop.record_review(cfg, match["id"], "skip", run_id)
+    else:
+        solo_loop.clear_review(cfg, match["id"], run_id)
 
 
 def cmd_diff(args: argparse.Namespace) -> int:
@@ -942,6 +967,13 @@ def cmd_loop(args: argparse.Namespace) -> int:
         return 0
     if args.loop_command == "mode":
         print(solo_loop.load_run(cfg, args.run).merge_mode)
+        return 0
+    if args.loop_command == "review-state":
+        solo_branch.check_item_id(cfg, args.id)
+        if args.reviewed:
+            solo_loop.record_review(cfg, args.id, "reviewed", args.run)
+        state = solo_loop.load_run(cfg, args.run).reviews.get(args.id)
+        print(state if state in solo_loop.REVIEW_STATES else "unreviewed")
         return 0
     if args.loop_command == "finish":
         print(solo_loop.finish(cfg))
@@ -1227,7 +1259,14 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "review-signals",
         help="whether the loop runs an independent review of the change (last line: run or skip)",
     )
-    p.add_argument("--run", metavar="ID", help="apply the overrides of this loop run")
+    p.add_argument(
+        "--run",
+        metavar="ID",
+        help=(
+            "apply the overrides of this loop run, and record a skip for the item of "
+            "the checked-out branch (a run verdict drops its record)"
+        ),
+    )
     sub.add_parser(
         "diff",
         help="the whole change of the checked-out branch against origin's default branch (untracked files too; ignored files and the backlog not)",
@@ -1351,6 +1390,17 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--file", required=True, metavar="PATH", help="read the note text from a file"
     )
     q.add_argument("--run", metavar="ID", help="default: the latest run")
+    q = lsub.add_parser(
+        "review-state",
+        help="print `reviewed`, `skip` or `unreviewed`: `merge --run` refuses the last",
+    )
+    q.add_argument("id")
+    q.add_argument("--run", metavar="ID", required=True)
+    q.add_argument(
+        "--reviewed",
+        action="store_true",
+        help="record first that the independent review of the item was done",
+    )
     q = lsub.add_parser("report", help="print what a run did")
     q.add_argument("--run", metavar="ID", help="default: the latest run")
     q = lsub.add_parser(

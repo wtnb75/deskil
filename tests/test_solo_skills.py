@@ -1394,14 +1394,24 @@ def test_loop_merge_step_hands_over_an_unreviewed_item_instead_of_merging(tmp_pa
     assert "**unreviewed**" in merge
     assert "`deskil solo merge <ID> --check-only --run {{run.id}}`" in merge
     assert "never run the command without `--check-only` for it" in merge
-    # the list comes from the run record, not only from the agent's memory
-    assert "`deskil solo loop report --run {{run.id}}`" in merge
-    assert "`limit: independent review could not be done`" in merge
-    assert "If the command fails, take every item as unreviewed" in merge
+    # the state comes from the run record, not from a note or the agent's memory
+    assert "`deskil solo loop review-state <ID> --run {{run.id}}`" in merge
+    assert "loop report" not in merge and "limit:" not in merge
+    assert "or fails, the item is **unreviewed**" in merge
+    review = " ".join(states["review"]["prompt"].split())
+    assert "deskil solo loop review-state <ID> --reviewed --run {{run.id}}" in review
+    assert "Never run it for an unreviewed item" in review
+    # why an item stays open reaches the report, also with an old deskil
+    for prompt in (review, merge):
+        assert "could not be" in prompt and "--kind limit" in prompt
+        assert "uv tool upgrade deskil" in prompt
+        assert "A failure to record this note does not fail the item" in prompt
     merged = states["merge"]["choices"][0]
     assert merged["label"] == "merged" and "`checked: <url>`" in merged["when"]
     # the other items of the wave keep their way: reviewed ones and `skip` ones are merged
     assert "For every other item" in merge
+    # a handed over unreviewed item goes on to the next one: it is not recorded as failed
+    assert merged["goto"] == "next"
     assert "`deskil solo merge <ID> --run {{run.id}}`" in merge
     for review in (["skip"], ["run", "clean"], ["run", "findings", "fixed"]):
         results = ["started", "next", "pr", *review, "removed", "merge", "merged"]
