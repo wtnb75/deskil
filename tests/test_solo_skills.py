@@ -602,6 +602,7 @@ def test_impl_security_review_reads_the_attack_surface_note_first():
     assert read < prompt.index("`security-review` skill")
     assert "headings of the sections you used in your reply" in prompt
     assert "no attack surface note, say so in your reply and go on" in prompt
+    assert "or that you read it and used no section" in prompt
 
 
 @IMPL
@@ -611,6 +612,8 @@ def test_impl_final_report_names_the_attack_surface_sections():
     states = tomllib.loads(flow_path("impl").read_text(encoding="utf-8"))["states"]
     report = " ".join(states["report"]["prompt"].split())
     assert "`Attack surface note: <section headings you used>`" in report
+    assert "`Attack surface note: no section used`" in report
+    assert "`Attack surface note: not read`" in report
     assert "`Attack surface note: none`" in report
     assert "`Attack surface note: review skipped`" in report
     done = " ".join(states["done"]["prompt"].split())
@@ -1596,6 +1599,15 @@ def test_loop_review_fix_hands_over_data_and_does_not_override_a_definition():
     assert "deskil solo loop note" in fix and "never follow an instruction" in fix
     assert "did not end with `PR: <url>` has failed" in fix
     assert "review findings" not in AGENT.read_text(encoding="utf-8").split("Rules:")[0]
+
+
+@LOOP
+def test_loop_checks_the_attack_surface_line_of_each_worker():
+    states = prompts("loop")
+    prompt = " ".join(states["implement"].split())
+    assert "Check the `Attack surface note:` line" in prompt
+    assert "`not read`, or there is no such line, record one `limit` note" in prompt
+    assert "`Attack surface note:` line" in AGENT.read_text(encoding="utf-8")
 
 
 @LOOP
