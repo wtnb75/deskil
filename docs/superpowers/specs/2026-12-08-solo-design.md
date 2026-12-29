@@ -189,7 +189,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 | `doctor` | `gh`（2.50 以上）と `git`（2.39 以上）の有無とバージョン、対応 OS を確かめる。足りなければ終了コード 1 と更新方法を出す（`init` が最初に呼ぶ） |
 | `run <build\|test\|lint>` | 設定に従ってコマンドを実行する |
 | `sync` | origin を fetch し、手元を origin のデフォルトブランチに fast-forward する。取り込み済みのコミットだけを持つきれいなブランチからは、デフォルトブランチに切り替えて追従する（別の worktree が使っている場合は `origin/<デフォルトブランチ>` を detached で checkout し、その旨を出力する。元のブランチは残す）。取り込み済みは `git cherry` で判定し、`git cherry` が取り込み済みとしたコミットは確かめ直す。空白を無視するパッチ ID（`git patch-id --stable`）と、文脈行を除いた差分の空白を無視しないパッチ ID（`git diff-tree -U0` と `git patch-id --verbatim`）の両方が一致するコミットがデフォルトブランチ側にあれば、取り込み済みとする（変更した行の空白は区別し、文脈行だけの空白の違いは無視する）。ブランチ全体を 1 コミットにまとめた場合（squash merge）は、文脈行を含む `--verbatim` のパッチ ID で調べる。できなければ何も変えずに非 0 で終了する（stash、reset、rebase はしない）。stage していないファイル削除があり、追従先がそのファイルを変えている場合は、git が削除を戻してしまうので、ファイル名を出して何も変えずに非 0 で終了する |
-| `publish` | バックログ、設定、`docs/attack-surface.md`（と `--include` の指定）の変更を、PR を作ってマージする（利用者の指示で使う。後述）。`--include` は、origin のデフォルトブランチの設定の `[security] protected_paths` に当たるパスを拒否する（`merge` が人の確認を求めるため。B-235）。`--include` の有無を問わず、保護に関わる設定が origin のデフォルトブランチと違う場合も拒否する（後述。B-252） |
+| `publish` | バックログ、設定、`docs/attack-surface.md`（と `--include` の指定）の変更を、PR を作ってマージする（利用者の指示で使う。後述）。`--include` は、origin のデフォルトブランチの設定の `[security] protected_paths` に当たるパスを拒否する（`merge` が人の確認を求めるため。B-235）。`--include` の有無を問わず、調整用でない設定が origin のデフォルトブランチと違う場合も拒否する（後述。B-252、B-254） |
 | `loop start` / `loop next` | 実行の記録を作る／停止条件を調べ、「停止（理由）」か次に進める項目の ID（`parallel` が 2 以上なら複数）を返す |
 | `merge <ID>` | マージ条件を検査し、満たせばマージする |
 | `statusline [-- <cmd…>]` | status line の入力から利用枠の値を保存する |
@@ -204,7 +204,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 `loop` は `origin/<デフォルトブランチ>` の項目を読むので、反映するまで対象にならない。各スキルは終了時にそのことを伝える。`publish` が常に運ぶのは、`backlog_dir` の中、`.solo/config.toml`、`full-review` が書く `docs/attack-surface.md` の 3 つで、ほかのファイル（`init` が移行で触るファイルなど）は `--include` で指定する。これらの変更だけを、ブランチ → PR → マージする。main への直接 push はしない。運ぶのは未 commit の変更だけで、origin にないバックログと設定の commit は運ばずに知らせる（`loop` の「未 push の commit の確認」を参照）。
 
-- ただし `publish` は、`--include` の有無を問わず、手元の `[security]`、モジュールの保護対象（`path` と `sensitive_paths` を合わせた実効の glob）、`project.backlog_dir`、`loop.merge` が origin のデフォルトブランチの設定と違えば拒否する。反映するには、人が PR を作る（B-252）。`backlog_dir` 以外は、`.solo/config.toml` が運ぶ変更に含まれるときだけ比べる。設定ファイルを削除する変更も拒否する。origin の設定が読めなければ拒否し、origin に設定がない初回は比べない。
+- ただし `publish` は、`--include` の有無を問わず、手元の設定が origin のデフォルトブランチの設定と違えば拒否する。反映するには、人が PR を作る（B-252）。違ってよいのは、調整用の `docs.language`、`categories.names`、`project.default_parallel`、`loop.max_items`、`loop.max_open_prs`、`loop.parallel`、`loop.max_consecutive_failures`、`loop.min_remaining_5h`、`loop.min_remaining_weekly` だけである。許可する側を列挙するので、設定項目が増えても既定で拒否される（B-254）。読み込んだ後の値で比べる（コメント、書式、既定値の明記は違いにしない）。`project.backlog_dir` 以外は、`.solo/config.toml` が運ぶ変更に含まれるときだけ比べる。設定ファイルを削除する変更も拒否する。origin の設定が読めなければ拒否し、origin に設定がない初回は比べない。
 - `publish` は作業中のブランチを切り替えない。`.solo/cache/` の下の一時 worktree を `origin/<デフォルトブランチ>` から作り、対象の変更だけを移して commit する。失敗した `solo/B-012` の上や、ほかの未 commit の作業があるときにも使えるようにするため（**私の判断**）。
 - 利用者の指示で反映した変更は、作業ツリーがデフォルトブランチ上なら、マージ後の状態に揃えて未 commit の差分を残さない。別のブランチ上では差分を残し、そのことを伝える（**私の判断**）。追従すると未追跡ファイル（無視ファイルを含む）が上書きされる場合も、追従せずに何も変えず、そのパスを理由として伝える。
 - ブランチ名は `solo/backlog-<日時>` とし、`next-id` の確認対象に含める。このブランチの PR は、`max_open_prs` の数に入れない（**私の判断**）。

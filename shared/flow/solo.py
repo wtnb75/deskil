@@ -1214,9 +1214,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "with the PR URL instead. It carries the backlog directory, "
             "`.solo/config.toml` and `docs/attack-surface.md`; add other files with `--include`, "
             "except those under `[security] protected_paths` of the default branch. "
-            "A change of `[security]`, of the sensitive paths of a module, of "
-            "`project.backlog_dir` or of `loop.merge` is refused: it needs a pull request "
-            "made by hand."
+            "A change of a setting is refused (it needs a pull request made by hand), "
+            "except of `docs.language`, `categories.names`, `project.default_parallel` "
+            "and the loop's limits (`max_items`, `max_open_prs`, `parallel`, "
+            "`max_consecutive_failures`, `min_remaining_5h`, `min_remaining_weekly`)."
         ),
     )
     p.add_argument(

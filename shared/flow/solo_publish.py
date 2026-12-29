@@ -14,7 +14,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path, PurePosixPath
 
 import solo_proc
@@ -269,27 +269,72 @@ def _config_on(cfg: Config, base: str) -> Config | None:
         raise SoloError(f"cannot read {path} of {base}: {exc}") from exc
 
 
-def _protection_settings(cfg: Config) -> dict[str, object]:
-    """The settings that decide what `merge` and the security review protect, by key.
-
-    A module without `sensitive_paths` protects nothing, so it has no entry.
-    """
-    settings: dict[str, object] = {
-        "security.sensitive_paths": cfg.sensitive_paths,
-        "security.protected_paths": cfg.protected_paths,
-        "security.patterns": cfg.security_patterns,
-        "loop.merge": cfg.loop.get("merge"),
+# The settings that `publish` may change: they tune the loop and the documents, and do not
+# change what `merge` checks. Every other setting is refused, so a new one is protected at once.
+PUBLISHABLE_SETTINGS = frozenset(
+    {
+        "docs.language",
+        "categories.names",
+        "project.default_parallel",
+        "loop.max_items",
+        "loop.max_open_prs",
+        "loop.parallel",
+        "loop.max_consecutive_failures",
+        "loop.min_remaining_5h",
+        "loop.min_remaining_weekly",
     }
-    for name, mod in cfg.modules.items():
-        if mod.sensitive_paths:
-            settings[f"modules.{name}"] = module_globs(mod)
+)
+
+# Fields of `Config` -> the name in the config file (a table: the prefix of its keys). A field
+# that is missing here is compared under its own name.
+_SETTING_NAMES = {
+    "id_prefix": "project.id_prefix",
+    "default_parallel": "project.default_parallel",
+    "language": "docs.language",
+    "image": "env.image",
+    "prefix": "env.prefix",
+    "commands": "commands",
+    "loop": "loop",
+    "wiki_remote": "wiki.remote",
+    "sensitive_paths": "security.sensitive_paths",
+    "protected_paths": "security.protected_paths",
+    "security_patterns": "security.patterns",
+    "categories": "categories.names",
+    "modules": "modules",
+}
+
+# tables whose entries are compared (and named) one by one
+_SETTING_TABLES = ("commands", "loop", "modules")
+
+
+def _settings(cfg: Config) -> dict[str, object]:
+    """Every loaded setting by name, except `project.backlog_dir` (compared on its own)."""
+    settings: dict[str, object] = {}
+    for item in fields(Config):
+        if item.name in ("root", "backlog_dir"):
+            continue
+        name = _SETTING_NAMES.get(item.name, item.name)
+        value = getattr(cfg, item.name)
+        if item.name == "modules":
+            # `./auth/` and `auth/` are the same glob
+            value = {
+                k: replace(mod, sensitive_paths=module_globs(mod))
+                for k, mod in value.items()
+            }
+        if name in _SETTING_TABLES:
+            settings.update({f"{name}.{k}": v for k, v in value.items()})
+        else:
+            settings[name] = value
+    # unset and empty mean the same
+    settings["env.prefix"] = cfg.prefix or []
     return settings
 
 
 def _refuse_config_change(
     cfg: Config, origin: Config | None, changes: list[Change], base: str
 ) -> None:
-    """Stop a publish that would change a protection setting without a person's review.
+    """Stop a publish that would change, without a person's review, a setting that is not in
+    `PUBLISHABLE_SETTINGS`.
 
     Stronger and weaker are not told apart. `backlog_dir` decides what is carried, so it is
     always compared; the other settings only when the config is carried, so that a checkout
@@ -307,8 +352,12 @@ def _refuse_config_change(
         # a `.solo` turned into a symlink): origin would be left with nothing to compare.
         if not any(c.path == config and c.kind != "delete" for c in carried):
             differing.append("the whole file (removed)")
-        ours, theirs = _protection_settings(cfg), _protection_settings(origin)
-        differing += [k for k in {**theirs, **ours} if ours.get(k) != theirs.get(k)]
+        ours, theirs = _settings(cfg), _settings(origin)
+        differing += [
+            k
+            for k in {**theirs, **ours}
+            if k not in PUBLISHABLE_SETTINGS and ours.get(k) != theirs.get(k)
+        ]
     if differing:
         raise SoloError(
             f"publish is not allowed: {config} differs from the one of {base} in "

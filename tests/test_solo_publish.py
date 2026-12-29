@@ -366,11 +366,10 @@ def test_publish_from_a_branch_behind_origin_syncs_when_nothing_overlaps(
     assert (repo.work / "docs/backlog/B-005.md").is_file()  # brought along
 
 
-def test_publish_uses_configured_merge_method(repo, fake_gh, monkeypatch):
+def test_publish_uses_configured_merge_method(tmp_path, fake_gh, monkeypatch):
+    repo = make_repo(tmp_path, '[loop]\nmerge_method = "rebase"\n')
     monkeypatch.chdir(repo.work)
-    (repo.work / ".solo/config.toml").write_text(
-        '[loop]\nmerge_method = "rebase"\n', encoding="utf-8"
-    )
+    add_local_item(repo)
     assert solo.main(["publish"]) == 0
     assert fake_gh.calls()[1][3] == "--rebase"
 
@@ -1152,7 +1151,7 @@ def test_publish_include_leaves_the_always_carried_paths_alone(
     assert origin_file(repo, "docs/backlog/B-002.md") == ITEM
 
 
-# --- the protection settings of the config (B-252) ---
+# --- the settings of the config that publish refuses to change (B-252, B-254) ---
 
 GUARDS = """\
 [security]
@@ -1170,6 +1169,11 @@ sensitive_paths = ["auth/"]
 [modules.web]
 path = "web"
 """
+
+
+def add_setting(table: str, line: str) -> tuple[str, str]:
+    """An `edit_config` pair that puts `[table]` with `line` in front of `[security]`."""
+    return "[security]\n", f"[{table}]\n{line}\n\n[security]\n"
 
 
 @pytest.fixture
@@ -1211,6 +1215,18 @@ CONFIG_CHANGES = [
         '[project]\nbacklog_dir = "ops"\n\n[security]\n',
         "project.backlog_dir",
     ),
+    (*add_setting("loop", 'require_ci = "never"'), "loop.require_ci"),
+    (
+        *add_setting("loop", "allow_workflow_changes = true"),
+        "loop.allow_workflow_changes",
+    ),
+    (*add_setting("loop", "review_min_lines = 1000000"), "loop.review_min_lines"),
+    (*add_setting("commands", 'build = "true"'), "commands.build"),
+    (*add_setting("commands", 'test = "true"'), "commands.test"),
+    (*add_setting("commands", 'lint = "true"'), "commands.lint"),
+    ('path = "web"', 'path = "web"\ntest = "true"', "modules.web"),
+    ('path = "web"', 'path = "web"\nlint = "true"', "modules.web"),
+    ('path = "web"', 'path = "web2"', "modules.web"),
 ]
 
 
@@ -1264,12 +1280,28 @@ def test_publish_backlog_only_when_origin_config_moved_on(configured, fake_gh):
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("[security]\n", '[commands]\ntest = "true"\n\n[security]\n'),
         ("[security]\n", "# a comment\n[security]\n"),
         ('sensitive_paths = ["src/"]', "sensitive_paths = [\n  'src/',\n]"),
         ('["Taskfile.yml"]', '["./Taskfile.yml"]'),
-        ("[security]\n", '[loop]\nmerge = "auto"\n\n[security]\n'),
-        ('path = "web"', 'path = "web2"'),  # nothing is protected in it
+        add_setting("loop", 'merge = "auto"'),
+        add_setting("loop", 'require_ci = "auto"\nallow_workflow_changes = false'),
+        add_setting("loop", "review_min_lines = 200\ngit_timeout = 120"),
+        add_setting("docs", 'language = "ja"'),
+        add_setting("env", "prefix = []"),
+        add_setting("wiki", 'remote = ""'),
+        add_setting("project", 'id_prefix = "B"\nbacklog_dir = "docs/backlog/"'),
+        ('path = "web"', 'path = "web/"\nsensitive_paths = []'),
+        ('["auth/"]', '["./auth/"]'),
+        # the allowed keys
+        add_setting("docs", 'language = "en"'),
+        add_setting("categories", 'names = ["chore"]'),
+        add_setting("project", "default_parallel = true"),
+        add_setting("loop", "max_items = 1"),
+        add_setting("loop", "max_open_prs = 1"),
+        add_setting("loop", "parallel = 2"),
+        add_setting("loop", "max_consecutive_failures = 1"),
+        add_setting("loop", "min_remaining_5h = 0"),
+        add_setting("loop", "min_remaining_weekly = 0"),
     ],
 )
 def test_publish_carries_other_config_changes(configured, fake_gh, old, new):
@@ -1290,7 +1322,9 @@ def test_publish_without_a_config_on_origin(repo, fake_gh, monkeypatch):
 
 
 def test_publish_keeps_the_local_git_timeout(configured, fake_gh):
-    edit_config(configured, "[security]\n", "[loop]\ngit_timeout = 600\n\n[security]\n")
+    edit_config(configured, *add_setting("loop", "git_timeout = 600"))
+    git(configured.work, "commit", "-qam", "local timeout")  # not carried
+    add_local_item(configured)
     assert solo.main(["publish"]) == 0
     assert sc.current_git_timeout() == 600
 
@@ -1301,3 +1335,104 @@ def test_publish_refuses_to_remove_the_config_from_origin(configured, fake_gh, c
     exclude = configured.work / ".git/info/exclude"
     exclude.write_text(".solo/config.toml\n", encoding="utf-8")
     assert_config_refused(configured, fake_gh, capsys, "removed")
+
+
+# What `publish` may change. Written out here so that widening the list needs a test change too.
+ALLOWED_SETTINGS = {
+    "docs.language",
+    "categories.names",
+    "project.default_parallel",
+    "loop.max_items",
+    "loop.max_open_prs",
+    "loop.parallel",
+    "loop.max_consecutive_failures",
+    "loop.min_remaining_5h",
+    "loop.min_remaining_weekly",
+}
+
+# One non-default value of every setting; `modules.*` keys go into a module that exists.
+SETTING_SAMPLES = {
+    "project.id_prefix": '"X"',
+    "project.backlog_dir": '"ops"',
+    "project.default_parallel": "true",
+    "docs.language": '"en"',
+    "env.image": '"alpine"',
+    "env.prefix": '["nice"]',
+    "commands.build": '"true"',
+    "commands.test": '{ run = "true", image = "alpine" }',
+    "commands.lint": '"true"',
+    "loop.max_items": "1",
+    "loop.max_open_prs": "1",
+    "loop.parallel": "2",
+    "loop.max_consecutive_failures": "1",
+    "loop.min_remaining_5h": "0",
+    "loop.min_remaining_weekly": "0",
+    "loop.merge_method": '"rebase"',
+    "loop.merge": '"never"',
+    "loop.update_wiki": "true",
+    "loop.state_dir": '"/tmp/runs"',
+    "loop.ci_appear_timeout": "0",
+    "loop.ci_timeout": "0",
+    "loop.local_check_timeout": "1",
+    "loop.git_timeout": "1",
+    "loop.review_min_lines": "0",
+    "loop.require_ci": '"never"',
+    "loop.allow_workflow_changes": "true",
+    "loop.max_cost_usd": "1",
+    "wiki.remote": '"https://example.com/x.wiki.git"',
+    "security.sensitive_paths": '["x/"]',
+    "security.protected_paths": '["x/"]',
+    "security.patterns": '{ python = { strong = ["x"] } }',
+    "categories.names": '["chore"]',
+    "skills": '{ plan = { prompt_append = "x" } }',
+    "modules.path": '"b"',
+    "modules.test": '"true"',
+    "modules.lint": '"true"',
+    "modules.sensitive_paths": '["x/"]',
+}
+
+
+def setting_names() -> set[str]:
+    """Every setting the config file accepts."""
+    names = {"skills", *(f"modules.{key}" for key in sc.MODULE_KEYS)}
+    for section, keys in sc.KNOWN_KEYS.items():
+        if section not in ("skills", "modules"):
+            names |= {f"{section}.{key}" for key in keys}
+    return names
+
+
+def test_every_setting_has_a_sample():
+    assert set(SETTING_SAMPLES) == setting_names()
+    assert ALLOWED_SETTINGS <= setting_names()
+
+
+@pytest.mark.parametrize("name", sorted(SETTING_SAMPLES))
+def test_publish_refuses_every_setting_that_is_not_allowed(tmp_path, name):
+    section, _, key = name.partition(".")
+    value = SETTING_SAMPLES[name]
+    before, expected = "", name
+    if section == "modules":
+        before = '[modules.a]\npath = "a"\n'
+        kept = "" if key == "path" else 'path = "a"\n'
+        after = f"[modules.a]\n{kept}{key} = {value}\n"
+        expected = "modules.a"
+    elif section == "skills":
+        after = f"[skills]\nimpl = {value}\n"
+    else:
+        after = f"[{section}]\n{key} = {value}\n"
+    origin = sc.load_config_text(tmp_path, before)
+    local = sc.load_config_text(tmp_path, after)
+    changes = [sp.Change(".solo/config.toml", "modify")]
+    if name in ALLOWED_SETTINGS:
+        sp._refuse_config_change(local, origin, changes, "origin/main")
+        return
+    with pytest.raises(sc.SoloError, match="pull request made by hand") as exc:
+        sp._refuse_config_change(local, origin, changes, "origin/main")
+    assert f"in {expected};" in str(exc.value)
+
+
+def test_publish_takes_both_spellings_of_a_command_as_the_same(tmp_path):
+    origin = sc.load_config_text(tmp_path, '[commands]\ntest = "x"\n')
+    local = sc.load_config_text(tmp_path, '[commands]\ntest = { run = "x" }\n')
+    changes = [sp.Change(".solo/config.toml", "modify")]
+    sp._refuse_config_change(local, origin, changes, "origin/main")
