@@ -268,9 +268,15 @@ def start_run(
         )
     in_backlog, _others = solo_branch.split_dirty(cfg)
     if in_backlog:
+        hint = ""
+        if solo_branch.CONFIG_PATH.as_posix() in in_backlog:
+            hint = (
+                " (publish refuses a change to .solo/config.toml beyond the tuning keys: "
+                "that needs a pull request made by hand)"
+            )
         raise SoloError(
             "the working tree has unpublished backlog changes "
-            f"({', '.join(in_backlog[:3])}): run `deskil solo publish` first"
+            f"({', '.join(in_backlog[:3])}): run `deskil solo publish` first{hint}"
         )
     unpushed = solo_branch.unpublished_backlog_commits(cfg)
     if unpushed:

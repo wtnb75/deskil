@@ -312,7 +312,8 @@ end = true
 
 [states.report_cannot_start]
 prompt = """Tell the user why the loop did not start (the message of `deskil solo loop start`). If it names unpublished backlog changes,
-`deskil solo publish` carries them.
+`deskil solo publish` carries them, except a change to `.solo/config.toml` beyond the tuning keys: that needs a pull request
+made by hand.
 If it names local commits that are not on origin, `publish` does not carry them: the user decides whether to get them onto origin
 (for example through a pull request) or to drop them.
 If it says `.solo/config.toml` differs from origin's default branch, `deskil solo sync` brings a stale checkout up to date; a version

@@ -146,8 +146,9 @@ def test_start_refuses_dirty_backlog_with_publish_guidance(repo):
     cfg = cfg_with(repo.work)
     settle(repo.work)
     (repo.work / "docs/backlog/B-009.md").write_text(item_text(), encoding="utf-8")
-    with pytest.raises(sc.SoloError, match="deskil solo publish"):
+    with pytest.raises(sc.SoloError, match="deskil solo publish") as error:
         sl.start_run(cfg, NOW)
+    assert "pull request made by hand" not in str(error.value)
 
 
 def test_start_allows_other_uncommitted_changes(repo):
@@ -161,8 +162,9 @@ def test_start_allows_other_uncommitted_changes(repo):
 def test_start_refuses_a_changed_config(repo):
     settle(repo.work)
     cfg = cfg_with(repo.work, "[loop]\nmax_items = 2\n")
-    with pytest.raises(sc.SoloError, match="deskil solo publish"):
+    with pytest.raises(sc.SoloError, match="deskil solo publish") as error:
         sl.start_run(cfg, NOW)
+    assert "pull request made by hand" in str(error.value)
 
 
 def _assert_refused(repo, monkeypatch, capsys, *texts: str) -> None:
