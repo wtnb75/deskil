@@ -891,14 +891,21 @@ def lint_graph(raw: dict) -> list[Issue]:
                 )
             )
 
-    # Drop the capped states: any cycle left over is one that no limit ever stops.
-    uncapped = {
-        sid for sid in states if sid in reachable and "max_visits" not in states[sid]
-    }
+    # Look at the graph as it is once every limit is reached: an edge into a capped state goes
+    # where its on_exceed chain ends. Any cycle left over is one that no limit ever stops.
+    def after_limits(target: str) -> str | None:
+        seen: set[str] = set()
+        while "max_visits" in states[target]:
+            if target in seen:
+                return None  # reported as on-exceed-cycle
+            seen.add(target)
+            target = states[target]["on_exceed"]
+        return target
+
     uncapped_graph = {
-        sid: [t for t in graph[sid] if t in uncapped]
+        sid: [t for t in map(after_limits, graph[sid]) if t is not None]
         for sid in states
-        if sid in uncapped
+        if sid in reachable and "max_visits" not in states[sid]
     }
     for comp in _sccs(uncapped_graph):
         if len(comp) > 1 or comp[0] in uncapped_graph[comp[0]]:
@@ -908,7 +915,7 @@ def lint_graph(raw: dict) -> list[Issue]:
                     "warning",
                     "unbounded-loop",
                     f"states.{min(comp)}",
-                    f"loop without max_visits ({members}); exit depends only on the LLM's choice",
+                    f"loop that no max_visits stops ({members}); exit depends only on the LLM's choice",
                 )
             )
     return issues

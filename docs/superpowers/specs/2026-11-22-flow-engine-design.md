@@ -227,7 +227,7 @@ After finishing the work, report the result with one of the following:
 
 - どのステートからも参照されない `common` の注意書き
 - 選べる分岐が 1 つしかない `choices`
-- `max_visits` を持つステートを含まない循環（抜けられるかが LLM の判定だけに依存する）
+- どの `max_visits` でも止まらない循環（抜けられるかが LLM の判定だけに依存する）。すべての上限に達した後の遷移で判定する。上限のあるステートへの遷移は `on_exceed` の先（連鎖をたどる）に置き換える
 
 ## 10. skill からの使い方
 
