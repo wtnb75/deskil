@@ -910,12 +910,25 @@ def lint_graph(raw: dict) -> list[Issue]:
     for comp in _sccs(uncapped_graph):
         if len(comp) > 1 or comp[0] in uncapped_graph[comp[0]]:
             members = ", ".join(sorted(comp))
+            targets = {t for sid in comp for t in graph[sid]}
+            back = sorted(
+                t
+                for t in targets
+                if "max_visits" in states[t] and after_limits(t) in comp
+            )
+            via = f", re-entered through on_exceed of {', '.join(back)}" if back else ""
+            leaves = any(t not in comp for sid in comp for t in uncapped_graph[sid])
+            outcome = (
+                "exit depends only on the LLM's choice"
+                if leaves
+                else "once every limit is reached nothing leaves it"
+            )
             issues.append(
                 Issue(
                     "warning",
                     "unbounded-loop",
                     f"states.{min(comp)}",
-                    f"loop that no max_visits stops ({members}); exit depends only on the LLM's choice",
+                    f"loop that no max_visits stops ({members}){via}; {outcome}",
                 )
             )
     return issues

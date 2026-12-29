@@ -133,7 +133,19 @@ def test_loop_through_on_exceed_back_into_it_warns(flow, states):
     issues = graph(flow, defn({**states, "e": END}))
     loops = [i for i in issues if i.code == "unbounded-loop"]
     assert [(i.level, i.where) for i in loops] == [("warning", "states.a")]
-    assert "(a)" in loops[0].message
+    assert "(a), re-entered through on_exceed of c;" in loops[0].message
+    assert "LLM's choice" in loops[0].message
+
+
+def test_loop_that_nothing_leaves_after_the_limit_says_so(flow):
+    looping = 'max_visits = 2\non_exceed = "a"\n' + branches("a", "e").replace(
+        "states.a.", "states.c."
+    )
+    issues = graph(flow, defn({"a": 'goto = "c"\n', "c": looping, "e": END}))
+    [loop] = [i for i in issues if i.code == "unbounded-loop"]
+    assert "on_exceed of c" in loop.message
+    assert "nothing leaves it" in loop.message
+    assert "LLM's choice" not in loop.message
 
 
 @pytest.mark.parametrize(
