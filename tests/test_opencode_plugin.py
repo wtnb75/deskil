@@ -173,7 +173,7 @@ def test_loop_agents_deny_gh_and_git_push():
     merge = {
         ("shell", f"deskil solo {where}{command}*")
         for where in ("", "-C* ")
-        for command in ("merge", "publish")
+        for command in ("merge", "publish", "review-signals")
     }
     # with -C the loop's subcommands are spelled out: `--mode loop` must stay allowed
     merge.add(("shell", "deskil solo loop*"))
@@ -595,15 +595,32 @@ console.log(JSON.stringify({
             "deskil solo -C '/w/.solo/cache/loop/r/B-1' security-signals --mode loop",
             True,
         ),
+        ("deskil solo security-signals --mode loop", True),
         ("deskil solo -C '/w/.solo/cache/loop/r/B-1' run test", True),
         ("deskil solo -C '/w' loop next --run r", False),
         ("deskil solo loop fail B-1", False),
+        ("deskil solo review-signals", False),
+        ("deskil solo review-signals --run r", False),
+        ("deskil solo -C '/w' review-signals", False),
+        ("deskil solo -C '/w' review-signals --run r", False),
     ],
 )
-def test_the_worker_rules_match_the_loop_commands_only(command, allowed):
-    patterns = [
-        resource
-        for action, resource in denied(run_plugin()["agents"]["solo:impl-worker"])
+@pytest.mark.parametrize("agent_id", WORKERS)
+def test_the_worker_rules_match_the_loop_commands_only(agent_id, command, allowed):
+    assert shell_denies(agent_id, command) is not allowed
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["deskil solo review-signals --run r", "deskil solo -C '/w' review-signals"],
+)
+def test_the_loop_agent_may_run_review_signals(command):
+    assert not shell_denies("solo-loop", command)
+
+
+def shell_denies(agent_id: str, command: str) -> bool:
+    return any(
+        fnmatch.fnmatchcase(command, resource)
+        for action, resource in denied(run_plugin()["agents"][agent_id])
         if action == "shell"
-    ]
-    assert any(fnmatch.fnmatchcase(command, p) for p in patterns) is not allowed
+    )
