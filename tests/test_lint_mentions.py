@@ -22,6 +22,21 @@ def test_unknown_bracket_id_warns(flow, write_def, tmp_path):
     assert len(issues) == 1 and "oldstate" in issues[0].message
 
 
+def test_bracket_alone_in_a_code_span_warns(flow, write_def, tmp_path):
+    issues = mentions(flow, write_def, tmp_path, "see `[oldstate]` output")
+    assert len(issues) == 1 and "oldstate" in issues[0].message
+
+
+def test_bracket_inside_a_longer_code_span_is_skipped(flow, write_def, tmp_path):
+    # a TOML table in quoted config, not a state id
+    assert not mentions(flow, write_def, tmp_path, "keep `[loop] parallel` at 1")
+
+
+def test_bracket_between_code_spans_still_warns(flow, write_def, tmp_path):
+    issues = mentions(flow, write_def, tmp_path, "`a b` see [oldstate] `c d`")
+    assert len(issues) == 1 and "oldstate" in issues[0].message
+
+
 def test_existing_ids_are_not_reported(flow, write_def, tmp_path):
     assert not mentions(
         flow, write_def, tmp_path, "after `check_impl` or [check_impl]."

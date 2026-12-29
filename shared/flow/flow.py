@@ -338,6 +338,8 @@ SNAKE_MENTION_RE = re.compile(
 )
 # A state id in the form the engine prints it: [id].
 BRACKET_MENTION_RE = re.compile(r"(?<!\[)\[([A-Za-z_][A-Za-z0-9_]+)\](?![(:\[])")
+# An inline code span. [id] beside other code in one is a quotation (`[loop] parallel`).
+CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
 
 
 def _load_text(
@@ -384,7 +386,10 @@ def _check_state_mentions(
         if text is None:
             continue
         text = ARG_REF_RE.sub("", text)
-        words = SNAKE_MENTION_RE.findall(text) + BRACKET_MENTION_RE.findall(text)
+        prose = CODE_SPAN_RE.sub(
+            lambda m: m[0] if BRACKET_MENTION_RE.fullmatch(m[1].strip()) else " ", text
+        )
+        words = SNAKE_MENTION_RE.findall(text) + BRACKET_MENTION_RE.findall(prose)
         for word in dict.fromkeys(words):  # once per text, in order
             if word not in known:
                 issues.append(
