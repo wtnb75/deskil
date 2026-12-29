@@ -1150,3 +1150,154 @@ def test_publish_include_leaves_the_always_carried_paths_alone(
     write_work(repo, "CLAUDE.md")
     assert solo.main(["publish", "--include", "CLAUDE.md"]) == 0
     assert origin_file(repo, "docs/backlog/B-002.md") == ITEM
+
+
+# --- the protection settings of the config (B-252) ---
+
+GUARDS = """\
+[security]
+sensitive_paths = ["src/"]
+protected_paths = ["Taskfile.yml"]
+
+[security.patterns.python]
+extensions = [".py"]
+strong = ["eval\\\\("]
+
+[modules.api]
+path = "api"
+sensitive_paths = ["auth/"]
+
+[modules.web]
+path = "web"
+"""
+
+
+@pytest.fixture
+def configured(tmp_path, monkeypatch):
+    made = make_repo(tmp_path, GUARDS)
+    monkeypatch.chdir(made.work)
+    return made
+
+
+def edit_config(repo, old: str, new: str) -> None:
+    path = repo.work / ".solo/config.toml"
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def assert_config_refused(repo, fake_gh, capsys, key: str, *args: str) -> None:
+    assert solo.main(["publish", *args]) == 1
+    err = capsys.readouterr().err
+    assert key in err
+    assert "pull request made by hand" in err
+    assert origin_branches(repo) == ["main"]
+    assert worktree_dirs(repo) == []
+    assert fake_gh.calls() == []
+
+
+CONFIG_CHANGES = [
+    ('["src/"]', "[]", "security.sensitive_paths"),
+    ('["src/"]', '["src/", "docs/"]', "security.sensitive_paths"),
+    ('["Taskfile.yml"]', "[]", "security.protected_paths"),
+    ('[".py"]', '[".pyi"]', "security.patterns"),
+    ('["auth/"]', "[]", "modules.api"),
+    ('path = "api"', 'path = "old-api"', "modules.api"),
+    ('[modules.api]\npath = "api"\nsensitive_paths = ["auth/"]\n', "", "modules.api"),
+    ('path = "web"', 'path = "web"\nsensitive_paths = ["x/"]', "modules.web"),
+    ("[security]\n", '[loop]\nmerge = "never"\n\n[security]\n', "loop.merge"),
+    (
+        "[security]\n",
+        '[project]\nbacklog_dir = "ops"\n\n[security]\n',
+        "project.backlog_dir",
+    ),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "key"), CONFIG_CHANGES)
+def test_publish_refuses_a_change_of_a_protection_setting(
+    configured, fake_gh, capsys, old, new, key
+):
+    edit_config(configured, old, new)
+    add_local_item(configured)
+    assert_config_refused(configured, fake_gh, capsys, key)
+
+
+@pytest.mark.parametrize(("old", "new", "key"), CONFIG_CHANGES)
+def test_publish_include_refuses_a_change_of_a_protection_setting(
+    configured, fake_gh, capsys, old, new, key
+):
+    edit_config(configured, old, new)
+    write_work(configured, "CLAUDE.md")
+    assert_config_refused(configured, fake_gh, capsys, key, "--include", "CLAUDE.md")
+
+
+def test_publish_refuses_a_committed_local_backlog_dir(configured, fake_gh, capsys):
+    edit_config(
+        configured,
+        "[security]\n",
+        '[project]\nbacklog_dir = "ops"\n\n[security]\n',
+    )
+    git(configured.work, "commit", "-qam", "move the backlog")
+    write_work(configured, "ops/run.sh")
+    assert_config_refused(configured, fake_gh, capsys, "project.backlog_dir")
+
+
+def test_publish_refuses_when_the_origin_config_is_invalid(configured, fake_gh, capsys):
+    commit_on_origin(configured, {".solo/config.toml": "[security\n"})
+    add_local_item(configured)
+    assert solo.main(["publish"]) == 1
+    assert "cannot read .solo/config.toml of origin/main" in capsys.readouterr().err
+    assert origin_branches(configured) == ["main"]
+    assert fake_gh.calls() == []
+
+
+def test_publish_backlog_only_when_origin_config_moved_on(configured, fake_gh):
+    newer = '[loop]\nmerge = "never"\n\n[security]\nprotected_paths = ["src/"]\n'
+    commit_on_origin(configured, {".solo/config.toml": newer})
+    add_local_item(configured)
+    assert solo.main(["publish"]) == 0
+    assert origin_file(configured, ".solo/config.toml") == newer
+    assert origin_file(configured, "docs/backlog/B-002.md") == ITEM
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("[security]\n", '[commands]\ntest = "true"\n\n[security]\n'),
+        ("[security]\n", "# a comment\n[security]\n"),
+        ('sensitive_paths = ["src/"]', "sensitive_paths = [\n  'src/',\n]"),
+        ('["Taskfile.yml"]', '["./Taskfile.yml"]'),
+        ("[security]\n", '[loop]\nmerge = "auto"\n\n[security]\n'),
+        ('path = "web"', 'path = "web2"'),  # nothing is protected in it
+    ],
+)
+def test_publish_carries_other_config_changes(configured, fake_gh, old, new):
+    edit_config(configured, old, new)
+    assert solo.main(["publish"]) == 0
+    assert new in origin_file(configured, ".solo/config.toml")
+
+
+def test_publish_without_a_config_on_origin(repo, fake_gh, monkeypatch):
+    monkeypatch.chdir(repo.work)
+    git(repo.seed, "rm", "-q", ".solo/config.toml")
+    git(repo.seed, "commit", "-qm", "no config")
+    git(repo.seed, "push", "-q", "origin", "main")
+    git(repo.work, "pull", "-q")
+    write_work(repo, ".solo/config.toml", GUARDS)  # as `init` leaves it
+    assert solo.main(["publish"]) == 0
+    assert origin_file(repo, ".solo/config.toml") == GUARDS
+
+
+def test_publish_keeps_the_local_git_timeout(configured, fake_gh):
+    edit_config(configured, "[security]\n", "[loop]\ngit_timeout = 600\n\n[security]\n")
+    assert solo.main(["publish"]) == 0
+    assert sc.current_git_timeout() == 600
+
+
+def test_publish_refuses_to_remove_the_config_from_origin(configured, fake_gh, capsys):
+    # the file stays on disk (so it still loads), but git sees only its removal
+    git(configured.work, "rm", "-q", "--cached", ".solo/config.toml")
+    exclude = configured.work / ".git/info/exclude"
+    exclude.write_text(".solo/config.toml\n", encoding="utf-8")
+    assert_config_refused(configured, fake_gh, capsys, "removed")

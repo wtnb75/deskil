@@ -1177,7 +1177,10 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
             "On success it prints `merged: <url>`; if the merge fails it prints an error "
             "with the PR URL instead. It carries the backlog directory, "
             "`.solo/config.toml` and `docs/attack-surface.md`; add other files with `--include`, "
-            "except those under `[security] protected_paths` of the default branch."
+            "except those under `[security] protected_paths` of the default branch. "
+            "A change of `[security]`, of the sensitive paths of a module, of "
+            "`project.backlog_dir` or of `loop.merge` is refused: it needs a pull request "
+            "made by hand."
         ),
     )
     p.add_argument(

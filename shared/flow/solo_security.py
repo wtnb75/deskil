@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 
 import solo_branch
 import solo_publish
-from solo_config import Config, SoloError
+from solo_config import Config, SoloError, module_globs
 
 Rule = tuple[str, "re.Pattern[str]"]
 
@@ -376,11 +376,8 @@ def sensitive_globs(cfg: Config, modules: list[str] | None = None) -> list[str]:
     globs = list(cfg.sensitive_paths)
     for name in dict.fromkeys(names):
         mod = cfg.modules.get(name)
-        if mod is None:
-            continue
-        for g in mod.sensitive_paths:
-            g = g.strip().removeprefix("./")
-            globs.append(g if mod.path == "." else f"{mod.path}/{g}")
+        if mod is not None:
+            globs.extend(module_globs(mod))
     return globs
 
 

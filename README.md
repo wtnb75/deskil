@@ -84,6 +84,10 @@ file per item under `docs/backlog/`. Then:
 
 There are also `full-review`, `design-review` and `wiki`. The skills that only edit the backlog leave their
 changes uncommitted; `deskil solo publish` carries them to the default branch.
+`publish` (with or without `--include`) refuses when the local `.solo/config.toml` differs from the one on the
+default branch of origin in `[security]`, the paths that a module's `sensitive_paths` cover, `project.backlog_dir`
+or `loop.merge`: make such a change in a pull request by hand. Except for `backlog_dir`, this applies only when the
+config is one of the files to publish.
 
 With `parallel` in `[loop]`, items marked `parallel = true` in separate modules are implemented at the same time.
 With `default_parallel = true` in `[project]`, `deskil solo new` writes that mark on new items, and `refine`
