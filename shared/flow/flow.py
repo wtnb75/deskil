@@ -155,6 +155,8 @@ TOP_KEYS = {"schema", "engine", "start", "notes", "args", "states"}
 ARG_KEYS = {"required", "default"}
 # A reference to a start argument in a prompt, a note or a choice criterion.
 ARG_REF_RE = re.compile(r"\{\{arg\.([^{}\s]*)\}\}")
+# A reference to the id of the flow run, in the same texts.
+RUN_ID_REF = "{{run.id}}"
 NOTES_KEYS = {"always", "common"}
 STATE_KEYS = {
     "prompt",
@@ -1562,16 +1564,16 @@ def render_step(
 
     `command` is the outcome of the state's `run` (see execute_state), if there is one.
     `args` are the run's start arguments: {{arg.NAME}} in texts is replaced by them
-    (without `args`, texts are shown as written).
+    (without `args`, they are shown as written). {{run.id}} is always replaced by `run_id`.
     `seen_notes` is used by dry runs: a note already in it is shown as "(same as above)"
     instead of in full, and the notes shown here are added to it.
     """
     st = defn.states[state_id]
 
     def text(value: Text) -> str:
-        return substitute_args(
-            read_text_value(value, defn.base_dir, defn.sources), args
-        )
+        # the run id first: an argument value that contains {{run.id}} stays as given
+        written = read_text_value(value, defn.base_dir, defn.sources)
+        return substitute_args(written.replace(RUN_ID_REF, run_id), args)
 
     sections = [f"[{st.id}] (run: {run_id})\n{text(st.prompt)}"]
 
@@ -3091,6 +3093,9 @@ EXPORT_WORDS = {
         "run": "Run `{cmd}` first.",
         "delegate": "Hand this step to the subagent `{name}`.",
         "gate": "Ask the user to confirm before going on; do not go on if rejected.",
+        "run_id": "Before you start, choose a new id for this run (never used before; "
+        "letters, digits, `-` and `_`, such as the date and time plus a few random "
+        "characters) and write it wherever `{ref}` appears.",
     },
     "ja": {
         "start": "`{id}` から始める。",
@@ -3102,6 +3107,8 @@ EXPORT_WORDS = {
         "run": "まず `{cmd}` を実行する。",
         "delegate": "この手順はサブエージェント `{name}` に任せる。",
         "gate": "進む前にユーザーに確認し、却下されたら進めない。",
+        "run_id": "始める前に、この実行の新しい id を 1 つ決め（これまでに使っていないもの。"
+        "英数字と `-`、`_`。日時に数文字の乱数を足すなど）、`{ref}` の箇所にはその id を書く。",
     },
 }
 EXPORT_LANGS = ("auto", *EXPORT_WORDS)
@@ -3141,7 +3148,15 @@ def export_skill(defn_path: Path, lang: str = "auto") -> tuple[str, list[str]]:
         dropped.append(
             "include: the parts were merged into one text (ids may be prefixed)"
         )
+    texts = [*defn.always, *defn.common.values()]
+    for st in defn.states.values():
+        texts += [st.prompt, *st.always, *(c.when for c in st.choices)]
     out = [w["start"].format(id=defn.start)]
+    if any(RUN_ID_REF in text(t) for t in texts):
+        dropped.append(
+            f"{RUN_ID_REF}: left as written, the reader of the skill has to choose the id"
+        )
+        out += ["", w["run_id"].format(ref=RUN_ID_REF)]
     always_texts = [text(n) for n in defn.always]
     if always_texts:
         out += ["", w["always"], *(f"- {t}" for t in always_texts)]
