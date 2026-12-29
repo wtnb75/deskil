@@ -360,10 +360,29 @@ def cmd_board(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_counts(
+    head: str, table: dict[str, dict[str, int]], width: int | None = None
+) -> None:
+    """Print one `stats` table: a count per status and a total in each row."""
+    width = width or max(len(head), *(len(name) for name in table))
+    print(f"{head:<{width}}" + "".join(f"{s:>8}" for s in STATUSES) + f"{'total':>7}")
+    for name, row in table.items():
+        print(
+            f"{name:<{width}}"
+            + "".join(f"{row[s]:>8}" for s in STATUSES)
+            + f"{sum(row.values()):>7}"
+        )
+
+
 def cmd_stats(args: argparse.Namespace) -> int:
     cfg, items = _load()
     module = _module_arg(cfg, args)
     category = _category_arg(cfg, args)
+    if args.by_module and not cfg.modules:
+        raise SoloError("--by-module needs [modules.<name>] in .solo/config.toml")
+    # a module name cannot be "-" (MODULE_NAME_RE), so that key is free for the rest
+    names = [module] if module is not None else [*cfg.modules, "-"]
+    by_module = {m: dict.fromkeys(STATUSES, 0) for m in names}
     rows = (*PRIORITIES, "-")
     counts = {p: dict.fromkeys(STATUSES, 0) for p in rows}
     by_category = {
@@ -381,18 +400,13 @@ def cmd_stats(args: argparse.Namespace) -> int:
             # an undeclared value is a `lint` error; it is counted as uncategorized here
             key = it.category if it.category in cfg.categories else UNCATEGORIZED
             by_category[key][it.status] += 1
+            # an item counts in each of its modules, so the rows can exceed the total
+            declared = set(it.modules) & cfg.modules.keys()
+            for name in declared or {"-"}:
+                if name in by_module:
+                    by_module[name][it.status] += 1
     width = len("priority")
-    print(
-        f"{'priority':<{width}}"
-        + "".join(f"{s:>8}" for s in STATUSES)
-        + f"{'total':>7}"
-    )
-    for p, row in counts.items():
-        print(
-            f"{p:<{width}}"
-            + "".join(f"{row[s]:>8}" for s in STATUSES)
-            + f"{sum(row.values()):>7}"
-        )
+    _print_counts("priority", counts, width)
     totals = [sum(r[s] for r in counts.values()) for s in STATUSES]
     print(
         f"{'total':<{width}}" + "".join(f"{n:>8}" for n in totals) + f"{sum(totals):>7}"
@@ -400,19 +414,11 @@ def cmd_stats(args: argparse.Namespace) -> int:
     # The per-category table is for backlogs that use categories: without any it would be
     # one "uncategorized" row that repeats the total.
     if category is not None or any(i.category for i in items):
-        width = max(len("category"), *(len(c) for c in by_category))
         print()
-        print(
-            f"{'category':<{width}}"
-            + "".join(f"{s:>8}" for s in STATUSES)
-            + f"{'total':>7}"
-        )
-        for c, row in by_category.items():
-            print(
-                f"{c:<{width}}"
-                + "".join(f"{row[s]:>8}" for s in STATUSES)
-                + f"{sum(row.values()):>7}"
-            )
+        _print_counts("category", by_category)
+    if args.by_module:
+        print()
+        _print_counts("module", by_module)
     _print_pending_note(items, args)
     return 0
 
@@ -1472,6 +1478,12 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--archived",
         action="store_true",
         help="also count the items in archive/ (by default they are left out)",
+    )
+    p.add_argument(
+        "--by-module",
+        action="store_true",
+        help="add a table of counts per module and status (an item with several "
+        "modules is counted in each of them)",
     )
     p.add_argument(
         "--quiet", action="store_true", help="omit the unchecked (manual) note"
