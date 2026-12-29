@@ -205,6 +205,128 @@ def test_stats_counts_only_the_module(tmp_path, monkeypatch, capsys):
     assert total[-1].split() == ["total", "1", "1", "0", "0", "2"]
 
 
+# declared out of alphabetical order, with a module (ops) that has no item
+BY_MODULE_CONFIG = """
+[modules.web]
+path = "web"
+[modules.ops]
+path = "ops"
+[modules.api]
+path = "services/api"
+"""
+
+
+def module_table(out: str) -> list[list[str]]:
+    """The rows of the module table of `stats`, header first."""
+    lines = out.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("module "))
+    rows = []
+    for ln in lines[start:]:
+        if not ln or ln.startswith("unchecked"):
+            break
+        rows.append(ln.split())
+    return rows
+
+
+def stats_out(capsys, *args) -> str:
+    assert solo.main(["stats", *args]) == 0
+    return capsys.readouterr().out
+
+
+HEADER = ["module", "ready", "todo", "done", "dropped", "total"]
+
+
+def test_stats_by_module_lists_every_module_in_definition_order(
+    tmp_path, monkeypatch, capsys
+):
+    project(tmp_path, monkeypatch, config=BY_MODULE_CONFIG, files=FILES)
+    assert module_table(stats_out(capsys, "--by-module")) == [
+        HEADER,
+        ["web", "1", "1", "0", "0", "2"],
+        ["ops", "0", "0", "0", "0", "0"],
+        ["api", "1", "1", "0", "0", "2"],
+        ["-", "0", "1", "0", "0", "1"],
+    ]
+
+
+def test_stats_by_module_counts_an_item_in_each_of_its_modules(
+    tmp_path, monkeypatch, capsys
+):
+    files = {
+        "B-001": item("todo", modules=["web", "api"]),
+        "B-002": item("todo"),
+        "B-003": item("ready", modules=["ghost"]),
+        "B-004": item("ready", modules=["api", "ghost", "api"]),
+    }
+    project(tmp_path, monkeypatch, config=BY_MODULE_CONFIG, files=files)
+    out = stats_out(capsys, "--by-module")
+    assert module_table(out)[1:] == [
+        ["web", "0", "1", "0", "0", "1"],
+        ["ops", "0", "0", "0", "0", "0"],
+        ["api", "1", "1", "0", "0", "2"],
+        ["-", "1", "1", "0", "0", "2"],
+    ]
+    totals = next(ln for ln in out.splitlines() if ln.startswith("total"))
+    assert totals.split() == ["total", "2", "2", "0", "0", "4"]
+
+
+def test_stats_without_by_module_is_unchanged(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch, files=FILES)
+    plain = stats_out(capsys)
+    assert plain.splitlines() == [
+        "priority   ready    todo    done dropped  total",
+        "P1             1       0       0       0      1",
+        "P2             1       1       0       0      2",
+        "P3             0       1       0       0      1",
+        "-              0       0       0       0      0",
+        "total          2       2       0       0      4",
+    ]
+    # the option only appends the table
+    assert stats_out(capsys, "--by-module").startswith(plain + "\nmodule ")
+
+
+def test_stats_by_module_comes_before_the_manual_note(tmp_path, monkeypatch, capsys):
+    text = item("done", modules=["api"]).replace("- [ ] ok", "- [ ] (manual) look")
+    project(tmp_path, monkeypatch, files={"B-001": text})
+    lines = stats_out(capsys, "--by-module").splitlines()
+    assert lines[-1].startswith("unchecked (manual) criteria: 1")
+    assert lines[-2].split()[0] == "-"
+
+
+def test_stats_by_module_applies_the_filters(tmp_path, monkeypatch, capsys):
+    files = dict(FILES)
+    files["B-003"] = files["B-003"].replace("created", 'category = "security"\ncreated')
+    project(tmp_path, monkeypatch, config=BY_MODULE_CONFIG, files=files)
+    archive = tmp_path / "docs" / "backlog" / "archive"
+    archive.mkdir()
+    (archive / "B-005.md").write_text(item("done", modules=["api"]), encoding="utf-8")
+
+    out = stats_out(capsys, "--by-module", "--category", "security", "--quiet")
+    assert module_table(out)[1:] == [
+        ["web", "0", "1", "0", "0", "1"],
+        ["ops", "0", "0", "0", "0", "0"],
+        ["api", "0", "1", "0", "0", "1"],
+        ["-", "0", "0", "0", "0", "0"],
+    ]
+    out = stats_out(capsys, "--by-module", "--archived")
+    assert module_table(out)[3] == ["api", "1", "1", "1", "0", "3"]
+    out = stats_out(capsys, "--by-module", "--module", "api")
+    assert module_table(out) == [HEADER, ["api", "1", "1", "0", "0", "2"]]
+
+
+def test_stats_by_module_without_modules_is_an_error(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch, config="", files={"B-001": item()})
+    assert solo.main(["stats", "--by-module"]) != 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--by-module needs [modules.<name>]" in captured.err
+
+
+def test_stats_help_describes_by_module(capsys):
+    assert solo.main(["stats", "--help"]) == 0
+    assert "--by-module" in capsys.readouterr().out
+
+
 def test_browse_without_fzf_lists_the_module(tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch, files=FILES)
     monkeypatch.setenv("PATH", "/nonexistent")
