@@ -43,7 +43,7 @@
 
 ## run id
 
-`{{run.id}}` in a prompt, a note or a choice's `when` becomes the id of the flow run. Use it to pass the id to another command, so that the LLM does not have to remember it. It is not expanded in the `run` argument list. `dry-run` shows `dry-run`, and `export` leaves it as written (and says so).
+`{{run.id}}` in a prompt, a note or a choice's `when` becomes the id of the flow run. Use it to pass the id to another command, so that the LLM does not have to remember it. It is not expanded in the `run` argument list. `dry-run` shows `dry-run`, and `export` leaves it as written, tells the reader of the skill to choose a new id for each run, and lists it as dropped information.
 
 ## rename
 

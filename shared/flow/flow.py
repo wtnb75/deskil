@@ -3093,6 +3093,9 @@ EXPORT_WORDS = {
         "run": "Run `{cmd}` first.",
         "delegate": "Hand this step to the subagent `{name}`.",
         "gate": "Ask the user to confirm before going on; do not go on if rejected.",
+        "run_id": "Before you start, choose a new id for this run (never used before; "
+        "letters, digits, `-` and `_`, such as the date and time plus a few random "
+        "characters) and write it wherever `{ref}` appears.",
     },
     "ja": {
         "start": "`{id}` から始める。",
@@ -3104,6 +3107,8 @@ EXPORT_WORDS = {
         "run": "まず `{cmd}` を実行する。",
         "delegate": "この手順はサブエージェント `{name}` に任せる。",
         "gate": "進む前にユーザーに確認し、却下されたら進めない。",
+        "run_id": "始める前に、この実行の新しい id を 1 つ決め（これまでに使っていないもの。"
+        "英数字と `-`、`_`。日時に数文字の乱数を足すなど）、`{ref}` の箇所にはその id を書く。",
     },
 }
 EXPORT_LANGS = ("auto", *EXPORT_WORDS)
@@ -3146,9 +3151,12 @@ def export_skill(defn_path: Path, lang: str = "auto") -> tuple[str, list[str]]:
     texts = [*defn.always, *defn.common.values()]
     for st in defn.states.values():
         texts += [st.prompt, *st.always, *(c.when for c in st.choices)]
-    if any(RUN_ID_REF in text(t) for t in texts):
-        dropped.append(f"{RUN_ID_REF}: left as written, there is no flow run to name")
     out = [w["start"].format(id=defn.start)]
+    if any(RUN_ID_REF in text(t) for t in texts):
+        dropped.append(
+            f"{RUN_ID_REF}: left as written, the reader of the skill has to choose the id"
+        )
+        out += ["", w["run_id"].format(ref=RUN_ID_REF)]
     always_texts = [text(n) for n in defn.always]
     if always_texts:
         out += ["", w["always"], *(f"- {t}" for t in always_texts)]

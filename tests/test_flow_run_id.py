@@ -81,9 +81,17 @@ def test_lint_and_dry_run_accept_the_run_id(flow, write_def, tmp_path, capsys):
     assert "prompt dry-run" in capsys.readouterr().out
 
 
-def test_export_says_that_the_run_id_is_not_filled_in(flow, write_def, tmp_path):
-    _body, dropped = flow.export_skill(write_def(tmp_path, DEF), "en")
+@pytest.mark.parametrize("lang", ["en", "ja"])
+def test_export_says_that_the_run_id_is_not_filled_in(flow, write_def, tmp_path, lang):
+    body, dropped = flow.export_skill(write_def(tmp_path, DEF), lang)
     assert any("{{run.id}}" in line for line in dropped)
+    told = flow.EXPORT_WORDS[lang]["run_id"].format(ref="{{run.id}}")
+    assert "`{{run.id}}`" in told
+    assert body.index(told) < body.index("## a")
+
+    plain = write_def(tmp_path, DEF.replace("{{run.id}}", "x"))
+    body, dropped = flow.export_skill(plain, lang)
+    assert "{{run.id}}" not in body and dropped == []
 
 
 def test_the_loop_flow_passes_the_flow_run_id(flow, tmp_path):
@@ -148,10 +156,15 @@ def test_the_subcommands_use_the_record_of_the_flow_run(repo, tmp_path, capsys):
     cfg = sc.load_config(repo.work)
     mine, other = two_runs(cfg)
     untouched = sl.load_run(cfg, other)
+    # a mode that differs from the newer record shows which record `mode` reads
+    record = sl.load_run(cfg, mine)
+    record.merge_mode = "handoff"
+    sl.save_run(cfg, record)
+    assert untouched.merge_mode == "merge"
     by_flow = ["--run", FLOW_RUN]
 
     assert out_of(capsys, ["loop", "next", *by_flow]).startswith(("next ", "stop "))
-    assert out_of(capsys, ["loop", "mode", *by_flow]) == "merge\n"
+    assert out_of(capsys, ["loop", "mode", *by_flow]) == "handoff\n"
     note = repo.work / ".solo/cache/note.txt"
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("seen", encoding="utf-8")
