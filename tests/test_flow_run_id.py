@@ -234,6 +234,7 @@ def test_review_signals_uses_the_record_of_the_flow_run(repo, capsys):
         ["loop", "fail", "B-001", "--reason", "x"],
         ["loop", "worktree", "add", "B-001"],
         ["loop", "worktree", "remove", "B-001"],
+        ["loop", "review-state", "B-001"],
         ["review-signals"],
     ],
 )
@@ -265,6 +266,7 @@ def test_merge_uses_the_record_of_the_flow_run(
     repo, cfg = setup(tmp_path, fake_gh)
     monkeypatch.chdir(repo.work)
     mine, other = two_runs(cfg)
+    sl.record_review(cfg, "B-012", "reviewed", mine)
     argv = ["merge", "B-012", "--run", FLOW_RUN]
     out = out_of(capsys, argv + (["--check-only"] if check_only else []))
     assert PR_URL in out

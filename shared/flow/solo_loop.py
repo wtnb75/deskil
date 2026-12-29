@@ -37,6 +37,9 @@ from solo_config import (
 from solo_gh import GhError, open_impl_prs  # noqa: F401  (open_impl_prs is re-exported)
 from usage import opencode_db_path
 
+# `skip`: `review-signals` said that no independent review is needed; `reviewed`: it was done
+REVIEW_STATES = ("skip", "reviewed")
+
 
 @dataclass
 class LoopRun:
@@ -73,6 +76,9 @@ class LoopRun:
     flow_run: str | None = (
         None  # `loop start --flow-run`: `--run` takes this id of the flow run too
     )
+    reviews: dict[str, str] = field(
+        default_factory=dict
+    )  # item -> one of REVIEW_STATES: `merge --run` merges no item without one
 
 
 def _main_worktree(cfg: Config) -> Path:
@@ -1172,6 +1178,19 @@ def add_note(
         raise SoloError("the note is empty")
     with updating(cfg, run_id) as run:
         run.notes.append({"id": item_id, "kind": kind, "text": cleaned})
+
+
+# --- review record ---
+
+
+def record_review(cfg: Config, item_id: str, state: str, run_id: str) -> None:
+    with updating(cfg, run_id) as run:
+        run.reviews[item_id] = state
+
+
+def clear_review(cfg: Config, item_id: str, run_id: str) -> None:
+    with updating(cfg, run_id) as run:
+        run.reviews.pop(item_id, None)
 
 
 def _notes_lines(run: LoopRun) -> list[str]:

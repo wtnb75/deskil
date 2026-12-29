@@ -347,6 +347,7 @@ def test_a_lock_that_cannot_be_taken_at_all_fails_at_once(tmp_path, monkeypatch)
 def test_a_recorded_refusal_carries_no_local_path(tmp_path, monkeypatch):
     cfg = sc.load_config(make_repo(tmp_path).work)
     run = sl.start_run(cfg, NOW)
+    sl.record_review(cfg, "B-001", "reviewed", run.id)
 
     def refuse(*args):
         raise solo_merge.MergeRefused(f"cannot write {cfg.root}/x")

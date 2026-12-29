@@ -283,7 +283,7 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 1. `deskil solo loop next` で、停止か次の項目の組かを受け取る。
 2. 組の項目ごとに `impl` を、**サブエージェントに任せて**別の run として実行する（会話の文脈がたまらないようにするため。**私の判断**）。エージェントは `plugins/solo/agents/` に定義する。親がまとめて起動して全員を待つ。worker は loop の `next` も記録も扱わない（flow の `delegate` を使うのは wiki の更新だけ）。
-3. PR ができたら、独立レビューと指摘の修正（`fix-worker`）を組の中で並列に行い、`deskil solo merge <ID>` は優先順に 1 件ずつ実行する。独立レビュー役を起動できないか、使える返答がないときは、その項目だけ 1 回やり直す。それでもできなければ「指摘なし」とせず、実行の設定が `merge` でも `deskil solo merge <ID> --check-only` で PR を開いたまま人に渡し、理由を `loop note`（`limit`）で記録して最終報告に出す（B-248）。`merge` のステップは記憶に頼らず、`loop report` の記録からレビューできなかった項目を判定する（読めなければ全項目を `--check-only`）。記録できなかった項目は失敗にする。失敗には数えず、同じ組のほかの項目は変えない。対話の `impl` は変えない（B-202）。
+3. PR ができたら、独立レビューと指摘の修正（`fix-worker`）を組の中で並列に行い、`deskil solo merge <ID>` は優先順に 1 件ずつ実行する。独立レビュー役を起動できないか、使える返答がないときは、その項目だけ 1 回やり直す。それでもできなければ「指摘なし」とせず、実行の設定が `merge` でも `deskil solo merge <ID> --check-only` で PR を開いたまま人に渡し、理由を `loop note`（`limit`）で記録して最終報告に出す（B-248）。`merge` のステップは記憶に頼らず、実行の記録で判定する。`loop review-state <ID>` が `skip` か `reviewed` 以外を出力するか失敗した項目は `--check-only` にする（B-251）。`loop note` を記録できなかった項目は失敗にする。失敗には数えず、同じ組のほかの項目は変えない。対話の `impl` は変えない（B-202）。
 4. 失敗は記録して次へ。1 件の失敗で、同じ組の残りは止めない。
 
 **並列実行**（B-208）:
@@ -310,7 +310,8 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 **マージ条件**（`merge` が CLI の中で検査する）:
 
-- `--run` を指定した `merge` は、実行の記録が読めなければ拒否する（`--check-only` も同じ）。実マージは、記録の `merge_mode` が `merge` でないか、origin のデフォルトブランチの設定が `loop.merge = "never"` なら拒否する。`--run` のない手動の `merge` は、この制限を受けない（B-180）。`loop` の flow は、`loop mode` が失敗したら merge せず失敗の分岐に進む。
+- `--run` を指定した `merge` は、実行の記録が読めなければ拒否する（`--check-only` も同じ）。実マージは、記録の `merge_mode` が `merge` でないか、origin のデフォルトブランチの設定が `loop.merge = "never"` なら拒否する。`--run` のない手動の `merge` は、この制限を受けない（B-180）。
+- `--run` を指定した実マージは、記録の `reviews` にその項目の `skip` か `reviewed` がなければ拒否する（B-251）。付け忘れは拒否する側に倒れる。`review-signals --run` は、checkout 中の項目ブランチから項目 ID を取り、判定が `skip` なら出力の前に記録する（記録できなければエラー）。`run` ならその項目の記録を消す。独立レビューが終わった項目は、loop が `loop review-state <ID> --reviewed --run <id>` で記録する。`--check-only` と `--run` のない `merge` は変えない。記録は commit の SHA に結び付けない。`loop` の flow は、`loop mode` が失敗したら merge せず失敗の分岐に進む。
 - `(manual)` 以外の受け入れ条件に、すべて印がある。
 - `deskil solo run` の build / test / lint が、PR のブランチで成功する。
 - CI があれば成功する（完了を待つ）。
