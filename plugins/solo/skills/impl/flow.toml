@@ -383,8 +383,8 @@ Then run the `next` command shown below: it ends the flow."""
 goto = "done"
 
 [states.done]
-prompt = """In `loop` mode your final reply repeats the `Attack surface note:` line of the report step, so that the caller can check it.
-The last line of your reply is exactly `PR: <url>` (the pull request's URL) and nothing follows it."""
+prompt = """In `loop` mode your final reply repeats the `Attack surface note:` line of the report step (so that the caller can check it),
+and its last line is exactly `PR: <url>` (the pull request's URL) with nothing after it."""
 end = true
 
 [states.report_none]
