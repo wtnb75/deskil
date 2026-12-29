@@ -283,9 +283,12 @@ goto = "independent_review"
 
 [states.security_review]
 notes = ["external_review"]
-prompt = """Review the part you changed for security (if a `security-review` skill is available, use it): command and shell execution,
+prompt = """Before you judge anything, read `docs/attack-surface.md` (the project's note on its attack surface, in the item directory),
+even if you think you already know it, and use it to judge. Write the headings of the sections you used in your reply.
+If the project has no attack surface note, say so in your reply and go on.
+Then review the part you changed for security (if a `security-review` skill is available, use it): command and shell execution,
 file and path handling (`..`, symlinks, permissions), parsing of external input (`eval`, `pickle`, `yaml.load`), network, authentication,
-tokens, environment variables and dependencies. If the project has a note on its attack surface, read it and use it to judge.
+tokens, environment variables and dependencies.
 Start from the signals that `security_check` printed.
 The item branch has no upstream before the push: if the skill needs a baseline, give it the merge base of `HEAD` and
 `origin/<default branch>` as an explicit baseline.
@@ -374,11 +377,14 @@ goto = "report"
 prompt = """Report the PR URL, what was implemented, the evidence for the marked conditions, and the `(manual)` conditions
 that are still open. Say clearly that the pull request is not merged, and that you stay on the work branch so that follow-up
 fixes can be committed to it.
+Also write one line about the attack surface note of the security review: `Attack surface note: <section headings you used>`,
+`Attack surface note: none` (the project has no note) or `Attack surface note: review skipped` (the `security_review` step never ran).
 Then run the `next` command shown below: it ends the flow."""
 goto = "done"
 
 [states.done]
-prompt = """In `loop` mode the last line of your reply is exactly `PR: <url>` (the pull request's URL) and nothing follows it."""
+prompt = """In `loop` mode your final reply repeats the `Attack surface note:` line of the report step, so that the caller can check it.
+The last line of your reply is exactly `PR: <url>` (the pull request's URL) and nothing follows it."""
 end = true
 
 [states.report_none]
