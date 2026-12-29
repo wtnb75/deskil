@@ -37,6 +37,7 @@ def test_a_merge_without_a_review_record_is_refused(tmp_path, fake_gh, clock):
     assert merge_calls(fake_gh) == []
     after = sl.load_run(cfg, run.id)
     assert "review" in after.refusals["B-012"]
+    assert "`solo` plugin may be older" in after.refusals["B-012"]
     assert after.merged == [] and after.processed == 0
 
 

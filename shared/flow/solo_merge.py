@@ -611,7 +611,9 @@ def merge(
             ):
                 raise MergeRefused(
                     f"this loop run has no review record for {item_id} (no `skip` of "
-                    "`review-signals` and no recorded review); a person has to merge it"
+                    "`review-signals` and no recorded review); a person has to merge it. "
+                    "If the review was done, the `solo` plugin may be older than deskil: "
+                    "update it"
                 )
         return _merge(cfg, item_id, run_id, sleep, now, overrides, check_only)
     except MergeRefused as exc:

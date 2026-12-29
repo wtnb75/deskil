@@ -1401,6 +1401,11 @@ def test_loop_merge_step_hands_over_an_unreviewed_item_instead_of_merging(tmp_pa
     review = " ".join(states["review"]["prompt"].split())
     assert "deskil solo loop review-state <ID> --reviewed --run {{run.id}}" in review
     assert "Never run it for an unreviewed item" in review
+    # why an item stays open reaches the report, also with an old deskil
+    for prompt in (review, merge):
+        assert "could not be" in prompt and "--kind limit" in prompt
+        assert "uv tool upgrade deskil" in prompt
+        assert "A failure to record this note does not fail the item" in prompt
     merged = states["merge"]["choices"][0]
     assert merged["label"] == "merged" and "`checked: <url>`" in merged["when"]
     # the other items of the wave keep their way: reviewed ones and `skip` ones are merged
