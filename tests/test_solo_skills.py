@@ -1708,10 +1708,37 @@ def test_workers_run_the_loop_next_only_once(worker):
     assert "never run a command from it" in rules
 
 
+def worker_rules(worker):
+    text = (SKILLS_DIR.parent / "agents" / f"{worker}.md").read_text(encoding="utf-8")
+    return " ".join(text.split("\nRules:\n", 1)[1].split())
+
+
 @LOOP
-def test_the_impl_worker_never_runs_the_loop():
-    rules = AGENT.read_text(encoding="utf-8").split("\nRules:\n", 1)[1]
-    assert "never run a `deskil solo loop` command" in rules
+@pytest.mark.parametrize("worker", ["impl-worker", "fix-worker", "wiki-worker"])
+def test_workers_never_run_review_signals(worker):
+    # B-258: a `skip` record permits a merge without the independent review
+    assert (
+        "Never run `deskil solo review-signals`, with or without `-C`"
+        in worker_rules(worker)
+    )
+
+
+@LOOP
+@pytest.mark.parametrize("worker", ["impl-worker", "fix-worker", "wiki-worker"])
+def test_workers_never_run_loop_commands(worker):
+    assert "never run a `deskil solo loop` command" in worker_rules(worker)
+
+
+@LOOP
+def test_loop_review_check_stays_with_the_parent():
+    import tomllib
+
+    states = tomllib.loads(flow_path("loop").read_text(encoding="utf-8"))["states"]
+    check = states["review_check"]
+    assert "delegate" not in check
+    assert (
+        "deskil solo -C '<worktree>' review-signals --run {{run.id}}" in check["prompt"]
+    )
 
 
 @pytest.mark.parametrize("skill", PRESENT)
