@@ -1430,6 +1430,77 @@ def test_report_shows_the_overrides(repo):
     assert "overrides: max_items=3" in sl.report(cfg, run)
 
 
+# --- the merge override of one run ---
+
+NEVER_ALLOWED = '[loop]\nmerge = "never"\nallow_merge_override = true\n'
+
+
+def _no_records(cfg) -> bool:
+    runs = sl.state_dir(cfg) / "loop"
+    return not runs.exists() or not list(runs.glob("*.json"))
+
+
+@pytest.mark.parametrize(
+    "config, word, mode",
+    [
+        (NEVER_ALLOWED, "merge=auto", "merge"),
+        ('[loop]\nmerge = "never"\n', "merge=never", "handoff"),
+        ("", "merge=never", "handoff"),
+        ("", "merge=auto", "merge"),  # nothing is relaxed: no permission needed
+    ],
+)
+def test_start_takes_a_merge_override(repo, monkeypatch, capsys, config, word, mode):
+    cfg = cfg_with(repo.work, config)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW, [word, "max_items=2"])
+    assert run.merge_override == word.partition("=")[2]
+    assert run.overrides == {"max_items": 2}
+    assert sl.load_run(cfg, run.id).merge_override == run.merge_override
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "mode", "--run", run.id]) == 0
+    assert capsys.readouterr().out.strip() == mode
+
+
+@pytest.mark.parametrize(
+    "words, match",
+    [
+        (["merge=always"], "merge must be one of"),
+        (["merge="], "merge must be one of"),
+        (["merge=Auto"], "merge must be one of"),
+        (["merge"], "key=value"),
+        (["merge=never", "merge=auto"], "twice"),
+        (["merge_method=merge"], "cannot be overridden"),
+        (["require_ci=never"], "cannot be overridden"),
+        (["allow_merge_override=1"], "cannot be overridden"),
+    ],
+)
+def test_start_rejects_bad_merge_overrides(repo, words, match):
+    cfg = cfg_with(repo.work, NEVER_ALLOWED)
+    settle(repo.work)
+    with pytest.raises(sc.SoloError, match=match):
+        sl.start_run(cfg, NOW, words)
+    assert _no_records(cfg)
+
+
+def test_cli_start_refuses_merge_auto_without_the_permission(repo, monkeypatch, capsys):
+    cfg = cfg_with(repo.work, '[loop]\nmerge = "never"\n')
+    settle(repo.work)
+    monkeypatch.chdir(repo.work)
+    assert solo.main(["loop", "start", "merge=auto"]) != 0
+    assert "allow_merge_override" in capsys.readouterr().err
+    assert _no_records(cfg)
+
+
+def test_report_shows_the_merge_override(repo):
+    cfg = cfg_with(repo.work, NEVER_ALLOWED)
+    settle(repo.work)
+    run = sl.start_run(cfg, NOW, ["merge=auto"])
+    assert "overrides: merge=auto" in sl.report(cfg, run)
+    later = NOW + datetime.timedelta(seconds=5)
+    run = sl.start_run(cfg, later, ["max_items=3", "merge=never"])
+    assert "overrides: max_items=3, merge=never" in sl.report(cfg, run)
+
+
 # --- notes (things noticed during a run) ---
 
 

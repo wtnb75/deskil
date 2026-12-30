@@ -79,6 +79,8 @@ def test_loop_keys_follow_the_constants(schema):
             assert "minimum" not in prop and "maximum" not in prop, key
     assert props["require_ci"]["enum"] == list(solo_config.REQUIRE_CI_VALUES)
     assert props["merge"]["enum"] == list(solo_config.MERGE_VALUES)
+    assert props["allow_merge_override"]["type"] == "boolean"
+    assert props["allow_merge_override"]["default"] is False
     assert props["max_cost_usd"]["type"] == "number"
     assert props["max_cost_usd"]["exclusiveMinimum"] == 0
 

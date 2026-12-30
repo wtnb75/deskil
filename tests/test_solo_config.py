@@ -155,3 +155,17 @@ def test_backlog_dir_outside_the_project_is_an_error(tmp_path, value):
 def test_backlog_dir_inside_the_project_is_accepted(tmp_path):
     write_config(tmp_path, '[project]\nbacklog_dir = "./work/items"\n')
     assert sc.load_config(tmp_path).backlog_dir == tmp_path / "work/items"
+
+
+def test_allow_merge_override_is_off_by_default_and_a_boolean(tmp_path):
+    write_config(tmp_path, "")
+    assert sc.load_config(tmp_path).loop["allow_merge_override"] is False
+    write_config(tmp_path, "[loop]\nallow_merge_override = true\n")
+    assert sc.config_problems(tmp_path) == []
+    assert sc.load_config(tmp_path).loop["allow_merge_override"] is True
+
+
+@pytest.mark.parametrize("value", ['"true"', "1", "[]"])
+def test_allow_merge_override_of_another_type_is_a_problem(tmp_path, value):
+    write_config(tmp_path, f"[loop]\nallow_merge_override = {value}\n")
+    assert any("loop.allow_merge_override" in p for p in sc.config_problems(tmp_path))

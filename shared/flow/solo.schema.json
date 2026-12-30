@@ -206,6 +206,11 @@
             "never"
           ]
         },
+        "allow_merge_override": {
+          "description": "Let `loop start merge=auto` merge the pull requests of one run although `merge` is \"never\" (read from the default branch of origin).",
+          "type": "boolean",
+          "default": false
+        },
         "update_wiki": {
           "description": "Update the wiki when the loop ends.",
           "type": "boolean",

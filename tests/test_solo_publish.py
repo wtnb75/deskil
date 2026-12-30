@@ -1369,6 +1369,7 @@ SETTING_SAMPLES = {
     "loop.min_remaining_weekly": "0",
     "loop.merge_method": '"rebase"',
     "loop.merge": '"never"',
+    "loop.allow_merge_override": "true",
     "loop.update_wiki": "true",
     "loop.state_dir": '"/tmp/runs"',
     "loop.ci_appear_timeout": "0",

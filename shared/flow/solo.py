@@ -1369,6 +1369,8 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         metavar="key=value",
         help=(
             f"numeric [loop] values for this run only ({', '.join(LOOP_INT_RANGES)}), "
+            "merge=auto or merge=never (auto needs loop.allow_merge_override when the "
+            'config says "never"), '
             "and max_minutes=N or until=HH:MM (local time) to start no item after that"
         ),
     )
