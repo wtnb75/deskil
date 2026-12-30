@@ -674,9 +674,15 @@ def _merge(
             and cfg.loop.get("merge") == "never"
             and not allowed
         ):
+            why = (
+                " (this run's merge=auto is not permitted: the config there does not set "
+                "loop.allow_merge_override = true)"
+                if merge_override == "auto"
+                else ""
+            )
             raise MergeRefused(
                 'the config of the default branch sets loop.merge = "never", which '
-                "hands pull requests over; a person has to merge it"
+                f"hands pull requests over{why}; a person has to merge it"
             )
         # The URL and CI belong to the pull request, the local checks to origin's branch.
         if pr.get("headRefOid") != sha:

@@ -1577,8 +1577,12 @@ def test_a_record_cannot_grant_itself_a_merge(tmp_path, fake_gh, clock, tamper):
     # The working tree grants it: only origin counts.
     (repo.work / ".solo/config.toml").write_text(ALLOWED, encoding="utf-8")
     cfg = sc.load_config(repo.work)
-    with pytest.raises(sm.MergeRefused, match="loop.merge"):
+    with pytest.raises(sm.MergeRefused, match="loop.merge") as refused:
         run_merge(cfg, clock, run.id)
+    # only a run that asked for merge=auto is told why it was not permitted
+    assert ("merge=auto is not permitted" in str(refused.value)) == (
+        "merge_override" in tamper
+    )
     assert merge_calls(fake_gh) == []
     assert no_leftover_worktrees(repo)
 

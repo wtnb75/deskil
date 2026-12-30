@@ -71,9 +71,7 @@ class LoopRun:
     notes: list[dict] = field(
         default_factory=list
     )  # {"id", "kind", "text"}: things noticed during the run (see NOTE_KINDS)
-    merge_mode: str = (
-        "merge"  # "merge" or "handoff": fixed by `loop start` from `[loop] merge`
-    )
+    merge_mode: str = "merge"  # "merge" or "handoff": fixed by `loop start` from `merge=` or `[loop] merge`
     deadline: str | None = (
         None  # no item is started from this time on (ISO, with its UTC offset)
     )
