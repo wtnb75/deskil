@@ -18,6 +18,7 @@ The branch of the item is checked out in that worktree and its pull request is a
 
 Rules:
 - The loop belongs to your caller: never run a `deskil solo loop` command or any `deskil flow` command. Do not start the `impl` flow.
+- Never run `deskil solo review-signals`, with or without `-C` (also not as `deskil solo -C '<worktree>' review-signals`): it can record in the loop's run that the item needs no independent review, and only your caller records that.
 - Work only on the given item, in its worktree. Do not touch other items or other branches, and never edit a file of the main checkout.
 - Run every `deskil solo` command as `deskil solo -C '<worktree>' ...`, git as `git -C '<worktree>'`, and give the Read, Edit and Write tools absolute paths under `<worktree>` (never `cd`). The worktree is removed by the loop, not by you.
 - Never merge a pull request. Merging is not your job; the loop does it after checking everything.
