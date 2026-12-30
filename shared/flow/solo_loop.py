@@ -27,6 +27,7 @@ import solo_publish
 from atomic import file_lock, write_atomic
 from solo_config import (
     CONFIG_PATH,
+    MERGE_VALUES,
     Config,
     SoloError,
     has_secret,
@@ -59,7 +60,10 @@ class LoopRun:
     )  # item -> why `merge` refused it
     overrides: dict[str, int] = field(
         default_factory=dict
-    )  # `[loop]` values given to `loop start`, valid for this run only
+    )  # numeric `[loop]` values given to `loop start`, valid for this run only
+    merge_override: str | None = (
+        None  # `loop start merge=auto|never`; "auto" also needs origin's permission
+    )
     start_cost_usd: float | None = (
         None  # the session's estimated cost when the run started
     )
@@ -67,9 +71,7 @@ class LoopRun:
     notes: list[dict] = field(
         default_factory=list
     )  # {"id", "kind", "text"}: things noticed during the run (see NOTE_KINDS)
-    merge_mode: str = (
-        "merge"  # "merge" or "handoff": fixed by `loop start` from `[loop] merge`
-    )
+    merge_mode: str = "merge"  # "merge" or "handoff": fixed by `loop start` from `merge=` or `[loop] merge`
     deadline: str | None = (
         None  # no item is started from this time on (ISO, with its UTC offset)
     )
@@ -202,6 +204,25 @@ def _split_deadline_words(words: list[str]) -> tuple[list[str], dict[str, str]]:
     return rest, found
 
 
+def _split_merge_words(words: list[str]) -> tuple[list[str], str | None]:
+    """Take `merge=` out of the words of `loop start`: its value is not a number."""
+    rest: list[str] = []
+    found: str | None = None
+    for word in words:
+        key, sep, text = word.partition("=")
+        if not sep or key.strip() != "merge":
+            rest.append(word)
+            continue
+        if found is not None:
+            raise SoloError("loop.merge is given twice")
+        found = text.strip()
+        if found not in MERGE_VALUES:
+            raise SoloError(
+                f"loop.merge must be one of {', '.join(MERGE_VALUES)} (got {found!r})"
+            )
+    return rest, found
+
+
 def _deadline(
     given: dict[str, str], now: datetime.datetime
 ) -> datetime.datetime | None:
@@ -249,12 +270,15 @@ def start_run(
     Other uncommitted changes are allowed: the items are implemented in their own worktrees.
 
     `overrides` are `key=value` words that replace numeric `[loop]` values for this run only;
-    `max_minutes=N` and `until=HH:MM` among them set the deadline of the run instead.
+    `max_minutes=N` and `until=HH:MM` among them set the deadline of the run instead, and
+    `merge=auto` / `merge=never` replaces `[loop] merge` for this run. `merge=auto` on a config
+    that says "never" needs `[loop] allow_merge_override = true`.
     `flow_run` is the id of the flow run that drives the loop: `--run` accepts it for this record.
     """
     if flow_run is not None:
         check_run_id(flow_run)
     words, limits = _split_deadline_words(overrides or [])
+    words, merge_override = _split_merge_words(words)
     given = parse_loop_overrides(words)
     deadline = _deadline(limits, now)
     if category is not None and category not in cfg.categories:
@@ -288,6 +312,18 @@ def start_run(
             "then start again"
         )
     _check_config_matches_origin(cfg)
+    # The config is now known to be the one of origin's default branch.
+    merge = merge_override or cfg.loop.get("merge")
+    if (
+        merge == "auto"
+        and cfg.loop.get("merge") == "never"
+        and cfg.loop.get("allow_merge_override") is not True
+    ):
+        raise SoloError(
+            'merge=auto is not allowed: the config says loop.merge = "never" and does not '
+            "set loop.allow_merge_override = true (a person sets it on the default branch "
+            "through a pull request)"
+        )
     run_id = now.strftime("%Y%m%d-%H%M%S")
     existing = (
         {p.stem for p in _runs_dir(cfg).glob("*.json")}
@@ -310,7 +346,8 @@ def start_run(
         overrides=given,
         start_cost_usd=read_cost(now.timestamp())[0],
         category=category,
-        merge_mode="handoff" if cfg.loop.get("merge") == "never" else "merge",
+        merge_mode="handoff" if merge == "never" else "merge",
+        merge_override=merge_override,
         deadline=deadline.isoformat(timespec="seconds") if deadline else None,
         flow_run=flow_run,
     )
@@ -542,10 +579,11 @@ def report(cfg: Config, run: LoopRun) -> str:
     lines = [f"loop run {run.id}: {run.processed} item(s) processed"]
     if run.category:
         lines.append(f"category: {run.category}")
-    if run.overrides:
-        lines.append(
-            "overrides: " + ", ".join(f"{k}={v}" for k, v in run.overrides.items())
-        )
+    overrides = [f"{k}={v}" for k, v in run.overrides.items()]
+    if run.merge_override:
+        overrides.append(f"merge={run.merge_override}")
+    if overrides:
+        lines.append("overrides: " + ", ".join(overrides))
     if run.deadline:
         lines.append(f"deadline: {format_deadline(run.deadline)}")
     lines.append("merged: " + (", ".join(run.merged) if run.merged else "none"))

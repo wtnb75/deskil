@@ -586,13 +586,16 @@ def merge(
     With `check_only` nothing is merged; success is recorded only when `run_id` is given.
     With `run_id`, the record must be readable, and a real merge is refused when the record
     or the config of origin's default branch hands pull requests over to a person, or when the
-    record has no `skip` or `reviewed` entry for the item.
+    record has no `skip` or `reviewed` entry for the item. The `merge="never"` of the config is
+    lifted only for a run with `merge=auto` when origin's config allows the override.
     """
     overrides: dict[str, int] = {}
+    merge_override: str | None = None
     try:
         try:
             run = solo_loop.load_run(cfg, run_id)
             overrides = run.overrides
+            merge_override = run.merge_override
             cfg = solo_loop.effective_config(cfg, run)
         except SoloError as exc:
             if run_id is not None:
@@ -602,6 +605,10 @@ def merge(
             if run_id is not None and not check_only and run.merge_mode != "merge":
                 raise MergeRefused(
                     "this loop run hands pull requests over; a person has to merge it"
+                )
+            if run_id is not None and not check_only and merge_override == "never":
+                raise MergeRefused(
+                    "this loop run was started with merge=never; a person has to merge it"
                 )
             # A forgotten record must end up here, never in a merge of an unreviewed change.
             if (
@@ -615,7 +622,9 @@ def merge(
                     "If the review was done, the `solo` plugin may be older than deskil: "
                     "update it"
                 )
-        return _merge(cfg, item_id, run_id, sleep, now, overrides, check_only)
+        return _merge(
+            cfg, item_id, run_id, sleep, now, overrides, merge_override, check_only
+        )
     except MergeRefused as exc:
         try:
             run = solo_loop.load_run(cfg, run_id)
@@ -637,6 +646,7 @@ def _merge(
     sleep: Callable[[float], None],
     now: Callable[[], float],
     overrides: dict[str, int],
+    merge_override: str | None,
     check_only: bool,
 ) -> str:
     pr = _find_pr(cfg, item_id)
@@ -653,11 +663,26 @@ def _merge(
     except SoloError as exc:
         raise MergeRefused(str(exc)) from exc
     try:
-        # A run can never merge what the owner's config leaves to a person.
-        if run_id is not None and not check_only and cfg.loop.get("merge") == "never":
+        # A run does not merge what the owner's config leaves to a person, unless the run has
+        # `merge=auto` and that config (never the run record) allows the override.
+        allowed = (
+            merge_override == "auto" and cfg.loop.get("allow_merge_override") is True
+        )
+        if (
+            run_id is not None
+            and not check_only
+            and cfg.loop.get("merge") == "never"
+            and not allowed
+        ):
+            why = (
+                " (this run's merge=auto is not permitted: the config there does not set "
+                "loop.allow_merge_override = true)"
+                if merge_override == "auto"
+                else ""
+            )
             raise MergeRefused(
                 'the config of the default branch sets loop.merge = "never", which '
-                "hands pull requests over; a person has to merge it"
+                f"hands pull requests over{why}; a person has to merge it"
             )
         # The URL and CI belong to the pull request, the local checks to origin's branch.
         if pr.get("headRefOid") != sha:

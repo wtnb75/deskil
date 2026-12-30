@@ -20,7 +20,7 @@ Run `deskil solo loop start --flow-run {{run.id}}` followed by those words (noth
 If the command rejects `--flow-run` (`unrecognized arguments`), the installed deskil is old: choose `refused`, and tell the user to run `uv tool upgrade deskil`.
 The words may include a wall-clock limit on the run (minutes from now, or a time of day). It then prints a second line `deadline: <date and time>`:
 show that line to the user before you go on.
-It rejects an unknown key, a key that cannot be overridden and a bad value: then choose `refused`.
+It rejects an unknown key, a key that cannot be overridden and a bad value, and `merge=auto` when the config says `merge = "never"` without `loop.allow_merge_override = true`: then choose `refused`. Pass the words as they are: never add or change a `merge=` word, and never retry without the refused word.
 It refuses (and prints why) when the backlog or `.solo/config.toml` has unpublished changes, or local commits that change them are not on origin, when `.solo/config.toml` differs from the default branch of origin, or when the fetch of origin fails: then choose `refused`. Other uncommitted changes are allowed."""
 
 [[states.start.choices]]
@@ -185,8 +185,9 @@ when = "Every item of the wave has failed"
 goto = "fail"
 
 [states.mode_check]
-prompt = """Run `deskil solo loop mode --run {{run.id}}`. It prints `merge` when this run merges the pull requests (the setting `merge = "auto"`),
-or `handoff` when it leaves them open for a person to merge (the setting `merge = "never"`). The mode was fixed when the run started.
+prompt = """Run `deskil solo loop mode --run {{run.id}}`. It prints `merge` when this run merges the pull requests,
+or `handoff` when it leaves them open for a person to merge. The mode was fixed when the run started, from the setting `merge`
+(`"auto"` / `"never"`) or from the `merge=auto` / `merge=never` override of this run.
 If the command fails, or prints anything else, never merge: every item of the wave that has not failed yet has now failed.
 Keep the first error line as the reason of each."""
 max_visits = 200

@@ -11,7 +11,7 @@
 この「事前の承認やレビューをしない」は、`loop` の中の実装とマージに適用する。次の 3 つは意図して決めた形で、この原則とは矛盾しない。
 
 - バックログの整理（`idea` / `prio` / `refine` / `triage` などから `publish` まで）は人の作業で、整理した変更は人の指示による `publish` で反映する。
-- `[loop] merge = "never"` は利用者が選ぶ例外で、`loop` は PR を開いたまま人に渡し、人がマージする。
+- `[loop] merge = "never"` は利用者が選ぶ例外で、`loop` は PR を開いたまま人に渡し、人がマージする。`allow_merge_override = true` のプロジェクトでは、利用者が 1 回の実行だけ自動マージを指定できる（B-259）。
 - 独立レビューが必要な項目で、やり直してもレビューできなかったときは、`merge = "auto"` でもその PR を開いたまま人に渡す（B-248）。
 
 ```
@@ -147,6 +147,8 @@ max_consecutive_failures = 3
 min_remaining_5h = 20        # percent
 min_remaining_weekly = 20
 merge_method = "squash"
+merge = "auto"               # "never": PR を開いたまま人に渡す
+allow_merge_override = false # true: merge=auto の実行ごとの指定を許す
 update_wiki = false
 # state_dir = "~/.local/state/solo/myproject"   # 任意。実行の記録の保存先
 ```
@@ -304,13 +306,15 @@ prompt_base_sha256 = "<置き換えた本体のプロンプトの SHA-256>"
 
 **worktree への無視ファイルのコピー**: 利用者の checkout の直下に `.worktreeinclude`（`.gitignore` の書式）があれば、それに一致し、かつ git が無視している通常のファイルを、項目用と `merge` の検査用の worktree にコピーする（`publish` の worktree は対象外）。ファイルを置くことを利用者の同意とみなし、設定は足さない。読む `.worktreeinclude` は loop や merge を実行している checkout のものだけで、PR 側のものは使わない。symlink は写さず、checkout の外は読み書きせず、worktree に既にあるファイルは上書きしない。`.solo/cache/` と `.flow/` はコピーしない。コピーしたパスは worktree の git ディレクトリに記録し、`.gitignore` がどう変わっても `solo commit`、WIP commit、レビュー用の diff に入れない。手で stage や commit をしても、レビュー用の diff には入れない。コピーしたファイルに触れるコミット（手で作ったもの）がブランチにあると、`commit --follow-up` と `push` は拒否する（`commit` の squash はそのファイルを外す）。`loop fail` も、そのようなコミットがある local のみのブランチは push せず、draft pull request を作らない（失敗は数える）。このときのコピー対象は、記録ではなく実行中の checkout の `.worktreeinclude` から計算し直す（worktree を消した後や過去の実行のブランチにも効く）。実行中に checkout から対象のファイルを消した場合は検出できない。検査用の worktree では、デフォルトブランチとの結合の後にコピーする。PR のコードはコピーしたファイルを読める。コピーがあるときは、失敗した検査の出力を拒否の理由に入れない（理由は pull request に書かれうるため）。
 
+**実行ごとの上書き**（B-259）: `loop start` の引数 `key=value` は、`[loop]` の数値の上限を、その実行だけ置き換える（設定ファイルは変えない）。数値でない値で置き換えられるのは `merge`（`auto` / `never`）だけで、数値とは分けて記録の `merge_override` に残し、`loop report` に出す。`merge=never` は厳しくする方向なので、許可なしで指定できる。設定が `never` のときの `merge=auto` は、origin のデフォルトブランチの設定が `loop.allow_merge_override = true`（真偽値、既定 `false`）の場合だけ通し、なければ記録を作らずに終了する。`merge` の実マージも origin の設定で許可を確かめ直すので、記録を書き換えても緩められない（記録の `overrides` は数値のキーだけを反映する）。許可キーは `publish` で反映できる設定に含めず、人が PR で設定する。`parallel` の値は限定しない（マージはもともと 1 件ずつである）。`/solo:loop` は、利用者がマージを明示した場合だけ `merge=auto` を付け、曖昧なら開始前に聞く。
+
 **実行の記録**: `loop start` が `<保存先>/loop/<id>.json` を作る。`claude --worktree` のように起動した worktree は終了時に消されうるので、保存先は作業ツリーの外にでき、設定で変えられる。優先順は、環境変数 `SOLO_STATE_DIR` → 設定の `[loop] state_dir` → 既定の `<git の共通ディレクトリ>/solo/`（`git rev-parse --git-common-dir`。全 worktree で共有され、worktree を消しても残り、commit されない）。`state_dir` は `~` を展開し、相対パスはメインの作業ツリー起点とする（既定の場所と相対パスの扱いは**私の判断**）。処理した件数、試した項目、連続失敗の回数を持ち、`merge` と失敗の記録が結果を書き込み、`loop next` が読む。失敗の記録（`loop fail`）は、先に記録を保存してから pull request に退避する。退避中の失敗やタイムアウトは出力の注記にし、途中で中断されても失敗は数えられる。pull request の URL は後から記録に足す。flow は繰り返しに `max_visits` を要求するので、定義では `on_exceed = "finish"` を持つステートの `max_visits` を 200 にする。`max_items` は 100 以下とする（`lint` で検査する）。`next` には、項目の数より 1 回多く入る（最後に `stop` を受け取る）ので、`max_visits` は `max_items` の上限より大きくなければならない。そうでないと、`stop` を記録せずに `finish` へ進む。失敗した項目も処理した件数に数えるので、`fail` を経る経路でも、この回数は変わらない。
 
 **記録の指定**（B-249）: `loop start --flow-run <id>` は、loop を進める flow run の id を記録の `flow_run` に残す。`--run` を取るコマンド（`loop` の各サブコマンド、`merge`、`review-signals`）は、記録の id のほかに flow run の id も受け付ける。記録の id が一致しなければ `flow_run` が一致する記録を使い、どちらもなければエラーにする（最新の記録は使わない）。1 つの flow run に対応する記録は 1 つだけで、使用済みの flow run id での `loop start` は拒否する。`loop` の flow はコマンドを `--run {{run.id}}` と書くので、LLM は id を覚えなくてよい。worktree の場所は、指定の形にかかわらず記録の id で決まる。
 
 **マージ条件**（`merge` が CLI の中で検査する）:
 
-- `--run` を指定した `merge` は、実行の記録が読めなければ拒否する（`--check-only` も同じ）。実マージは、記録の `merge_mode` が `merge` でないか、origin のデフォルトブランチの設定が `loop.merge = "never"` なら拒否する。`--run` のない手動の `merge` は、この制限を受けない（B-180）。
+- `--run` を指定した `merge` は、実行の記録が読めなければ拒否する（`--check-only` も同じ）。実マージは、記録の `merge_mode` が `merge` でないか、記録の上書きが `merge=never` か、origin のデフォルトブランチの設定が `loop.merge = "never"` なら拒否する。最後の条件は、記録の上書きが `merge=auto` で、かつ origin の設定が `loop.allow_merge_override = true` の場合だけ外れる（B-259）。`--run` のない手動の `merge` は、この制限を受けない（B-180）。
 - `--run` を指定した実マージは、記録の `reviews` にその項目の `skip` か `reviewed` がなければ拒否する（B-251）。付け忘れは拒否する側に倒れる。`review-signals --run` は、checkout 中の項目ブランチから項目 ID を取り、判定が `skip` なら出力の前に記録する（記録できなければエラー）。`run` ならその項目の記録を消す。独立レビューが終わった項目は、loop が `loop review-state <ID> --reviewed --run <id>` で記録する。`--check-only` と `--run` のない `merge` は変えない。記録は commit の SHA に結び付けない。`loop` の flow は、`loop mode` が失敗したら merge せず失敗の分岐に進む。
 - `(manual)` 以外の受け入れ条件に、すべて印がある。
 - `deskil solo run` の build / test / lint が、PR のブランチで成功する。

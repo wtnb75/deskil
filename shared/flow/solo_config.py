@@ -23,6 +23,8 @@ LOOP_DEFAULTS: dict[str, object] = {
     # "auto": merge when every condition holds; "never": check the conditions, leave the pull
     # request open and hand it to a person.
     "merge": "auto",
+    # Let `loop start merge=auto` merge in one run although `merge` is "never".
+    "allow_merge_override": False,
     "update_wiki": False,
     "state_dir": "",
     "ci_appear_timeout": 120,  # seconds to wait for the first CI check to be registered
@@ -40,8 +42,8 @@ LOOP_DEFAULTS: dict[str, object] = {
     "allow_workflow_changes": False,
 }
 
-# The numeric thresholds and limits: the only `[loop]` keys that `loop start` can override
-# for one run, with the inclusive range each one accepts (in the config file and as an override).
+# The numeric thresholds and limits that `loop start` can override for one run (besides them,
+# only `merge`), with the inclusive range each one accepts (in the config file and as an override).
 LOOP_INT_RANGES: dict[str, tuple[int, int]] = {
     "max_items": (1, 100),
     "max_open_prs": (1, 100),
@@ -120,6 +122,8 @@ SCHEMA_DESCRIPTIONS = {
     "loop.merge_method": "How pull requests are merged (squash, merge, rebase).",
     "loop.merge": '"auto": merge when every condition holds; "never": check the conditions '
     "and leave the pull request to a person.",
+    "loop.allow_merge_override": "Let `loop start merge=auto` merge the pull requests of "
+    'one run although `merge` is "never" (read from the default branch of origin).',
     "loop.update_wiki": "Update the wiki when the loop ends.",
     "loop.state_dir": "Directory of the run records (empty: the default place).",
     "loop.ci_appear_timeout": "Seconds to wait for the first CI check to be registered.",
@@ -617,8 +621,9 @@ def loop_range_problem(key: str, value: object) -> str | None:
 def parse_loop_overrides(pairs: list[str]) -> dict[str, int]:
     """`key=value` words to a dict of overrides for `[loop]`; raise SoloError on any bad word.
 
-    Only the numeric thresholds and limits can be overridden: the keys that matter for safety
-    (`require_ci`, `allow_workflow_changes`, `merge_method`, ...) are set in the config file only.
+    Only the numeric thresholds and limits are taken here (`loop start` takes `merge` out
+    before): the keys that matter for safety (`require_ci`, `allow_workflow_changes`,
+    `merge_method`, ...) are set in the config file only.
     """
     out: dict[str, int] = {}
     for pair in pairs:
@@ -645,10 +650,15 @@ def parse_loop_overrides(pairs: list[str]) -> dict[str, int]:
 
 
 def with_loop_overrides(cfg: Config, overrides: dict[str, int]) -> Config:
-    """A copy of the config whose `[loop]` values are replaced by the overrides of a run."""
-    if not overrides:
+    """A copy of the config whose `[loop]` values are replaced by the overrides of a run.
+
+    Only the numeric keys are applied: the record of a run is a file that can be edited, and it
+    must not be able to set `merge` or any other key that guards a merge.
+    """
+    numbers = {k: v for k, v in overrides.items() if k in LOOP_INT_RANGES}
+    if not numbers:
         return cfg
-    merged = {**cfg.loop, **overrides}
+    merged = {**cfg.loop, **numbers}
     remember_git_timeout(merged)
     return replace(cfg, loop=merged)
 

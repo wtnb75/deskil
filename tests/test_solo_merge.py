@@ -1529,6 +1529,80 @@ def test_merge_never_on_origin_refuses_a_run_that_says_merge(tmp_path, fake_gh, 
     assert "loop.merge" in sl.load_run(cfg, run.id).refusals["B-012"]
 
 
+ALLOWED = '[loop]\nmerge = "never"\nallow_merge_override = true\n'
+
+
+def _reviewed_run(cfg, words=()):
+    run = sl.start_run(cfg, datetime.datetime(2026, 12, 13, 9, 0, 0), list(words))
+    run.reviews = {"B-012": "reviewed"}
+    sl.save_run(cfg, run)
+    return run
+
+
+def test_merge_auto_with_the_permission_of_origin_merges(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, config=ALLOWED)
+    run = _reviewed_run(cfg, ["merge=auto"])
+    assert run.merge_mode == "merge"
+    assert run_merge(cfg, clock, run.id) == PR_URL
+    assert len(merge_calls(fake_gh)) == 1
+    assert sl.load_run(cfg, run.id).merged == ["B-012"]
+
+
+def test_the_permission_alone_does_not_merge(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh, config=ALLOWED)
+    run = _reviewed_run(cfg)
+    run.merge_mode = "merge"
+    sl.save_run(cfg, run)
+    with pytest.raises(sm.MergeRefused, match="loop.merge"):
+        run_merge(cfg, clock, run.id)
+    assert merge_calls(fake_gh) == []
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        {"merge_override": "auto"},
+        {"overrides": {"merge": "auto"}},
+        {"overrides": {"allow_merge_override": True}},
+        {"merge_override": "auto", "overrides": {"allow_merge_override": True}},
+    ],
+)
+def test_a_record_cannot_grant_itself_a_merge(tmp_path, fake_gh, clock, tamper):
+    repo, cfg = setup(tmp_path, fake_gh, config=NEVER)
+    run = _reviewed_run(cfg)
+    run.merge_mode = "merge"
+    for name, value in tamper.items():
+        setattr(run, name, value)
+    sl.save_run(cfg, run)
+    # The working tree grants it: only origin counts.
+    (repo.work / ".solo/config.toml").write_text(ALLOWED, encoding="utf-8")
+    cfg = sc.load_config(repo.work)
+    with pytest.raises(sm.MergeRefused, match="loop.merge") as refused:
+        run_merge(cfg, clock, run.id)
+    # only a run that asked for merge=auto is told why it was not permitted
+    assert ("merge=auto is not permitted" in str(refused.value)) == (
+        "merge_override" in tamper
+    )
+    assert merge_calls(fake_gh) == []
+    assert no_leftover_worktrees(repo)
+
+
+def test_merge_never_override_refuses_a_real_merge(tmp_path, fake_gh, clock):
+    _repo, cfg = setup(tmp_path, fake_gh)  # the config of origin says "auto"
+    run = _reviewed_run(cfg, ["merge=never"])
+    assert run.merge_mode == "handoff"
+    with pytest.raises(sm.MergeRefused, match="hands pull requests over"):
+        run_merge(cfg, clock, run.id)
+    # Even when the record was changed to say "merge".
+    run = sl.load_run(cfg, run.id)
+    run.merge_mode = "merge"
+    sl.save_run(cfg, run)
+    with pytest.raises(sm.MergeRefused, match="merge=never"):
+        run_merge(cfg, clock, run.id)
+    assert merge_calls(fake_gh) == []
+    assert run_check(cfg, clock, run.id) == PR_URL
+
+
 def test_check_only_still_works_for_a_handoff_run(tmp_path, fake_gh, clock):
     _repo, cfg = setup(tmp_path, fake_gh, config=NEVER)
     run = start_loop_run(cfg)

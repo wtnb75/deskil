@@ -92,6 +92,12 @@ default branch of origin in any setting other than these: `[docs] language`, `[c
 formatting and a default written out do not count). Except for `project.backlog_dir`, this applies only when the
 config is one of the files to publish.
 
+`merge = "never"` in `[loop]` leaves the pull requests of the loop open for a person to merge. One run can
+differ from the file: `/solo:loop merge=never` is always accepted, and `/solo:loop parallel=1 merge=auto`
+merges in that run only when the config on the default branch of origin has `allow_merge_override = true`
+in `[loop]` (default `false`; set it through a pull request, as `publish` refuses a change of it). The numeric
+limits of `[loop]` can be overridden the same way, and `deskil solo loop report` prints the overrides of a run.
+
 With `parallel` in `[loop]`, items marked `parallel = true` in separate modules are implemented at the same time.
 With `default_parallel = true` in `[project]`, `deskil solo new` writes that mark on new items, and `refine`
 removes it only for a concrete reason (no `modules`, or changes to shared files outside them).
