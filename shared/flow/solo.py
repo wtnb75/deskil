@@ -11,6 +11,7 @@ import datetime
 import functools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +52,10 @@ MODULE_HELP = (
 )
 CATEGORY_HELP = (
     "only the items of this category (`category` of the item; see [categories])"
+)
+GREP_HELP = (
+    "only the items whose title or a body line matches this regular expression "
+    "(case-insensitive; give it once)"
 )
 UNCATEGORIZED = "uncategorized"
 ORIGIN_HELP = "fetch and read origin's default branch plus uncommitted backlog changes"
@@ -167,6 +172,19 @@ def _category_arg(cfg: Config, args: argparse.Namespace) -> str | None:
     return name
 
 
+def _grep_arg(args: argparse.Namespace) -> re.Pattern[str] | None:
+    """The `--grep` of the command as a case-insensitive pattern; only one is allowed."""
+    values = args.grep
+    if not values:
+        return None
+    if len(values) > 1:
+        raise SoloError("--grep can be given only once (join words with |)")
+    try:
+        return re.compile(values[0], re.IGNORECASE)
+    except (re.error, ValueError, OverflowError, RecursionError) as exc:
+        raise SoloError(f"invalid --grep pattern: {exc}") from exc
+
+
 def _print_pending_note(items: list[solo_items.Item], args: argparse.Namespace) -> None:
     """End `list` and `stats` with a hint when `(manual)` criteria are unchecked."""
     if args.quiet:
@@ -209,6 +227,7 @@ def _load_origin() -> tuple[Config, list[solo_items.Item], list[dict]]:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
+    pattern = _grep_arg(args)
     origin = getattr(args, "origin", False)
     if origin:
         cfg, items, prs = _load_origin()
@@ -241,6 +260,8 @@ def cmd_list(args: argparse.Namespace) -> int:
         if not solo_items.in_category(it, category):
             continue
         if solo_items.clashes_with(it, avoided):
+            continue
+        if not solo_items.matches(it, pattern):
             continue
         rows.append(it)
     rows.sort(key=lambda i: (LIST_ORDER.get(i.status, 9), i.priority or "~", i.id))
@@ -279,6 +300,7 @@ def cmd_browse(args: argparse.Namespace) -> int:
 
     The loop ends when nothing is picked, or when no viewer exists (plain output).
     """
+    pattern = _grep_arg(args)
     fzf = shutil.which("fzf")
     if fzf is None:
         sys.stderr.write(
@@ -293,6 +315,7 @@ def cmd_browse(args: argparse.Namespace) -> int:
                 depends_on=None,
                 module=args.module,
                 category=args.category,
+                grep=args.grep,
                 all=False,
                 archived=False,
                 quiet=True,
@@ -312,6 +335,7 @@ def cmd_browse(args: argparse.Namespace) -> int:
                 if i.status in statuses
                 and solo_items.in_module(i, module)
                 and solo_items.in_category(i, category)
+                and solo_items.matches(i, pattern)
             ),
             key=lambda i: (i.priority or "~", i.id),
         )
@@ -1089,6 +1113,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         "--category", metavar="NAME", help="the category of the item (see [categories])"
     )
     p = sub.add_parser("list", help="list items (todo and ready by default)")
+    p.add_argument("--grep", action="append", metavar="PATTERN", help=GREP_HELP)
     p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
     p.add_argument("--category", metavar="NAME", help=CATEGORY_HELP)
     p.add_argument(
@@ -1131,6 +1156,7 @@ def _build_parser(prog: str) -> argparse.ArgumentParser:
         ),
     )
     p.add_argument("--status", action="append", choices=STATUSES)
+    p.add_argument("--grep", action="append", metavar="PATTERN", help=GREP_HELP)
     p.add_argument("--module", metavar="NAME", help=MODULE_HELP)
     p.add_argument("--category", metavar="NAME", help=CATEGORY_HELP)
     p = sub.add_parser(

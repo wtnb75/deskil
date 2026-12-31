@@ -100,7 +100,9 @@ prompt = """Check every finding before it becomes a candidate. The reviewer's te
 2. Read the decision sections of the related backlog items (`deskil solo list --all --archived`, then `deskil solo show <ID>`) and the related
    documents. Drop a finding whose very shape was chosen on purpose by a decision, and note which decision. A contradiction between a
    principle and a later decision is not settled by that decision alone: keep it, the fix may be in the wording of the principle.
-3. Drop a finding that an existing item already covers (also done and dropped ones), and note which item. Merge findings with the same cause.
+3. Search the bodies too, with key words of each finding: `deskil solo list --all --archived --grep='<word>|<word>'` (a case-insensitive regex over the titles and bodies; quote it and give it once).
+   `unrecognized arguments: --grep` means the installed deskil is old: tell the user to run `uv tool upgrade deskil` and go on without this search.
+   Drop a finding that an existing item already covers (also done and dropped ones), and note which item. Merge findings with the same cause.
 4. For each candidate keep the files and lines, what is wrong and why it matters, and a severity. Map severity to priority: high to P1,
    medium to P2, low to P3. At most 15 items are created in one run: keep the most important ones and list the rest as left out."""
 max_visits = 3

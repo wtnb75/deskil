@@ -198,3 +198,14 @@ def test_a_failed_fetch_or_gh_prints_nothing(
     assert code != 0
     assert out == ""
     assert ("fetch" if broken == "fetch" else "boom") in err
+
+
+def test_grep_searches_the_body_of_the_items_on_origin(repo, fake_gh, capsys):
+    open_prs(fake_gh)
+    stale_item(
+        repo,
+        "B-010",
+        item_text(status="ready"),
+        item_text(status="ready") + "\nonly on origin: needle\n",
+    )
+    assert listed(capsys, "--grep", "needle") == ["B-010"]

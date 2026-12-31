@@ -19,6 +19,8 @@ goto = "check_dup"
 
 [states.check_dup]
 prompt = """Run `deskil solo list --all --archived` and compare the idea with the existing items, including done and dropped ones.
+Titles alone can miss one: also search the bodies with key words of the idea, `deskil solo list --all --archived --grep='<word>|<word>'` (a case-insensitive regex over the titles and bodies; quote it and give it once).
+`unrecognized arguments: --grep` means the installed deskil is old: tell the user to run `uv tool upgrade deskil` and go on without this search.
 If a similar item exists, read it with `deskil solo show <ID>`."""
 
 [[states.check_dup.choices]]

@@ -228,6 +228,14 @@ def in_category(item: Item, category: str | None) -> bool:
     return category is None or item.category == category
 
 
+def matches(item: Item, pattern: re.Pattern[str] | None) -> bool:
+    """Whether the title or a body line matches `pattern` (every item when none is given)."""
+    if pattern is None:
+        return True
+    lines = [item.title, *item.lines[item.body_start :]]
+    return any(pattern.search(line) for line in lines)
+
+
 def blocked_by(items: list[Item], item: Item) -> list[str]:
     """The dependencies of `item` that are not `done` (a missing item counts as not done)."""
     by_id = {i.id: i for i in items}
