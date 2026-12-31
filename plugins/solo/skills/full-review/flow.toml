@@ -95,6 +95,8 @@ goto = "dedupe"
 
 [states.dedupe]
 prompt = """Run `deskil solo list --all --archived` and compare the problems with the titles of the existing items, including done and dropped ones.
+Titles alone can miss one: also search the bodies with key words of each problem, `deskil solo list --all --archived --grep='<word>|<word>'` (a case-insensitive regex over the titles and bodies; quote it and give it once).
+`unrecognized arguments: --grep` means the installed deskil is old: tell the user to run `uv tool upgrade deskil` and go on without this search.
 Read an item with `deskil solo show <ID>` when its title is close. Remove every problem that an item already covers
 (note which item covers it). Merge problems with the same cause.
 Group small findings into one item. Order the rest by severity. Map severity to priority: high to P1, medium to P2, low to P3.
