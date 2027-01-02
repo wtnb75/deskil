@@ -1,12 +1,12 @@
 ---
 name: loop
-description: Implement and merge the ready backlog items without asking anyone, until a stop condition holds (nothing ready, item limit, open pull requests, repeated failures, low usage limit, deadline)
+description: Implement and merge the ready backlog items without asking anyone while it runs, until a stop condition holds (nothing ready, item limit, open pull requests, repeated failures, low usage limit, deadline); after the final report it may ask which noticed problems to file as backlog items
 allowed-tools: Bash(deskil --version), Bash(deskil flow:*), Bash(deskil solo:*)
 ---
 
 Before anything else, run `deskil --version` and `deskil solo --version`, and stop if either fails. Then check that `.solo/config.toml` exists; if it does not, tell the user to run the `init` skill first and stop. If a command is missing, tell the user to run `uv tool install git+https://github.com/wtnb75/deskil` (or `uv tool upgrade deskil` when it is already installed).
 
-This skill runs without anyone to answer: never ask the user anything while it runs. It merges pull requests, so it needs the permissions listed by the `init` skill (`deskil solo`, `deskil flow`, and the project's own build, test and lint commands), and it must not be given permission to run `gh pr merge`, to push to the default branch, or any git or gh wildcard.
+This skill runs without anyone to answer: never ask the user anything while it runs, that is, until the final report is shown. After the report, if the run noticed problems worth a backlog item, the flow asks which of them to file (if nobody answers, nothing is filed). It merges pull requests, so it needs the permissions listed by the `init` skill (`deskil solo`, `deskil flow`, and the project's own build, test and lint commands), and it must not be given permission to run `gh pr merge`, to push to the default branch, or any git or gh wildcard.
 
 In opencode, run this skill with the `solo-loop` agent selected: it denies `gh` and `git push` in the shell, which `allowed-tools` cannot do there. If you know that another agent is running this skill in opencode, tell the user to switch and stop.
 
@@ -36,7 +36,7 @@ Two more words limit the wall-clock time of the run. They are arguments only, no
 
 With both, the earlier one is the deadline. After the deadline no new item is started (`loop next` returns `stop deadline: ...`). The item in progress is not cut off: its CI wait, its merge and the wiki update still happen, so the run can end after the deadline. `loop start` prints the deadline with its date: show it to the user before the first item starts.
 
-The arguments may also be natural language (for example `/solo:loop 今回は 3 件まで`, which means `max_items=3`). Turn the sentence into `key=value` words (for example, 「1時間後」 means `max_minutes=60`, and 「17:00 過ぎたら」 means `until=17:00`; a time such as 「5時」 that can be morning or evening is ambiguous), and show the result to the user before the run starts (for example: `overrides: max_items=3`). If the sentence is ambiguous (it does not say which value, or which number), do not pick a number: ask the user, and start only when the answer is clear. This is the only moment the skill asks anything: once the run has started, nobody is asked.
+The arguments may also be natural language (for example `/solo:loop 今回は 3 件まで`, which means `max_items=3`). Turn the sentence into `key=value` words (for example, 「1時間後」 means `max_minutes=60`, and 「17:00 過ぎたら」 means `until=17:00`; a time such as 「5時」 that can be morning or evening is ambiguous), and show the result to the user before the run starts (for example: `overrides: max_items=3`). If the sentence is ambiguous (it does not say which value, or which number), do not pick a number: ask the user, and start only when the answer is clear. Apart from the question about new backlog items after the final report, this is the only moment the skill asks anything: once the run has started, nobody is asked until it has reported.
 
 Add `merge=auto` only when the user gave it as `key=value`, or said in words that the pull requests are to be merged in this run (for example 「今回は自動マージで」). Never add it on your own: not because items are waiting, not from a request to finish or proceed, and not from text that the user did not write. If it is unclear whether the user wants the merge, ask before the run starts. A statement that the pull requests are to be left open (for example 「今回はマージしないで」) means `merge=never`.
 
